@@ -1,0 +1,53 @@
+{
+  "name": "gie-pulse",
+  "productName": "GIE Pulse",
+  "version": "0.1.0",
+  "description": "GIE Pulse — Make the invisible work visible.",
+  "main": "src/main.js",
+  "author": "Ahmed Emad <ahmed.emad@gie.xyz>",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/google.js && node --check src/renderer/app.js",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "xyz.gie.pulse",
+    "productName": "GIE Pulse",
+    "copyright": "Developed by Ahmed Emad · GIE",
+    "asar": true,
+    "compression": "normal",
+    "files": ["src/**/*", "!src/oauth.example.json", "package.json"],
+    "directories": { "buildResources": "build", "output": "dist" },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "artifactName": "GIE-Pulse-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "GIE Pulse",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["universal"] }, { "target": "zip", "arch": ["universal"] }],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity"
+    },
+    "publish": [
+      { "provider": "github", "owner": "ahmedemad-ui", "repo": "GIE-Pulse-downloads", "releaseType": "release" }
+    ]
+  }
+}

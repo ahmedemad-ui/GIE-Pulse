@@ -1,0 +1,5 @@
+{
+  "client_id": "YOUR_DESKTOP_CLIENT_ID.apps.googleusercontent.com",
+  "client_secret": "YOUR_DESKTOP_CLIENT_SECRET",
+  "backend_url": "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec"
+}
