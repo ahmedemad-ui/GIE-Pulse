@@ -1,0 +1,197 @@
+// Google sign-in (loopback + PKCE) and Google API calls. Runs in the main process.
+const http = require('http');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { app, shell, safeStorage } = require('electron');
+
+// { client_id, client_secret, backend_url } — written by CI from repo secrets (local: copy oauth.example.json)
+let cfg;
+try { cfg = require('./oauth.json'); } catch (e) { cfg = { client_id: '', client_secret: '', backend_url: '' }; }
+const ALLOWED_DOMAINS = ['gie.xyz', 'gie.ae', 'dsqr.xyz'];
+const SCOPES = [
+  'openid', 'email', 'profile',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/gmail.send'
+];
+
+let tokens = null; // { access_token, refresh_token, id_token, expires_at, email, name }
+
+const tokenFile = () => path.join(app.getPath('userData'), 'session.bin');
+function save() {
+  if (!tokens) { try { fs.unlinkSync(tokenFile()); } catch {} return; }
+  const raw = JSON.stringify(tokens);
+  const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(raw) : Buffer.from(raw);
+  fs.writeFileSync(tokenFile(), data);
+}
+function load() {
+  try {
+    const buf = fs.readFileSync(tokenFile());
+    tokens = JSON.parse(safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : buf.toString());
+  } catch { tokens = null; }
+}
+
+const b64url = (b) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function decodeJwt(jwt) {
+  try { return JSON.parse(Buffer.from(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()); } catch { return {}; }
+}
+const domainOk = (email) => ALLOWED_DOMAINS.includes(String(email || '').split('@')[1]?.toLowerCase());
+
+async function tokenRequest(params) {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: cfg.client_id, client_secret: cfg.client_secret, ...params })
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error_description || json.error || 'token_error');
+  return json;
+}
+
+function applyTokenResponse(t) {
+  const claims = t.id_token ? decodeJwt(t.id_token) : {};
+  tokens = {
+    ...tokens,
+    access_token: t.access_token,
+    refresh_token: t.refresh_token || tokens?.refresh_token,
+    id_token: t.id_token || tokens?.id_token,
+    expires_at: Date.now() + (t.expires_in - 60) * 1000,
+    email: claims.email || tokens?.email,
+    name: claims.name || tokens?.name,
+    picture: claims.picture || tokens?.picture
+  };
+}
+
+async function freshTokens() {
+  if (!tokens) load();
+  if (!tokens?.refresh_token) throw new Error('not_signed_in');
+  if (Date.now() < tokens.expires_at) return tokens;
+  applyTokenResponse(await tokenRequest({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token }));
+  save();
+  return tokens;
+}
+
+function signIn() {
+  return new Promise((resolve, reject) => {
+    const verifier = b64url(crypto.randomBytes(32));
+    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+    const state = b64url(crypto.randomBytes(16));
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (url.pathname !== '/callback') { res.writeHead(404); return res.end(); }
+      const done = (ok, msg) => {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<html><body style="font-family:sans-serif;background:#F3F1EC;color:#17171B;display:flex;align-items:center;justify-content:center;height:100vh"><div><h2>${ok ? 'You are signed in to GIE Pulse.' : 'Sign-in failed'}</h2><p>${msg}</p></div></body></html>`);
+        server.close();
+      };
+      try {
+        if (url.searchParams.get('state') !== state) throw new Error('state_mismatch');
+        const code = url.searchParams.get('code');
+        if (!code) throw new Error(url.searchParams.get('error') || 'no_code');
+        const port = server.address().port;
+        const t = await tokenRequest({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: `http://127.0.0.1:${port}/callback` });
+        const claims = decodeJwt(t.id_token);
+        if (!claims.email_verified || !domainOk(claims.email)) {
+          tokens = null; save();
+          done(false, 'Only @gie.xyz, @gie.ae and @dsqr.xyz accounts can use GIE Pulse.');
+          return reject(new Error('domain_not_allowed'));
+        }
+        tokens = null; applyTokenResponse(t); save();
+        done(true, 'You can close this tab and go back to the app.');
+        resolve(status());
+      } catch (e) { done(false, e.message); reject(e); }
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      const auth = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      auth.search = new URLSearchParams({
+        client_id: cfg.client_id, redirect_uri: `http://127.0.0.1:${port}/callback`, response_type: 'code',
+        scope: SCOPES.join(' '), code_challenge: challenge, code_challenge_method: 'S256', state,
+        access_type: 'offline', prompt: 'consent', hd: '*'
+      }).toString();
+      shell.openExternal(auth.toString());
+    });
+    setTimeout(() => { try { server.close(); } catch {} reject(new Error('timeout')); }, 5 * 60 * 1000);
+  });
+}
+
+function status() {
+  if (!tokens) load();
+  return tokens ? { signedIn: true, email: tokens.email, name: tokens.name, picture: tokens.picture } : { signedIn: false };
+}
+
+async function signOut() {
+  if (tokens?.refresh_token) {
+    fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(tokens.refresh_token), { method: 'POST' }).catch(() => {});
+  }
+  tokens = null; save();
+  return { signedIn: false };
+}
+
+// Apps Script backend: every request carries the Google ID token.
+async function callBackend(action, payload = {}) {
+  const t = await freshTokens();
+  if (!t.id_token || decodeJwt(t.id_token).exp * 1000 < Date.now()) {
+    applyTokenResponse(await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh_token })); save();
+  }
+  const res = await fetch(cfg.backend_url, {
+    method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ idToken: tokens.id_token, action, payload })
+  });
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || 'backend_error');
+  return json.data;
+}
+
+// Calendar: only time + duration, accepted/organized, not private, overlaps merged.
+async function calendarEvents(fromIso, toIso) {
+  const t = await freshTokens();
+  const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+  url.search = new URLSearchParams({ timeMin: fromIso, timeMax: toIso, singleEvents: 'true', orderBy: 'startTime', maxResults: '500',
+    fields: 'items(id,summary,start,end,visibility,eventType,transparency,recurringEventId,organizer/self,attendees(self,responseStatus))' }).toString();
+  const res = await fetch(url, { headers: { Authorization: 'Bearer ' + t.access_token } });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error?.message || 'calendar_error');
+  const counted = (json.items || []).filter((e) => {
+    if (!e.start?.dateTime || !e.end?.dateTime) return false;          // skip all-day
+    if (e.visibility === 'private' || e.eventType === 'outOfOffice' || e.eventType === 'focusTime') return false;
+    const me = (e.attendees || []).find((a) => a.self);
+    if (me) return me.responseStatus === 'accepted';
+    return !!e.organizer?.self;                                         // created by me, no attendees list
+  }).map((e) => ({ id: e.id, title: e.summary || '', start: e.start.dateTime, end: e.end.dateTime, recurring: !!e.recurringEventId }));
+  // merge overlaps so parallel meetings count once
+  const merged = (list) => {
+    const spans = list.map((e) => [Date.parse(e.start), Date.parse(e.end)]).sort((a, b) => a[0] - b[0]);
+    let minutes = 0, cur = null;
+    for (const s of spans) {
+      if (!cur || s[0] > cur[1]) { if (cur) minutes += (cur[1] - cur[0]) / 60000; cur = [...s]; }
+      else cur[1] = Math.max(cur[1], s[1]);
+    }
+    if (cur) minutes += (cur[1] - cur[0]) / 60000;
+    return Math.round(minutes / 6) / 10;
+  };
+  // titles stay on this computer; the backend receives time + duration totals only
+  return { events: counted.map(({ title, ...rest }) => rest), totalHours: merged(counted), recurringHours: merged(counted.filter((e) => e.recurring)) };
+}
+
+// Gmail send (reports): { to, subject, html, pdfBase64?, pdfName? }
+async function sendMail({ to, subject, html, pdfBase64, pdfName }) {
+  const t = await freshTokens();
+  const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
+  const footer = '<hr><p style="color:#67635B;font-size:12px">GIE Pulse — Make the invisible work visible. · خلّي الشغل اللي محدش شايفه.. يبان.</p>';
+  const parts = [
+    `From: ${t.email}`, `To: ${to}`, `Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
+    `--${boundary}`, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html + footer).toString('base64')
+  ];
+  if (pdfBase64) parts.push(`--${boundary}`, `Content-Type: application/pdf; name="${pdfName || 'report.pdf'}"`, 'Content-Transfer-Encoding: base64',
+    `Content-Disposition: attachment; filename="${pdfName || 'report.pdf'}"`, '', pdfBase64);
+  parts.push(`--${boundary}--`);
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw: b64url(Buffer.from(parts.join('\r\n'))) })
+  });
+  if (!res.ok) throw new Error((await res.json()).error?.message || 'gmail_error');
+  return true;
+}
+
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, ALLOWED_DOMAINS };
