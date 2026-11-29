@@ -1,0 +1,22 @@
+// Limited, explicit API for the renderer (contextIsolation + sandbox).
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('pulse', {
+  auth: {
+    status: () => ipcRenderer.invoke('auth:status'),
+    signIn: () => ipcRenderer.invoke('auth:signIn'),
+    signOut: () => ipcRenderer.invoke('auth:signOut')
+  },
+  api: (action, payload) => ipcRenderer.invoke('api:call', action, payload),
+  calendar: (fromIso, toIso) => ipcRenderer.invoke('calendar:events', fromIso, toIso),
+  sendReport: (msg) => ipcRenderer.invoke('gmail:sendReport', msg),
+  reportPdf: (opts) => ipcRenderer.invoke('report:pdf', opts),
+  cache: {
+    get: () => ipcRenderer.invoke('cache:get'),
+    set: (data) => ipcRenderer.invoke('cache:set', data)
+  },
+  splashStatus: (text) => ipcRenderer.invoke('splash:status', text),
+  version: () => ipcRenderer.invoke('app:version'),
+  onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
+  installUpdate: () => ipcRenderer.invoke('update:install')
+});
