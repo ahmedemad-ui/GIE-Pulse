@@ -1,0 +1,351 @@
+/* GIE Pulse — renderer (plain JS, no framework) */
+'use strict';
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+
+const S = {
+  data: null, dash: null, view: 'tasks', panel: null,
+  dashPeriod: 'week', dashGroup: 'all', open: null, proj: null,
+  report: { scope: 'person', target: null, weeks: 2, to: '' },
+  meet: { hours: 0, count: 0, recurring: 0, added: 0, syncedAt: null, syncing: false, newText: '' },
+  log: { type: 'Call', hours: 0.5, projectId: '' }
+};
+
+/* ---------- helpers ---------- */
+function ecgPath(mid, amp, periods, w) {
+  let d = `M0 ${mid} `;
+  for (let i = 0; i < periods; i++) {
+    const o = i * w;
+    d += `L${o + 110} ${mid} L${o + 122} ${mid} L${o + 130} ${mid - amp * 0.2} L${o + 138} ${mid} L${o + 150} ${mid} L${o + 158} ${mid - amp} L${o + 168} ${mid + amp * 0.55} L${o + 176} ${mid} L${o + 190} ${mid} Q${o + 205} ${mid - amp * 0.25} ${o + 220} ${mid} L${o + w} ${mid} `;
+  }
+  return d;
+}
+const tone = (p) => (p > 100 ? 'over' : p >= 70 ? 'work' : 'calm');
+const toneLabel = (p) => (p > 100 ? 'over capacity' : p >= 70 ? 'at full capacity' : 'comfortable');
+const toneColor = { calm: '#2F9E6E', work: '#E3A21A', over: '#E0533D' };
+function has(role) {
+  const r = (S.data && S.data.me.roles) || [];
+  return r.includes(role) || (role !== 'superadmin' && r.includes('superadmin'));
+}
+function hashtag(pct, twoWeeks, off) {
+  if (off) return '';
+  const h = (S.data && S.data.settings.hashtags) || {};
+  const pick = (a) => (a && a.length ? a[(new Date().getDate()) % a.length] : '');
+  if (pct > 115) return pick(h.critical);
+  if (twoWeeks) return pick(h.twoWeeks);
+  if (pct > 100) return pick(h.over);
+  if (pct >= 90) return pick(h.near);
+  if (pct < 70) return pick(h.back);
+  return '';
+}
+function avatar(user, cls = '') {
+  const name = (user && user.name) || '?';
+  if (user && user.photo) return `<img class="avatar ${cls}" src="${esc(user.photo)}" alt="${esc(name)}" referrerpolicy="no-referrer">`;
+  const ini = name.split(' ').map((x) => x[0]).slice(0, 2).join('');
+  return `<span class="avatar ${cls}" role="img" aria-label="${esc(name)}">${esc(ini)}</span>`;
+}
+const userBy = (email) => (S.data.users || []).find((u) => String(u.email).toLowerCase() === String(email).toLowerCase()) || { name: email, email };
+const projectBy = (id) => (S.data.projects || []).find((p) => p.id === id) || { name: 'Project' };
+function toast(text, action) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(text)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ''}`;
+  t.hidden = false;
+  if (action) t.querySelector('button').onclick = () => { t.hidden = true; action.run(); };
+  clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, action ? 12000 : 3500);
+}
+function modal(html, onMount) {
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="modal"><div class="dialog" role="dialog" aria-modal="true">${html}<button class="x" type="button" aria-label="Close" data-close><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3 L13 13 M13 3 L3 13"/></svg></button></div></div>`;
+  const close = () => { root.innerHTML = ''; if (modal.onClose) { const f = modal.onClose; modal.onClose = null; f(); } };
+  root.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
+  if (onMount) onMount(root.querySelector('.dialog'), close);
+  return close;
+}
+async function call(action, payload) {
+  try { return await window.pulse.api(action, payload); }
+  catch (e) { toast('Something went wrong: ' + (e.message || e)); throw e; }
+}
+function weekRange() {
+  const start = new Date(S.data.week + 'T00:00:00');
+  const end = new Date(start); end.setDate(start.getDate() + 7);
+  return [start.toISOString(), end.toISOString()];
+}
+const once = (key) => { const k = 'gp_once_' + key; if (localStorage.getItem(k)) return false; localStorage.setItem(k, '1'); return true; };
+
+/* ---------- boot ---------- */
+async function boot() {
+  $('#ecgPath').setAttribute('d', ecgPath(100, 54, 8, 300));
+  $('#bandEcg').setAttribute('d', ecgPath(50, 38, 8, 300));
+  const v = await window.pulse.version();
+  $('#ver').textContent = 'v' + v;
+  const access = $('#access');
+  access.onmouseenter = () => { $('#signin').classList.add('hot'); $('#readout').textContent = '118 BPM · READY'; $('#ecgPath').setAttribute('d', ecgPath(100, 92, 8, 300)); };
+  access.onmouseleave = () => { $('#signin').classList.remove('hot'); $('#readout').textContent = '72 BPM · IDLE'; $('#ecgPath').setAttribute('d', ecgPath(100, 54, 8, 300)); };
+  $('#btnSignIn').onclick = signIn;
+  $('#btnSignOut').onclick = async () => { await window.pulse.auth.signOut(); await window.pulse.cache.set(null); location.reload(); };
+  window.pulse.onUpdateReady((ver) => toast('Update ' + ver + ' is ready', { label: 'Restart', run: () => window.pulse.installUpdate() }));
+
+  const st = await window.pulse.auth.status();
+  if (!st.signedIn) { $('#signin').hidden = false; return; }
+  window.pulse.splashStatus('Loading your tasks…');
+  await startApp();
+}
+
+async function signIn() {
+  const b = $('#btnSignIn'); const err = $('#signinError');
+  b.disabled = true; err.hidden = true;
+  try { await window.pulse.auth.signIn(); $('#signin').hidden = true; await startApp(); }
+  catch (e) {
+    err.textContent = e.message === 'domain_not_allowed' ? 'Only @gie.xyz, @gie.ae and @dsqr.xyz accounts can use GIE Pulse.' : 'Sign-in did not finish. Try again.';
+    err.hidden = false;
+  } finally { b.disabled = false; }
+}
+
+async function startApp() {
+  const cached = await window.pulse.cache.get();
+  if (cached && cached.me) { S.data = cached; showApp(); }
+  try { S.data = await window.pulse.api('load'); await window.pulse.cache.set(S.data); }
+  catch (e) { if (!S.data) { $('#signin').hidden = false; $('#signinError').textContent = 'Could not reach GIE Pulse: ' + e.message; $('#signinError').hidden = false; return; } }
+  showApp();
+  setTimeout(afterVisible, 600);
+}
+
+async function refresh() {
+  S.data = await call('load'); await window.pulse.cache.set(S.data);
+  if (S.view !== 'tasks' && S.view !== 'reports') await loadDash();
+  render();
+}
+
+async function loadDash() {
+  if (!(has('pm') || has('head'))) return;
+  try { S.dash = await window.pulse.api('getDashboard', { weeks: 4 }); } catch (e) { S.dash = null; }
+}
+
+function showApp() {
+  $('#signin').hidden = true; $('#app').hidden = false;
+  const me = S.data.me;
+  $('#meName').textContent = me.name || me.email;
+  $('#meRole').textContent = me.roles.includes('superadmin') ? 'Super admin' : me.roles.includes('head') ? 'Head of PMO' : me.roles.includes('pm') ? 'Project manager' : 'Coordinator';
+  $('#meAvatar').innerHTML = avatar(me);
+  render();
+}
+
+async function afterVisible() {
+  await syncCalendar(true);
+  setInterval(() => syncCalendar(false), 30 * 60 * 1000);
+  const d = S.data;
+  if (d.newTasks && d.newTasks.length) showNewTasks(d.newTasks);
+  else call('markSeen').catch(() => {});
+  if (has('pm') || has('head')) { await loadDash(); managerAlerts(); }
+}
+
+/* ---------- navigation ---------- */
+function views() {
+  const v = [['tasks', 'My tasks']];
+  if (has('pm')) v.push(['project', 'My project']);
+  if (has('head')) v.push(['department', 'Department']);
+  else if (has('pm')) v.push(['department', 'Team load']);
+  if (has('pm') || has('head')) v.push(['reports', 'Reports']);
+  return v;
+}
+async function go(view) {
+  S.view = view; S.panel = null;
+  if ((view === 'project' || view === 'department') && !S.dash) await loadDash();
+  render();
+}
+function render() {
+  if (!S.data) return;
+  const nav = $('#nav');
+  nav.innerHTML = views().map(([k, l]) => `<button type="button" class="${S.view === k ? 'on' : ''}" data-go="${k}">${l}</button>`).join('');
+  nav.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
+  const p = S.data.mySummary.pct;
+  const col = S.view === 'tasks' ? toneColor[tone(p)] : '#74E0A6';
+  $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
+  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports }[S.view] || renderTasks)();
+}
+
+/* ---------- MY TASKS ---------- */
+function renderTasks() {
+  const d = S.data; const sum = d.mySummary; const p = sum.pct; const t = tone(p);
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const first = (d.me.name || '').split(' ')[0];
+  $('#titlebar').innerHTML = `<div><p>${greet}, ${esc(first)} · Week of ${esc(fmtDate(d.week))}</p><h1>Your week at a glance</h1></div>
+    <button class="btn light" type="button" id="btnLog">+ Log work outside tasks</button>`;
+  $('#btnLog').onclick = openLogExtra;
+
+  const hist = d.myHistory || [];
+  const two = hist.length >= 2 && hist[hist.length - 1] > 100 && hist[hist.length - 2] > 100;
+  const tag = hashtag(p, two, d.me.hashtagsOff);
+  const ring = (251.3 * (1 - Math.min(p, 100) / 100)).toFixed(1);
+  const tasks = d.myTasks.slice().sort((a, b) => order(a) - order(b));
+  const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
+  const blocked = tasks.filter((x) => x.status === 'notdone').length;
+  const open = tasks.filter((x) => x.status === 'open').length;
+  const m = S.meet;
+
+  $('#view').innerHTML = `
+    <div class="grid g3">
+      <div class="card float ${t} tone-bg" style="position:relative">
+        <div class="ring">
+          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" fill="none" stroke="rgba(28,29,26,.08)" stroke-width="10"/><circle class="v" cx="48" cy="48" r="40" fill="none" stroke="${toneColor[t]}" stroke-width="10" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="${ring}"/></svg>
+          <div class="stack" style="gap:4px">
+            <span class="label">Your load</span>
+            <span class="big tone-t">${p}%</span>
+            <span style="font-size:13px;color:var(--ink-2)">${r1(sum.total)} of ${sum.capacity} h · ${toneLabel(p)}</span>
+            ${tag ? `<span class="tag" style="background:rgba(255,255,255,.7)"><span class="tone-t">${esc(tag)}</span></span>` : ''}
+          </div>
+        </div>
+        <div id="floater"></div>
+      </div>
+      <div class="card float stack" style="justify-content:space-between">
+        <span class="label">Tasks this week</span>
+        <div class="row" style="gap:24px;align-items:baseline">
+          <div><div class="big">${doneN}</div><div class="muted" style="font-size:13px">done</div></div>
+          <div><div class="big">${open}</div><div class="muted" style="font-size:13px">open</div></div>
+          <div><div class="big" style="color:var(--over-t)">${blocked}</div><div class="muted" style="font-size:13px">not done</div></div>
+        </div>
+        <div style="font-size:12px;color:var(--ink-2)">Tasks ${r1(sum.tasks)} h · outside tasks ${r1(sum.extra)} h${sum.bd ? ` · business development ${r1(sum.bd)} h` : ''}</div>
+      </div>
+      <div class="card float stack">
+        <div class="between"><span class="label">Meetings · Google Calendar</span>
+          <button class="btn small" type="button" id="btnSync" aria-label="Refresh meetings"><svg class="${m.syncing ? 'spin' : ''}" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M13.5 8 A5.5 5.5 0 1 1 11.8 4"/><path d="M12 1 V4.2 H8.8"/></svg></button></div>
+        <div class="row" style="align-items:baseline"><span class="big">${r1(m.hours || sum.meetings)} h</span><span class="muted" style="font-size:13px">this week · ${m.count} meetings</span></div>
+        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Recurring (same time every day/week)</span><b class="mono">${r1(m.recurring)} h</b></div>
+        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Added during the week</span><b class="mono">${r1(m.added)} h</b></div>
+        ${m.newText ? `<div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12px;padding:8px 10px">${esc(m.newText)}</div>` : ''}
+        <span class="muted" style="font-size:11px">${m.syncing ? 'Checking your calendar…' : m.syncedAt ? 'Synced ' + timeAgo(m.syncedAt) + ' · checks every 30 min' : 'Connect happens on first sync'}</span>
+      </div>
+    </div>
+    <h2 style="margin:8px 0 0;font-size:20px">To do this week</h2>
+    ${tasks.length ? `<div class="grid g2">${tasks.map(taskCard).join('')}</div>` :
+      `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
+
+  $('#btnSync').onclick = () => syncCalendar(false, true);
+  $('#view').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => taskAction(b.dataset.id, b.dataset.act, b)));
+  $('#view').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { S.panel.opt = Number(b.dataset.opt); render(); }));
+  $('#view').querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => { S.panel.why = b.dataset.why; render(); }));
+  const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
+}
+const order = (t) => ({ open: 0, notdone: 1, longer: 2, done: 3 }[t.status] ?? 4);
+const sizeColor = { easy: '#7CC6A6', medium: '#7FA6E0', hard: '#E8B04B', veryLarge: '#E07A5F' };
+const sizeName = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large' };
+
+function taskCard(t) {
+  const d = S.data; const pr = projectBy(t.projectId);
+  const pend = (d.myRequests || []).find((r) => r.taskId === t.id);
+  const isNew = (d.newTasks || []).some((n) => n.id === t.id);
+  const p = S.panel && S.panel.id === t.id ? S.panel : null;
+  const chip = (on) => `chip${on ? ' on' : ''}`;
+  let foot = '';
+  if (p) {
+    const s = d.settings;
+    const opts = p.kind === 'low' ? [t.hours + 2, t.hours + 4, t.hours * 2] : p.kind === 'longer' ? [1, 2, 6, 12] : [];
+    const fmt = (v) => (p.kind === 'low' ? v + ' h' : v === 6 ? '+1 day' : v === 12 ? '+2 days' : '+' + v + ' h');
+    const whys = p.kind === 'not' ? s.reasonsNotDone : s.reasonsLonger;
+    foot = `<div class="panel">
+      <span class="label">${p.kind === 'low' ? 'How many hours does it really need?' : p.kind === 'not' ? 'Why is it not done?' : 'How much longer did it take?'}</span>
+      ${opts.length ? `<div class="chips">${opts.map((v) => `<button type="button" class="${chip(p.opt === v)}" data-opt="${v}">${fmt(v)}</button>`).join('')}</div>` : ''}
+      ${p.kind !== 'low' ? `<span class="label">${p.kind === 'not' ? 'Reason' : 'Why?'}</span><div class="chips">${whys.map((w) => `<button type="button" class="${chip(p.why === w)}" data-why="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+      <input class="field" id="panelNote" type="text" placeholder="Note (optional)" aria-label="Note" value="${esc(p.note || '')}">
+      <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-act="cancel" data-id="${t.id}">Cancel</button><button class="btn dark" type="button" data-act="submit" data-id="${t.id}">${p.kind === 'not' ? 'Save' : 'Send to PM'}</button></div>
+    </div>`;
+  } else if (t.status === 'open') {
+    foot = `<div class="actions"><button class="btn dark" type="button" data-act="done" data-id="${t.id}">Done</button><button class="btn" type="button" data-act="longer" data-id="${t.id}">Took longer</button><button class="btn" type="button" data-act="not" data-id="${t.id}">Not done</button></div>`;
+  } else if (t.status === 'done') {
+    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · ${r1(t.actualHours || t.hours)} h counted <button class="btn link" type="button" data-act="undo" data-id="${t.id}" style="margin-left:8px">Undo</button></div>`;
+  } else if (t.status === 'longer') {
+    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · extra time sent to your PM${pend ? ' — waiting' : ''}</div>`;
+  } else if (t.status === 'notdone') {
+    foot = `<div class="note" style="background:var(--over-bg);color:#8E2B1B">Not done · ${esc(t.reason)} — stays open <button class="btn link" type="button" data-act="reopen" data-id="${t.id}" style="margin-left:8px">Reopen</button></div>`;
+  }
+  if (pend && pend.kind === 'low' && !p) foot = `<div class="note" style="background:var(--work-bg);color:var(--work-t)">Asked PM for ${esc(pend.toHours)} h · waiting</div>` + (t.status === 'open' ? foot : '');
+  return `<article class="card lift task ${t.status === 'done' || t.status === 'longer' ? 'done' : ''}">
+    <div class="stripe" style="background:${sizeColor[t.size] || '#B9B6AD'}"></div>
+    <div class="body">
+      <div class="between"><span class="pill">${esc(pr.name)}</span><span class="row" style="gap:8px">${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span></span></div>
+      <h4>${esc(t.title)}</h4>
+      <div class="row" style="align-items:baseline"><span class="mono" style="font-size:26px;font-weight:700">${r1(t.hours)} h</span><span class="muted" style="font-size:13px">${esc(sizeName[t.size] || '')}</span>
+        ${t.status === 'open' && !p && !pend ? `<button class="btn link" type="button" data-act="low" data-id="${t.id}" style="margin-left:auto;font-size:13px">Time too low?</button>` : ''}</div>
+      ${foot}
+    </div></article>`;
+}
+
+async function taskAction(id, act) {
+  const t = S.data.myTasks.find((x) => x.id === id);
+  if (act === 'longer') { S.panel = { id, kind: 'longer', opt: 1, why: S.data.settings.reasonsLonger[0], note: '' }; return render(); }
+  if (act === 'not') { S.panel = { id, kind: 'not', why: S.data.settings.reasonsNotDone[0], note: '' }; return render(); }
+  if (act === 'low') { S.panel = { id, kind: 'low', opt: t.hours + 2, note: '' }; return render(); }
+  if (act === 'cancel') { S.panel = null; return render(); }
+  if (act === 'done') { await call('setTaskStatus', { taskId: id, status: 'done' }); float('+' + r1(t.hours) + ' h'); }
+  if (act === 'undo' || act === 'reopen') await call('setTaskStatus', { taskId: id, status: 'open' });
+  if (act === 'submit') {
+    const p = S.panel; S.panel = null;
+    if (p.kind === 'longer') { await call('setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }); float('+' + r1(t.hours) + ' h'); }
+    if (p.kind === 'not') await call('setTaskStatus', { taskId: id, status: 'notdone', reason: p.why, note: p.note });
+    if (p.kind === 'low') { await call('requestTimeChange', { taskId: id, toHours: p.opt, note: p.note }); toast('Sent to your PM for approval'); }
+  }
+  await refresh();
+}
+function float(text) { setTimeout(() => { const f = $('#floater'); if (f) f.innerHTML = `<span class="floater tone-t">${esc(text)}</span>`; }, 50); }
+
+function showNewTasks(list) {
+  const hours = list.reduce((a, t) => a + Number(t.hours || 0), 0);
+  const p = S.data.mySummary.pct; const t = tone(p);
+  modal(`<div class="row" style="gap:12px"><span class="avatar" style="border-radius:14px;width:44px;height:44px;background:var(--ink);font-family:var(--mono)">${list.length}</span>
+      <div><h2>New tasks for you</h2><p class="muted" style="margin:2px 0 0;font-size:13px">Assigned since you last opened GIE Pulse</p></div></div>
+    ${list.map((x) => `<div class="card" style="padding:0;display:flex;overflow:hidden;border-radius:16px"><span style="width:6px;background:${sizeColor[x.size] || '#B9B6AD'}"></span>
+      <div class="between" style="flex:1;padding:12px 14px"><div><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(projectBy(x.projectId).name)}${x.due ? ' · Due ' + esc(fmtDate(x.due)) : ''} · from ${esc(userBy(x.createdBy).name)}</div></div><b class="mono" style="font-size:18px">${r1(x.hours)} h</b></div></div>`).join('')}
+    <div class="note ${t} tone-bg" style="font-weight:500;color:var(--ink)">These add <b>${r1(hours)} h</b> to your week · you are at <b>${p}%</b> now</div>
+    <button class="btn dark" type="button" data-close style="min-height:48px">See my tasks</button>`);
+  modal.onClose = () => call('markSeen').catch(() => {});
+}
+
+function openLogExtra() {
+  const d = S.data; const L = S.log;
+  const draw = (dlg, close) => {
+    dlg.querySelector('#logBody').innerHTML = `
+      <span class="label">What was it?</span><div class="chips">${d.settings.extraTypes.map((x) => `<button type="button" class="chip${L.type === x ? ' on' : ''}" data-t="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      <span class="label">How long?</span><div class="chips">${[[0.25, '15 min'], [0.5, '30 min'], [1, '1 h'], [2, '2 h'], [4, 'Half day']].map(([v, l]) => `<button type="button" class="chip${L.hours === v ? ' on' : ''}" data-h="${v}">${l}</button>`).join('')}</div>
+      <label class="stack" style="gap:6px;font-size:13px"><span class="label">Project (optional)</span><select class="field" id="logProj"><option value="">None</option>${d.projects.map((p) => `<option value="${p.id}" ${L.projectId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <button class="btn dark" type="button" id="logSave" style="min-height:48px">Add to my week</button>`;
+    dlg.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { L.type = b.dataset.t; draw(dlg, close); }));
+    dlg.querySelectorAll('[data-h]').forEach((b) => (b.onclick = () => { L.hours = Number(b.dataset.h); draw(dlg, close); }));
+    dlg.querySelector('#logProj').onchange = (e) => { L.projectId = e.target.value; };
+    dlg.querySelector('#logSave').onclick = async () => { close(); await call('logExtraWork', { type: L.type, hours: L.hours, projectId: L.projectId }); float('+' + L.hours + ' h'); await refresh(); };
+  };
+  modal(`<h2>Work outside tasks</h2><p class="muted" style="margin:0;font-size:13px">Calls, urgent things, anything that took your time.</p><div class="stack" id="logBody"></div>`, draw);
+}
+
+/* ---------- calendar ---------- */
+async function syncCalendar(first, manual) {
+  if (!S.data) return;
+  S.meet.syncing = true; if (S.view === 'tasks') render();
+  try {
+    const [from, to] = weekRange();
+    const res = await window.pulse.calendar(from, to);
+    const key = 'gp_meet_' + S.data.week;
+    const known = JSON.parse(localStorage.getItem(key) || 'null');
+    const ids = res.events.map((e) => e.id);
+    let text = '';
+    if (known) {
+      const fresh = res.events.filter((e) => !known.includes(e.id));
+      if (fresh.length) {
+        const h = r1(fresh.reduce((a, e) => a + (Date.parse(e.end) - Date.parse(e.start)) / 3600000, 0));
+        text = `+${fresh.length} new meeting${fresh.length > 1 ? 's' : ''} found · ${h} h`;
+        if (!first) toast(text);
+      } else if (manual) toast('No new meetings');
+    }
+    localStorage.setItem(key, JSON.stringify(ids));
+    S.meet = { hours: res.totalHours, count: res.events.length, recurring: res.recurringHours, added: r1(res.totalHours - res.recurringHours), syncedAt: Date.now(), syncing: false, newText: text || S.meet.newText };
+    await window.pulse.api('syncMeetings', { week: S.data.week, hours: res.totalHours, count: res.events.length, recurringHours: res.recurringHours });
+    S.data = await window.pulse.api('load'); await window.pulse.cache.set(S.data);
+  } catch (e) {
+    S.meet.syncing = false;
+    if (manual) toast('Calendar sync failed: ' + (e.message || e));
+  }
+  if (S.view === 'tasks') render();
+}
+
