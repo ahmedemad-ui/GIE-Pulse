@@ -17,9 +17,10 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function createSplash() {
+  // no frame, no background: just the pulse floating over the desktop
   splash = new BrowserWindow({
-    width: 520, height: 340, frame: false, resizable: false, show: true,
-    backgroundColor: '#17171B', alwaysOnTop: true, skipTaskbar: true,
+    width: 460, height: 300, frame: false, resizable: false, show: true, transparent: true, hasShadow: false,
+    backgroundColor: '#00000000', alwaysOnTop: true, skipTaskbar: true, focusable: false,
     webPreferences: { contextIsolation: true, sandbox: true }
   });
   splash.loadFile(path.join(__dirname, 'renderer', 'splash.html'));
@@ -71,6 +72,7 @@ ipcMain.handle('auth:signOut', async () => google.signOut());
 ipcMain.handle('api:call', async (_e, action, payload) => google.callBackend(action, payload));
 ipcMain.handle('calendar:events', async (_e, fromIso, toIso) => google.calendarEvents(fromIso, toIso));
 ipcMain.handle('gmail:sendReport', async (_e, msg) => google.sendMail(msg));
+ipcMain.handle('drive:upload', async (_e, f) => google.driveUpload(f));
 // Reports: render the report HTML off-screen and print it to an A4 PDF.
 ipcMain.handle('report:pdf', async (_e, { html, fileName, action }) => {
   const w = new BrowserWindow({ show: false, width: 794, height: 1123, webPreferences: { sandbox: true, javascript: false } });
@@ -94,6 +96,7 @@ function setupUpdater() {
   const { autoUpdater } = require('electron-updater');
   autoUpdater.autoDownload = true;
   autoUpdater.allowPrerelease = app.getVersion().includes('-');
+  autoUpdater.on('update-available', (info) => { if (win) win.webContents.send('update:available', info.version); });
   autoUpdater.on('update-downloaded', (info) => { if (win) win.webContents.send('update:ready', info.version); });
   autoUpdater.on('error', () => {});
   autoUpdater.checkForUpdates().catch(() => {});

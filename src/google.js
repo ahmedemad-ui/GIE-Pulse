@@ -12,7 +12,8 @@ const ALLOWED_DOMAINS = ['gie.xyz', 'gie.ae', 'dsqr.xyz'];
 const SCOPES = [
   'openid', 'email', 'profile',
   'https://www.googleapis.com/auth/calendar.readonly',
-  'https://www.googleapis.com/auth/gmail.send'
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/drive.file' // only files GIE Pulse itself uploads, on the uploader's own Drive
 ];
 
 let tokens = null; // { access_token, refresh_token, id_token, expires_at, email, name }
@@ -57,7 +58,8 @@ function applyTokenResponse(t) {
     expires_at: Date.now() + (t.expires_in - 60) * 1000,
     email: claims.email || tokens?.email,
     name: claims.name || tokens?.name,
-    picture: claims.picture || tokens?.picture
+    picture: claims.picture || tokens?.picture,
+    scope: t.scope || tokens?.scope || ''
   };
 }
 
@@ -173,6 +175,32 @@ async function calendarEvents(fromIso, toIso) {
   return { events: counted.map(({ title, ...rest }) => rest), totalHours: merged(counted), recurringHours: merged(counted.filter((e) => e.recurring)) };
 }
 
+// Task files: uploaded to the PM's OWN Drive (folder "GIE Pulse"), then shared with the assignee (+ the PM's domain with the link).
+// access: 'view' | 'edit'
+async function driveUpload({ name, mime, base64, access, shareWith }) {
+  const t = await freshTokens();
+  if (t.scope && !t.scope.includes('drive.file')) throw new Error('needs_drive');
+  const auth = { Authorization: 'Bearer ' + t.access_token };
+  const api = async (url, opts) => { const r = await fetch(url, { ...opts, headers: { ...auth, ...(opts.headers || {}) } }); const j = await r.json().catch(() => ({})); if (r.status === 403 && /scope|insufficient/i.test(JSON.stringify(j))) throw new Error('needs_drive'); if (!r.ok) throw new Error(j.error?.message || 'drive_error'); return j; };
+  // one "GIE Pulse" folder per person
+  const q = encodeURIComponent("name='GIE Pulse' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const found = await api('https://www.googleapis.com/drive/v3/files?q=' + q + '&fields=files(id)', {});
+  const folder = found.files?.[0]?.id || (await api('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'GIE Pulse', mimeType: 'application/vnd.google-apps.folder' }) })).id;
+  const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder] })}\r\n--${boundary}\r\nContent-Type: ${mime || 'application/octet-stream'}\r\n\r\n`),
+    Buffer.from(base64, 'base64'), Buffer.from(`\r\n--${boundary}--`)
+  ]);
+  const file = await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body });
+  const role = access === 'edit' ? 'writer' : 'reader';
+  const share = async (perm) => { try { await api(`https://www.googleapis.com/drive/v3/files/${file.id}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(perm) }); return true; } catch (e) { return false; } };
+  const domain = String(t.email).split('@')[1];
+  const okDomain = await share({ type: 'domain', role, domain, allowFileDiscovery: false });
+  const okUsers = [];
+  for (const e of (shareWith || []).filter(Boolean)) if (await share({ type: 'user', role, emailAddress: e })) okUsers.push(e);
+  return { type: 'file', name: file.name, url: file.webViewLink, access: access === 'edit' ? 'edit' : 'view', shared: okDomain || okUsers.length > 0 };
+}
+
 // Gmail send (reports): { to, subject, html, pdfBase64?, pdfName? }
 async function sendMail({ to, subject, html, pdfBase64, pdfName }) {
   const t = await freshTokens();
@@ -194,4 +222,4 @@ async function sendMail({ to, subject, html, pdfBase64, pdfName }) {
   return true;
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, ALLOWED_DOMAINS };

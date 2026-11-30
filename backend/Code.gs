@@ -13,12 +13,14 @@ const SUPER_ADMIN = 'ahmed.emad@gie.xyz';
 const TABS = {
   Users: ['email', 'name', 'roles', 'bdShare', 'photo', 'lastSeen', 'hashtagsOff', 'active'],
   Projects: ['id', 'name', 'type', 'start', 'end', 'managers', 'teams', 'participants', 'partners', 'judges', 'active', 'parent'],
-  Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week'],
+  Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week', 'desc', 'attachments'],
   TimeRequests: ['id', 'taskId', 'requester', 'kind', 'fromHours', 'toHours', 'reason', 'note', 'status', 'decidedBy', 'decidedAt', 'createdAt'],
   ExtraWork: ['id', 'email', 'type', 'hours', 'projectId', 'date', 'week'],
   Meetings: ['email', 'week', 'hours', 'count', 'recurringHours', 'syncedAt'],
   EstimateLog: ['taskId', 'from', 'to', 'by', 'reason', 'at'],
   Reports: ['id', 'scope', 'target', 'from', 'to', 'createdBy', 'createdAt'],
+  Leaves: ['id', 'email', 'type', 'start', 'end', 'days', 'reason', 'otDate', 'otApprover', 'projectId', 'late', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt', 'confirmedAt'],
+  Notifications: ['id', 'email', 'title', 'body', 'kind', 'refId', 'createdAt', 'read'],
   Settings: ['key', 'value']
 };
 
@@ -38,6 +40,10 @@ const DEFAULT_SETTINGS = {
     back: ['#رجعنا_نتنفس']
   },
   tagline: 'Every hour, accounted for.',
+  hrEmail: 'hasnaa.salah@gie.xyz',
+  casualPerYear: 7,
+  leaveNoticeDays: 3,
+  eventHoursPerDay: 10, // event final days count as long days
   alerts: { pmWhenOver: 100, headWhenOver: 120, headWhenWeeksOver: 2, headWhenPmOver: 100 },
   phases: {
     Prepare: [['Competition website', 'veryLarge'], ['Rules & judging guide', 'hard'], ['Registration forms', 'medium'], ['Partner & sponsor outreach', 'hard']],
@@ -106,7 +112,14 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const who = verify_(body.idToken);
-    const user = getUser_(who.email, who);
+    let user = getUser_(who.email, who);
+    // super admin can preview the app as someone else (demo / presentations). Never creates users.
+    const as = body.payload && body.payload._viewAs;
+    if (as && user.is('superadmin')) {
+      const target = rows_('Users').find((r) => String(r.email).toLowerCase() === String(as).toLowerCase());
+      if (!target) throw new Error('view_as_unknown');
+      user = getUser_(String(target.email).toLowerCase(), { name: target.name, picture: '' });
+    }
     const fn = ACTIONS[body.action];
     if (!fn) throw new Error('unknown_action');
     const data = fn(user, body.payload || {});
@@ -147,7 +160,7 @@ function rows_(name) {
 // Sheets turns '71789433' into a number and '2026-11-29' into a Date on append, whatever the format.
 // Normalise back so ids/weeks always compare as text.
 const ID_KEYS = ['id', 'projectId', 'taskId', 'parent'];
-const DAY_KEYS = ['week', 'start', 'end', 'due'];
+const DAY_KEYS = ['week', 'start', 'end', 'due', 'otDate'];
 function norm_(key, v) {
   if (v instanceof Date) return DAY_KEYS.indexOf(key) >= 0 ? Utilities.formatDate(v, 'Africa/Cairo', 'yyyy-MM-dd') : v.toISOString();
   if (ID_KEYS.indexOf(key) >= 0 && v !== '' && v !== null) return String(v);
@@ -166,7 +179,7 @@ function uid_() { return 'x' + Utilities.getUuid().replace(/-/g, '').slice(0, 9)
 function settings_() {
   const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   rows_('Settings').forEach((r) => { try { s[r.key] = JSON.parse(r.value); } catch (e) { s[r.key] = r.value; } });
-  s.tagline = DEFAULT_SETTINGS.tagline;
+  ['tagline', 'hrEmail', 'casualPerYear', 'leaveNoticeDays', 'eventHoursPerDay'].forEach((k) => { if (s[k] === undefined || k === 'tagline') s[k] = DEFAULT_SETTINGS[k]; });
   return s;
 }
 
@@ -206,8 +219,28 @@ function lastWeeks_(n, s) {
   for (let i = n - 1; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i * 7); out.push(weekStart_(x, s)); }
   return out;
 }
+// Working days are Sunday–Thursday. Returns the yyyy-MM-dd days of [start,end] that fall inside the week starting `week`.
+function workDaysIn_(start, end, week) {
+  const out = []; const w0 = new Date(week + 'T00:00:00'); const a = new Date(start + 'T00:00:00'); const b = new Date((end || start) + 'T00:00:00');
+  for (let i = 0; i < 7; i++) { const d = new Date(w0); d.setDate(w0.getDate() + i); if (d >= a && d <= b && d.getDay() <= 4) out.push(d); }
+  return out.length;
+}
+function countWorkDays_(start, end) {
+  let n = 0; const a = new Date(start + 'T00:00:00'); const b = new Date((end || start) + 'T00:00:00');
+  for (let d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) if (d.getDay() <= 4) n++;
+  return n;
+}
 function summary_(email, week, ctx) {
-  const s = ctx.settings; const cap = s.hoursPerDay * s.workDays;
+  const s = ctx.settings;
+  // approved time off lowers this week's capacity; event final days add long days
+  let leaveDays = 0; let eventDays = 0;
+  (ctx.leaves || []).forEach((l) => {
+    if (String(l.email).toLowerCase() !== email) return;
+    if (l.type === 'event') eventDays += workDaysIn_(l.start, l.end, week);
+    else if (l.status === 'approved' || l.status === 'confirmed') leaveDays += workDaysIn_(l.start, l.end, week);
+  });
+  const cap = Math.max(s.hoursPerDay * (s.workDays - leaveDays), 0);
+  const event = eventDays * (Number(s.eventHoursPerDay) || 10);
   const byProject = {};
   let tasks = 0;
   ctx.tasks.forEach((t) => {
@@ -222,11 +255,12 @@ function summary_(email, week, ctx) {
   const meetings = m ? Number(m.hours) || 0 : 0;
   const u = ctx.users.find((r) => String(r.email).toLowerCase() === email) || {};
   const bd = Math.round((Number(u.bdShare) || 0) * cap * 10) / 10;
-  const total = Math.round((tasks + extra + meetings + bd) * 10) / 10;
-  return { week, capacity: cap, tasks, extra, meetings, bd, total, pct: Math.round(total / cap * 100), byProject };
+  const bdH = cap ? bd * cap / (s.hoursPerDay * s.workDays) : 0; // no BD time on days off
+  const total = Math.round((tasks + extra + meetings + bdH + event) * 10) / 10;
+  return { week, capacity: cap, tasks, extra, meetings, bd: Math.round(bdH * 10) / 10, event, leaveDays, eventDays, total, pct: cap ? Math.round(total / cap * 100) : 0, byProject };
 }
 function context_() {
-  return { settings: settings_(), tasks: rows_('Tasks'), extra: rows_('ExtraWork'), meetings: rows_('Meetings'), users: rows_('Users') };
+  return { settings: settings_(), tasks: rows_('Tasks'), extra: rows_('ExtraWork'), meetings: rows_('Meetings'), users: rows_('Users'), leaves: rows_('Leaves') };
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -248,7 +282,12 @@ const ACTIONS = {
       myTasks, managedTasks: managed.filter((t) => t.status !== 'done' || t.week === week), pendingRequests: reqs, myRequests: myReqs,
       mySummary: summary_(user.email, week, ctx),
       myHistory: lastWeeks_(4, s).map((w) => summary_(user.email, w, ctx).pct),
-      newTasks
+      newTasks,
+      myLeaves: ctx.leaves.filter((l) => String(l.email).toLowerCase() === user.email).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 30),
+      casualUsed: casualUsed_(user.email, ctx.leaves),
+      notifications: rows_('Notifications').filter((n) => String(n.email).toLowerCase() === user.email).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 25)
+        .map((n) => ({ id: n.id, title: n.title, body: n.body, kind: n.kind, refId: n.refId, createdAt: n.createdAt, read: n.read === true || String(n.read).toUpperCase() === 'TRUE' })),
+      pendingLeaves: (user.is('head') || user.is('superadmin')) ? ctx.leaves.filter((l) => l.status === 'pending').length : 0
     };
   },
 
@@ -264,7 +303,8 @@ const ACTIONS = {
     if (!canManageProject_(user, t.projectId)) throw new Error('not_your_project');
     const s = settings_();
     const hours = Number(t.hours) || s.sizes[t.size] || 3;
-    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '' });
+    const att = cleanAttachments_(t.attachments);
+    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '' });
     if (t.estimateReason) append_('EstimateLog', { taskId: task.id, from: s.sizes[t.size], to: hours, by: user.email, reason: t.estimateReason, at: new Date().toISOString() });
     return task;
   },
@@ -336,7 +376,7 @@ const ACTIONS = {
         const visible = full || mine.indexOf(id) >= 0;
         return { projectId: id, name: visible ? pr.name : 'Other projects', hours: now.byProject[id], mine: mine.indexOf(id) >= 0 };
       });
-      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks })), byProject };
+      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks, event: h.event, leaveDays: h.leaveDays, capacity: h.capacity })), byProject };
     });
     const out = { weeks, people, settings: s };
     if (full) {
@@ -375,5 +415,149 @@ const ACTIONS = {
     return true;
   },
 
-  setHashtagsOff(user, p) { update_('Users', user._row, { hashtagsOff: !!p.off }); return true; }
+  setHashtagsOff(user, p) { update_('Users', user._row, { hashtagsOff: !!p.off }); return true; },
+
+  // ---------- time off & event days ----------
+  submitLeave(user, p) {
+    const s = settings_();
+    const types = ['annual', 'casual', 'ot', 'event'];
+    if (types.indexOf(p.type) < 0) throw new Error('bad_type');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.start)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.end || p.start))) throw new Error('bad_dates');
+    const end = p.end || p.start; if (end < p.start) throw new Error('bad_dates');
+    const days = countWorkDays_(p.start, end);
+    if (!days) throw new Error('no_work_days');
+    let type = p.type; let late = false;
+    const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+    const lead = Math.round((new Date(p.start + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+    if ((type === 'annual' || type === 'ot') && lead < (Number(s.leaveNoticeDays) || 3)) { type = 'casual'; late = true; }
+    if (type === 'ot' && (!p.reason || !p.otDate)) throw new Error('ot_details_needed');
+    const rec = append_('Leaves', { id: uid_(), email: user.email, type, start: p.start, end, days, reason: String(p.reason || '').slice(0, 600), otDate: p.otDate || '', otApprover: p.otApprover || '', projectId: p.projectId || '', late, status: type === 'event' ? 'recorded' : 'pending', decidedBy: '', decidedAt: '', note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
+    const label = { annual: 'Annual leave', casual: 'Casual leave', ot: 'Overtime leave', event: 'Event final days' }[type];
+    heads_().forEach((h) => notify_(h, type === 'event' ? '🔥 ' + user.name + ' · event final days' : 'Leave request · ' + user.name, label + ' · ' + days + ' day' + (days > 1 ? 's' : '') + ' · ' + p.start + (end !== p.start ? ' → ' + end : ''), type === 'event' ? 'event' : 'leave', rec.id));
+    return { leave: rec, late, heads: heads_() };
+  },
+
+  cancelLeave(user, p) {
+    const l = rows_('Leaves').find((x) => x.id === p.id);
+    if (!l || String(l.email).toLowerCase() !== user.email || (l.status !== 'pending' && l.status !== 'recorded')) throw new Error('not_allowed');
+    update_('Leaves', l._row, { status: 'cancelled' });
+    return true;
+  },
+
+  leaveRequests(user) {
+    if (!(user.is('head') || user.is('superadmin'))) throw new Error('not_allowed');
+    const users = rows_('Users'); const leaves = rows_('Leaves').filter((l) => l.status !== 'cancelled');
+    const name = (e) => (users.find((u) => String(u.email).toLowerCase() === String(e).toLowerCase()) || {}).name || e;
+    const photo = (e) => (users.find((u) => String(u.email).toLowerCase() === String(e).toLowerCase()) || {}).photo || '';
+    const list = leaves.map((l) => Object.assign({}, l, { name: name(l.email), photo: photo(l.email), approverName: l.otApprover ? name(l.otApprover) : '', casualUsed: casualUsed_(String(l.email).toLowerCase(), leaves) }))
+      .sort((a, b) => (a.status === 'pending') === (b.status === 'pending') ? String(b.createdAt).localeCompare(String(a.createdAt)) : a.status === 'pending' ? -1 : 1);
+    return { list: list.slice(0, 120) };
+  },
+
+  decideLeave(user, p) {
+    if (!(user.is('head') || user.is('superadmin'))) throw new Error('not_allowed');
+    const l = rows_('Leaves').find((x) => x.id === p.id);
+    if (!l || l.status !== 'pending') throw new Error('already_decided');
+    const ok = p.decision === 'approve';
+    update_('Leaves', l._row, { status: ok ? 'approved' : 'rejected', decidedBy: user.email, decidedAt: new Date().toISOString(), note: String(p.note || '').slice(0, 400) });
+    notify_(l.email, ok ? '✓ Leave approved' : 'Leave not approved', (ok ? 'Approved by ' : 'Declined by ') + user.name + ' · ' + l.start + (l.end !== l.start ? ' → ' + l.end : '') + (p.note ? ' · ' + p.note : ''), 'decision', l.id);
+    return { leave: Object.assign({}, l, { status: ok ? 'approved' : 'rejected' }), email: l.email };
+  },
+
+  confirmLeave(user, p) {
+    const l = rows_('Leaves').find((x) => x.id === p.id);
+    if (!l || String(l.email).toLowerCase() !== user.email || l.status !== 'approved') throw new Error('not_allowed');
+    update_('Leaves', l._row, { status: 'confirmed', confirmedAt: new Date().toISOString() });
+    const s = settings_(); const users = rows_('Users');
+    const dec = users.find((u) => String(u.email).toLowerCase() === String(l.decidedBy).toLowerCase()) || {};
+    const appr = users.find((u) => String(u.email).toLowerCase() === String(l.otApprover).toLowerCase()) || {};
+    return { leave: l, hr: s.hrEmail, decidedBy: l.decidedBy, decidedByName: dec.name || l.decidedBy, approverName: appr.name || l.otApprover };
+  },
+
+  markNotificationsRead(user) {
+    rows_('Notifications').forEach((n) => { if (String(n.email).toLowerCase() === user.email && !(n.read === true || String(n.read).toUpperCase() === 'TRUE')) update_('Notifications', n._row, { read: true }); });
+    return true;
+  }
 };
+
+function heads_() { return rows_('Users').filter((u) => /(^|,)\s*head\s*(,|$)/.test(String(u.roles))).map((u) => String(u.email).toLowerCase()); }
+function notify_(email, title, body, kind, refId) {
+  append_('Notifications', { id: uid_(), email: String(email).toLowerCase(), title, body, kind, refId: refId || '', createdAt: new Date().toISOString(), read: false });
+}
+function casualUsed_(email, leaves) {
+  const y = new Date().getFullYear();
+  return leaves.filter((l) => String(l.email).toLowerCase() === email && l.type === 'casual' && ['pending', 'approved', 'confirmed'].indexOf(l.status) >= 0 && String(l.start).slice(0, 4) === String(y))
+    .reduce((a, l) => a + (Number(l.days) || 0), 0);
+}
+
+/* ------------------------------------------------------------------ weekly heads-up to the head of PMO */
+// Run installDigest() once from the editor. Every Sunday ~9:00 Cairo, one short email lists anyone at/over 100% last week.
+function installDigest() {
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'weeklyDigest') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('weeklyDigest').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(9).inTimezone('Africa/Cairo').create();
+}
+function weeklyDigest() {
+  const ctx = context_(); const s = ctx.settings;
+  const w = lastWeeks_(2, s)[0]; // the week that just ended
+  const rows = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim()))
+    .map((u) => ({ name: u.name, roles: String(u.roles), sum: summary_(String(u.email).toLowerCase(), w, ctx) }))
+    .filter((x) => x.sum.pct >= 100).sort((a, b) => b.sum.pct - a.sum.pct);
+  if (!rows.length) return;
+  const html = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#14201E"><p>Good morning,</p><p>Last week (from ' + w + ') these people were at or above a full week:</p><table style="border-collapse:collapse">'
+    + rows.map((x) => '<tr><td style="padding:4px 16px 4px 0"><b>' + x.name + '</b></td><td style="padding:4px 16px 4px 0;color:#6E7874">' + (x.roles.indexOf('pm') >= 0 ? 'Project manager' : 'Coordinator') + '</td><td style="padding:4px 0">' + x.sum.total + ' h · ' + x.sum.pct + '%' + (x.sum.eventDays ? ' 🔥 event days' : '') + '</td></tr>').join('')
+    + '</table><p style="color:#6E7874;font-size:12px;margin-top:18px">GIE Pulse · Every hour, accounted for.</p></div>';
+  heads_().forEach((h) => MailApp.sendEmail({ to: h, subject: 'GIE Pulse · weekly load heads-up (' + rows.length + ')', htmlBody: html, name: 'GIE Pulse' }));
+}
+
+function cleanAttachments_(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((a) => a && /^https:\/\//.test(String(a.url))).slice(0, 10)
+    .map((a) => ({ type: a.type === 'file' ? 'file' : 'link', name: String(a.name || a.url).slice(0, 120), url: String(a.url).slice(0, 500) }));
+}
+
+/* ------------------------------------------------------------------ demo data (for presentations) */
+// Run seedDemo() once from the editor; run removeDemo() to clean everything up.
+const DEMO = [
+  ['sara.demo@gie.xyz', 'Sara Adel (demo)', 'coordinator', 0],
+  ['omar.demo@gie.xyz', 'Omar Nabil (demo)', 'coordinator', 0]
+];
+function seedDemo() {
+  setup();
+  removeDemo();
+  const users = sheet_('Users');
+  DEMO.forEach((u) => users.appendRow([u[0], u[1], u[2], u[3], '', '', false, true]));
+  const s = settings_(); const weeks = lastWeeks_(4, s);
+  const P = {}; rows_('Projects').forEach((p) => { P[p.name] = p.id; });
+  const pm = 'ahmed.emad@gie.xyz';
+  const add = (who, proj, title, size, hours, w, status, extra) => append_('Tasks', Object.assign({ id: uid_(), projectId: P[proj] || '', title, size, hours, assignee: who, createdBy: pm, createdAt: weeks[w] + 'T08:00:00.000Z', due: '', status, actualHours: status === 'open' || status === 'notdone' ? '' : hours, reason: '', note: '', doneAt: status === 'done' || status === 'longer' ? weeks[w] + 'T14:00:00.000Z' : '', week: status === 'done' || status === 'longer' ? weeks[w] : '', desc: '', attachments: '' }, extra || {}));
+  // Sara: busy — mostly SeaPerch + Minesweeper, a few tasks ran long
+  const sa = DEMO[0][0];
+  add(sa, 'SeaPerch', 'Team registration follow-up', 'hard', 6, 0, 'done');
+  add(sa, 'SeaPerch', 'Judges schedule', 'medium', 3, 0, 'done');
+  add(sa, 'Minesweeper', 'Arena layout & materials list', 'veryLarge', 12, 1, 'longer', { actualHours: 18, reason: 'Partner changes' });
+  add(sa, 'Minesweeper', 'Rules booklet (Arabic)', 'hard', 6, 1, 'done');
+  add(sa, 'SeaPerch', 'Weekly team calls', 'hard', 6, 2, 'done');
+  add(sa, 'Metal Monster', 'Venue visit & logistics', 'veryLarge', 12, 2, 'longer', { actualHours: 16, reason: 'Team delays' });
+  add(sa, 'SeaPerch', 'Kit delivery tracking', 'hard', 6, 2, 'done');
+  add(sa, 'Minesweeper', 'Sponsor deck update', 'medium', 3, 3, 'done');
+  add(sa, 'Minesweeper', 'Final judging sheet', 'hard', 6, 3, 'open', { desc: 'جهّزي شيت التحكيم النهائي بنفس معايير السنة اللي فاتت، وضيفي خانة للملاحظات.', attachments: JSON.stringify([{ type: 'link', name: 'Judging criteria 2025', url: 'https://docs.google.com/spreadsheets/' }]) });
+  add(sa, 'Metal Monster', 'Teams certificates', 'medium', 3, 3, 'notdone', { reason: 'Waiting for reply' });
+  // Omar: lighter — IoT + Safe AI Cup
+  const om = DEMO[1][0];
+  add(om, 'IoT', 'Workshop invitations', 'medium', 3, 0, 'done');
+  add(om, 'Safe AI Cup', 'Registration form', 'medium', 3, 1, 'done');
+  add(om, 'IoT', 'Mentors list', 'easy', 1, 1, 'done');
+  add(om, 'Safe AI Cup', 'Social posts calendar', 'hard', 6, 2, 'done');
+  add(om, 'IoT', 'Lab booking', 'easy', 1, 3, 'done');
+  add(om, 'Safe AI Cup', 'Partner outreach emails', 'hard', 6, 3, 'open', { desc: 'ابعت إيميل تعريفي لكل شريك في الشيت المرفق، واستخدم القالب الموحد.' });
+  // meetings + outside work
+  [[sa, [9, 11, 12, 6]], [om, [4, 5, 6, 3]]].forEach(([who, hrs]) => weeks.forEach((w, i) => append_('Meetings', { email: who, week: w, hours: hrs[i], count: Math.round(hrs[i] / 1.5), recurringHours: Math.min(hrs[i], 4), syncedAt: new Date().toISOString() })));
+  [[sa, [3, 5, 6, 2]], [om, [1, 0, 2, 1]]].forEach(([who, hrs]) => weeks.forEach((w, i) => { if (hrs[i]) append_('ExtraWork', { id: uid_(), email: who, type: 'Urgent', hours: hrs[i], projectId: '', date: w + 'T10:00:00.000Z', week: w }); }));
+}
+function removeDemo() {
+  const emails = DEMO.map((u) => u[0]);
+  [['Users', 'email'], ['Tasks', 'assignee'], ['Meetings', 'email'], ['ExtraWork', 'email'], ['TimeRequests', 'requester']].forEach(([tab, key]) => {
+    const list = rows_(tab).filter((r) => emails.indexOf(String(r[key]).toLowerCase()) >= 0).map((r) => r._row).sort((a, b) => b - a);
+    list.forEach((row) => sheet_(tab).deleteRow(row));
+  });
+}

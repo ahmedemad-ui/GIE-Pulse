@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('pulse', {
   api: (action, payload) => ipcRenderer.invoke('api:call', action, payload),
   calendar: (fromIso, toIso) => ipcRenderer.invoke('calendar:events', fromIso, toIso),
   sendReport: (msg) => ipcRenderer.invoke('gmail:sendReport', msg),
+  driveUpload: (f) => ipcRenderer.invoke('drive:upload', f),
   reportPdf: (opts) => ipcRenderer.invoke('report:pdf', opts),
   cache: {
     get: () => ipcRenderer.invoke('cache:get'),
@@ -18,5 +19,6 @@ contextBridge.exposeInMainWorld('pulse', {
   splashStatus: (text) => ipcRenderer.invoke('splash:status', text),
   version: () => ipcRenderer.invoke('app:version'),
   onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
+  onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (_e, v) => cb(v)),
   installUpdate: () => ipcRenderer.invoke('update:install')
 });

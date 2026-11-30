@@ -44,25 +44,22 @@ function renderProject() {
   const d = S.data; const ids = (d.managedProjectIds || []).map(String);
   const all = d.projects.filter((p) => ids.includes(String(p.id)));
   const kids = (id) => all.filter((p) => String(p.parent) === String(id));
+  // top row = projects; a project with tracks (Ground Robotics) opens its tracks in a row right under it
   const top = all.filter((p) => !p.parent || !ids.includes(String(p.parent)));
   if (!top.length) { $('#titlebar').innerHTML = '<div><h1>My project</h1></div>'; $('#view').innerHTML = '<div class="card empty">You are not managing a project yet.</div>'; return; }
-  if (!S.proj || !ids.includes(String(S.proj))) S.proj = String(top[0].id);
+  const leafOf = (id) => { const k = kids(id); return k.length ? String(k[0].id) : String(id); };
+  if (!S.proj || !all.some((p) => String(p.id) === String(S.proj))) S.proj = leafOf(top[0].id);
+  if (kids(S.proj).length) S.proj = leafOf(S.proj);
   const pr = projectBy(S.proj);
-  const topId = pr.parent && ids.includes(String(pr.parent)) ? String(pr.parent) : String(pr.id);
-  const tracks = kids(topId);
-  const head = projectBy(topId);
-  const choosing = tracks.length && String(S.proj) === topId; // a project with tracks: pick one first
-  $('#titlebar').innerHTML = `<div><p>${esc(head.type || 'Project')}${head.start ? ' · ' + esc(fmtDate(head.start)) + ' – ' + esc(fmtDate(head.end)) : ''} · you manage ${top.length} project${top.length > 1 ? 's' : ''}</p><h1>${esc(head.name)}${!choosing && tracks.length ? ` <span style="color:var(--accent);font-weight:400">/ ${esc(pr.name)}</span>` : ''}</h1>
-      <div class="seg" style="margin-top:14px;display:inline-flex;flex-wrap:wrap">${top.map((p) => `<button type="button" class="${String(p.id) === topId ? 'on' : ''}" data-proj="${esc(p.id)}">${esc(p.name)}${kids(p.id).length ? ' ▾' : ''}</button>`).join('')}</div>
-      ${tracks.length ? `<div><div class="subseg">${tracks.map((t) => `<button type="button" class="${String(t.id) === String(S.proj) ? 'on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div></div>` : ''}</div>
-    ${choosing ? '' : '<button class="btn light" type="button" id="btnAdd">+ Add task</button>'}`;
-  $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { S.proj = String(b.dataset.proj); render(); }));
-  if (choosing) {
-    $('#view').innerHTML = `<div class="card float stack" style="gap:16px"><div><h3>Choose a track</h3><p class="muted" style="margin:4px 0 0;font-size:14px">${esc(head.name)} runs as ${tracks.length} tracks. Each one has its own tasks and team.</p></div>
-      <div class="tracks">${tracks.map((t) => { const n = d.managedTasks.filter((x) => String(x.projectId) === String(t.id)); const open = n.filter((x) => x.status === 'open').length; return `<button type="button" class="track" data-proj="${esc(t.id)}"><b>${esc(t.name)}</b><span>${n.length} task${n.length === 1 ? '' : 's'} · ${open} open</span></button>`; }).join('')}</div></div>`;
-    $('#view').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { S.proj = String(b.dataset.proj); render(); }));
-    return;
-  }
+  const parent = pr.parent && ids.includes(String(pr.parent)) ? projectBy(pr.parent) : null;
+  const activeTop = parent ? String(parent.id) : String(pr.id);
+  const tracks = parent ? kids(parent.id) : [];
+  const n = top.length;
+  $('#titlebar').innerHTML = `<div><p>${esc(pr.type || 'Project')}${pr.start ? ' · ' + esc(fmtDate(pr.start)) + ' – ' + esc(fmtDate(pr.end)) : ''} · you manage ${n} project${n > 1 ? 's' : ''}</p><h1>${parent ? `<span style="opacity:.55;font-weight:400">${esc(parent.name)} / </span>` : ''}${esc(pr.name)}</h1>
+      <div class="projnav"><div class="seg" style="display:inline-flex;flex-wrap:wrap">${top.map((p) => `<button type="button" class="${String(p.id) === activeTop ? 'on' : ''}" data-proj="${esc(p.id)}">${esc(p.name)}${kids(p.id).length ? ' <span aria-hidden="true" style="font-size:10px">▾</span>' : ''}</button>`).join('')}</div>
+      ${tracks.length ? `<div class="subseg" role="group" aria-label="${esc(parent.name)} tracks"><span class="subhead">${esc(parent.name)}</span>${tracks.map((t) => `<button type="button" class="${String(t.id) === String(S.proj) ? 'on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>` : ''}</div></div>
+    <button class="btn light" type="button" id="btnAdd">+ Add task</button>`;
+  $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { S.proj = leafOf(b.dataset.proj); render(); }));
   $('#btnAdd').onclick = () => openAddTask();
 
   const tasks = d.managedTasks.filter((t) => String(t.projectId) === String(S.proj));
@@ -91,7 +88,7 @@ function renderProject() {
     </div>
     <section class="card stack">
       <h3>All tasks in ${esc(pr.name)}</h3>
-      ${tasks.length ? tasks.map((t) => `<div class="between" style="padding:8px 0;border-bottom:1px solid #F0EEE8;font-size:14px"><span class="row"><span style="width:4px;height:22px;border-radius:2px;background:${sizeColor[t.size]}"></span>${esc(t.title)}</span><span class="row" style="gap:14px"><span class="muted">${esc(userBy(t.assignee).name)}</span><span class="mono">${r1(t.actualHours || t.hours)} h</span><span class="pill">${esc(t.status === 'notdone' ? 'not done · ' + t.reason : t.status)}</span></span></div>`).join('') : '<p class="muted" style="margin:0">No tasks yet.</p>'}
+      ${tasks.length ? tasks.map((t) => `<div class="between" style="padding:8px 0;border-bottom:1px solid #F0EEE8;font-size:14px"><span class="row"><span style="width:4px;height:22px;border-radius:2px;background:${sizeColor[t.size]}"></span>${esc(t.title)}${parseAtt(t.attachments).length ? `<span class="muted" title="Attachments" style="font-size:12px">· ${parseAtt(t.attachments).length} 📎</span>` : ''}</span><span class="row" style="gap:14px"><span class="muted">${esc(userBy(t.assignee).name)}</span><span class="mono">${r1(t.actualHours || t.hours)} h</span><span class="pill">${esc(t.status === 'notdone' ? 'not done · ' + t.reason : t.status)}</span></span></div>`).join('') : '<p class="muted" style="margin:0">No tasks yet.</p>'}
     </section>`;
   wirePeople($('#view'));
   $('#view').querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => {
@@ -108,7 +105,7 @@ function renderProject() {
 
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
-  const f = { title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '' };
+  const f = { title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'view' };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const draw = (dlg, close) => {
     const hrs = Number(f.hours) || s.sizes[f.size];
@@ -117,8 +114,18 @@ function openAddTask(pre = {}) {
     const name = f.assignee ? userBy(f.assignee).name : '';
     dlg.querySelector('#addBody').innerHTML = `
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="fTitle" value="${esc(f.title)}" placeholder="e.g. Send reminders to all teams"></label>
+      <label class="stack" style="gap:6px"><span class="label">Description <span class="muted" style="font-weight:400">· optional, Arabic is fine</span></span><textarea class="field" id="fDesc" dir="auto" rows="2" placeholder="اشرح المطلوب ببساطة… مثلاً: ابعت تذكير لكل الفرق قبل الميعاد بيومين">${esc(f.desc)}</textarea></label>
+      <div class="stack" style="gap:6px"><span class="label">Attachments <span class="muted" style="font-weight:400">· links or files</span></span>
+        <div class="attbox">
+          ${f.att.length ? `<div class="atts">${f.att.map((a, i) => `<span class="att">${attIcon(a)}<span>${esc(a.name)}</span><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(a.name)}">×</button></span>`).join('')}</div>` : ''}
+          <div class="row" style="gap:6px"><input class="field" id="fLink" placeholder="Paste a Drive / Sheets link" value="${esc(f.link)}" style="min-height:36px"><button class="btn small" type="button" id="fAddLink">Add</button>
+            <label class="btn small upl" title="Goes to YOUR Google Drive (folder “GIE Pulse”) · up to 10 MB">${f.uploading ? 'Uploading…' : 'Upload'}<input type="file" id="fFile" hidden accept=".pdf,.xlsx,.xls,.csv,.docx,.doc,.pptx,.ppt,.png,.jpg,.jpeg" ${f.uploading ? 'disabled' : ''}></label></div>
+          <div class="between" style="gap:8px;flex-wrap:wrap"><span class="muted" style="font-size:12px">The person on this task can:</span>
+            <div class="seg mini">${[['view', 'View'], ['edit', 'Edit']].map(([k, l]) => `<button type="button" class="${f.access === k ? 'on' : ''}" data-acc="${k}">${l}</button>`).join('')}</div></div>
+          <span class="muted" style="font-size:11.5px" dir="rtl">الملف بيتحفظ على الدرايف بتاعك إنت وبيتشير تلقائي. اللينكات اتأكد إن الشير بتاعها مفتوح ${f.access === 'edit' ? 'Edit' : 'View'} لناس GIE.</span>
+        </div></div>
       <span class="label">Size</span><div class="chips">${Object.keys(s.sizes).map((k) => `<button type="button" class="chip${f.size === k ? ' on' : ''}" data-size="${k}">${sizeName[k]} · ${s.sizes[k]} h</button>`).join('')}</div>
-      <div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours (optional)</span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+      <div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="fDue" type="date" value="${esc(f.due)}"></label></div>
       ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}
       <label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r))).map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%</option>`; }).join('')}</select></label>
@@ -126,11 +133,34 @@ function openAddTask(pre = {}) {
       <button class="btn dark" type="button" id="fSave" style="min-height:48px">${f.assignee && after > 100 ? 'Assign anyway' : 'Add task'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours') draw(dlg, close); }; };
     bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
+    bind('#fDesc', 'desc'); bind('#fLink', 'link');
+    dlg.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { f.att.splice(Number(b.dataset.rm), 1); draw(dlg, close); }));
+    dlg.querySelector('#fAddLink').onclick = () => {
+      const url = f.link.trim(); if (!/^https:\/\//.test(url)) return toast('Paste a full link that starts with https://');
+      const name = /spreadsheets/.test(url) ? 'Google Sheet' : /document/.test(url) ? 'Google Doc' : /presentation/.test(url) ? 'Google Slides' : /drive\.google/.test(url) ? 'Drive file' : url.replace(/^https:\/\/(www\.)?/, '').split('/')[0];
+      f.att.push({ type: 'link', name, url, access: f.access }); f.link = ''; draw(dlg, close);
+      linkReminder(f.access);
+    };
+    dlg.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => { f.access = b.dataset.acc; draw(dlg, close); }));
+    dlg.querySelector('#fFile').onchange = (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      if (file.size > 10 * 1024 * 1024) return toast('Files up to 10 MB');
+      const rd = new FileReader();
+      rd.onload = async () => {
+        f.uploading = true; draw(dlg, close);
+        const payload = { name: file.name, mime: file.type, base64: String(rd.result).split(',')[1], access: f.access, shareWith: f.assignee ? [f.assignee] : [] };
+        try { f.att.push(await driveUploadWithConsent(payload)); toast(file.name + ' · shared (' + (f.access === 'edit' ? 'can edit' : 'view only') + ')'); }
+        catch (err) { toast(err.message === 'needs_drive' ? 'Drive access is needed to upload files.' : 'Upload failed: ' + (err.message || err)); }
+        f.uploading = false; draw(dlg, close);
+      };
+      rd.readAsDataURL(file);
+    };
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
     dlg.querySelector('#fSave').onclick = async () => {
       if (!f.title || !f.assignee) return toast('Add a task name and choose who does it');
       close();
-      await call('createTask', { projectId: S.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due });
+      if (f.uploading) return toast('Wait for the upload to finish');
+      await call('createTask', { projectId: S.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att });
       toast('Task added'); await loadDash(); await refresh();
     };
   };

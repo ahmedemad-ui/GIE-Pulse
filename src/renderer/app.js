@@ -66,8 +66,11 @@ function modal(html, onMount) {
   if (onMount) onMount(root.querySelector('.dialog'), close);
   return close;
 }
+// Every backend call goes through here, so "View as" (super admin, for demos) applies everywhere.
+function api(action, payload = {}) { return window.pulse.api(action, S.viewAs ? Object.assign({}, payload, { _viewAs: S.viewAs }) : payload); }
+const saveCache = (data) => (S.viewAs ? Promise.resolve() : window.pulse.cache.set(data));
 async function call(action, payload) {
-  try { return await window.pulse.api(action, payload); }
+  try { return await api(action, payload); }
   catch (e) { toast('Something went wrong: ' + (e.message || e)); throw e; }
 }
 function weekRange() {
@@ -88,7 +91,8 @@ async function boot() {
   access.onmouseleave = () => { $('#signin').classList.remove('hot'); $('#readout').textContent = '72 BPM · IDLE'; $('#ecgPath').setAttribute('d', ecgPath(100, 54, 8, 300)); };
   $('#btnSignIn').onclick = signIn;
   $('#btnSignOut').onclick = async () => { await window.pulse.auth.signOut(); await window.pulse.cache.set(null); location.reload(); };
-  window.pulse.onUpdateReady((ver) => toast('Update ' + ver + ' is ready', { label: 'Restart', run: () => window.pulse.installUpdate() }));
+  window.pulse.onUpdateAvailable((ver) => updateBar('downloading', ver));
+  window.pulse.onUpdateReady((ver) => updateBar('ready', ver));
 
   const st = await window.pulse.auth.status();
   if (!st.signedIn) { $('#signin').hidden = false; return; }
@@ -109,21 +113,21 @@ async function signIn() {
 async function startApp() {
   const cached = await window.pulse.cache.get();
   if (cached && cached.me) { S.data = cached; showApp(); }
-  try { S.data = await window.pulse.api('load'); await window.pulse.cache.set(S.data); }
+  try { S.data = await api('load'); await saveCache(S.data); }
   catch (e) { if (!S.data) { $('#signin').hidden = false; $('#signinError').textContent = 'Could not reach GIE Pulse: ' + e.message; $('#signinError').hidden = false; return; } }
   showApp();
   setTimeout(afterVisible, 600);
 }
 
 async function refresh() {
-  S.data = await call('load'); await window.pulse.cache.set(S.data);
+  S.data = await call('load'); await saveCache(S.data);
   if (S.view !== 'tasks' && S.view !== 'reports') await loadDash();
   render();
 }
 
 async function loadDash() {
   if (!(has('pm') || has('head'))) return;
-  try { S.dash = await window.pulse.api('getDashboard', { weeks: 4 }); } catch (e) { S.dash = null; }
+  try { S.dash = await api('getDashboard', { weeks: 4 }); } catch (e) { S.dash = null; }
 }
 
 function showApp() {
@@ -132,7 +136,38 @@ function showApp() {
   $('#meName').textContent = me.name || me.email;
   $('#meRole').textContent = me.roles.includes('superadmin') ? 'Super admin' : me.roles.includes('head') ? 'Head of PMO' : me.roles.includes('pm') ? 'Project manager' : 'Coordinator';
   $('#meAvatar').innerHTML = avatar(me);
+  viewAsBar();
   render();
+}
+
+/* ---------- update bar (top of the window) ---------- */
+function updateBar(state, ver) {
+  const b = $('#updateBar'); b.hidden = false;
+  b.innerHTML = state === 'ready'
+    ? `<span class="dot"></span><span><b>GIE Pulse ${esc(ver)}</b> is ready · <span class="ar" dir="rtl">في تحديث جديد جاهز</span></span><button type="button" id="updNow">Restart &amp; update</button><button type="button" class="later" id="updLater">Later</button>`
+    : `<span class="dot pulse"></span><span>Downloading GIE Pulse ${esc(ver)}… <span class="ar" dir="rtl">بننزّل التحديث</span></span>`;
+  const now = $('#updNow'); if (now) now.onclick = () => window.pulse.installUpdate();
+  const later = $('#updLater'); if (later) later.onclick = () => { b.hidden = true; };
+}
+
+/* ---------- view as (super admin only: preview the app as someone else) ---------- */
+function viewAsBar() {
+  const box = $('#viewAs');
+  if (!S.realMe) S.realMe = S.data.me;
+  const admin = (S.realMe.roles || []).includes('superadmin');
+  if (!admin) { box.hidden = true; return; }
+  box.hidden = false;
+  const users = (S.data.users || []).filter((u) => String(u.email).toLowerCase() !== S.realMe.email);
+  box.innerHTML = `<label class="va"><span>View as</span><select id="vaSel" aria-label="View the app as"><option value="">Me</option>${users.map((u) => `<option value="${esc(String(u.email).toLowerCase())}" ${S.viewAs === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>`;
+  $('#vaSel').onchange = async (e) => {
+    S.viewAs = e.target.value || null; S.dash = null; S.proj = null; S.open = null; S.panel = null;
+    document.body.classList.toggle('viewing-as', !!S.viewAs);
+    toast(S.viewAs ? 'Viewing as ' + userBy(S.viewAs).name : 'Back to your own view');
+    S.data = await call('load'); if (!S.viewAs) await saveCache(S.data);
+    if (has('pm') || has('head')) await loadDash();
+    if (!views().some(([k]) => k === S.view)) S.view = 'tasks';
+    showApp();
+  };
 }
 
 async function afterVisible() {
@@ -142,6 +177,7 @@ async function afterVisible() {
   if (d.newTasks && d.newTasks.length) showNewTasks(d.newTasks);
   else call('markSeen').catch(() => {});
   if (has('pm') || has('head')) { await loadDash(); managerAlerts(); }
+  setTimeout(leavePopups, 900);
 }
 
 /* ---------- navigation ---------- */
@@ -151,6 +187,8 @@ function views() {
   if (has('head')) v.push(['department', 'Department']);
   else if (has('pm')) v.push(['department', 'Team load']);
   if (has('pm') || has('head')) v.push(['reports', 'Reports']);
+  v.push(['leave', 'Time off']);
+  if (has('head')) v.push(['requests', 'Requests' + (S.data && S.data.pendingLeaves ? ` <span class="navbadge">${S.data.pendingLeaves}</span>` : '')]);
   return v;
 }
 async function go(view) {
@@ -164,9 +202,13 @@ function render() {
   nav.innerHTML = views().map(([k, l]) => `<button type="button" class="${S.view === k ? 'on' : ''}" data-go="${k}">${l}</button>`).join('');
   nav.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
   const p = S.data.mySummary.pct;
-  const col = S.view === 'tasks' ? toneColor[tone(p)] : '#C9F26A';
+  const leaveMode = S.view === 'leave' || S.view === 'requests';
+  document.body.classList.toggle('mode-leave', leaveMode); // calmer "holiday" look for time off
+  const col = leaveMode ? '#F6D58E' : S.view === 'tasks' ? toneColor[tone(p)] : '#C9F26A';
+  $('#bandEcg').setAttribute('d', leaveMode ? waveD(9, 6) : ecgPath(50, 38, 8, 300));
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
-  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports }[S.view] || renderTasks)();
+  bell();
+  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports, leave: renderLeave, requests: renderRequests }[S.view] || renderTasks)();
 }
 
 /* ---------- MY TASKS ---------- */
@@ -228,6 +270,7 @@ function renderTasks() {
 
   $('#btnSync').onclick = () => syncCalendar(false, true);
   $('#view').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => taskAction(b.dataset.id, b.dataset.act, b)));
+  $('#view').querySelectorAll('.desc').forEach((p) => (p.onclick = () => p.classList.toggle('open')));
   $('#view').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { S.panel.opt = Number(b.dataset.opt); render(); }));
   $('#view').querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => { S.panel.why = b.dataset.why; render(); }));
   const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
@@ -270,6 +313,8 @@ function taskCard(t) {
     <div class="body">
       <div class="between"><span class="pill">${esc(pr.name)}</span><span class="row" style="gap:8px">${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span></span></div>
       <h4>${esc(t.title)}</h4>
+      ${t.desc ? `<p class="desc" dir="auto" tabindex="0" title="Click to read all">${esc(t.desc)}</p>` : ''}
+      ${attachChips(t.attachments)}
       <div class="row" style="align-items:baseline"><span class="mono" style="font-size:26px;font-weight:700">${r1(t.hours)} h</span><span class="muted" style="font-size:13px">${esc(sizeName[t.size] || '')}</span>
         ${t.status === 'open' && !p && !pend ? `<button class="btn link" type="button" data-act="low" data-id="${t.id}" style="margin-left:auto;font-size:13px">Time too low?</button>` : ''}</div>
       ${foot}
@@ -292,6 +337,40 @@ async function taskAction(id, act) {
   }
   await refresh();
 }
+// Upload to the PM's own Drive. The first time, Google asks the PM to allow Drive access.
+async function driveUploadWithConsent(payload) {
+  try { return await window.pulse.driveUpload(payload); }
+  catch (e) {
+    if (!/needs_drive/.test(e.message || '')) throw e;
+    const ok = await new Promise((res) => modal(`<h2>Allow Drive access</h2><p class="muted" style="margin:6px 0 0;line-height:1.6">To attach files, GIE Pulse saves them in <b>your</b> Google Drive (folder “GIE Pulse”) and shares them with the person on the task. Google will ask you once.</p><p class="muted" dir="rtl" style="margin:6px 0 0">الملفات بتتحفظ على الدرايف بتاعك وبتتشير للي عليه التاسك. جوجل هتسألك مرة واحدة بس.</p>
+      <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn link" type="button" data-close>Not now</button><button class="btn dark" type="button" id="goDrive">Continue</button></div>`, (dlg, close) => { modal.onClose = () => res(false); dlg.querySelector('#goDrive').onclick = () => { modal.onClose = null; close(); res(true); }; }));
+    if (!ok) throw new Error('needs_drive');
+    await window.pulse.auth.signIn();
+    return window.pulse.driveUpload(payload);
+  }
+}
+function linkReminder(access) {
+  modal(`<div class="row" style="gap:12px;align-items:flex-start"><span style="font-size:26px" aria-hidden="true">🔗</span><div><h2 style="margin:0">Check who can open it</h2>
+    <p class="muted" style="margin:6px 0 0;line-height:1.6">Open the link → <b>Share</b> → General access → <b>GIE</b> (or the person) as <b>${access === 'edit' ? 'Editor' : 'Viewer'}</b>. Otherwise the person on the task will get “Request access”.</p>
+    <p class="muted" dir="rtl" style="margin:6px 0 0;line-height:1.6">افتح اللينك ← Share ← خلّيه ${access === 'edit' ? 'Editor' : 'Viewer'} لناس GIE أو للشخص، عشان يقدر يفتحه من غير ما يطلب صلاحية.</p></div></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn dark" type="button" data-close>Got it</button></div>`);
+}
+
+// Attachments: one quiet row of chips. Opens in the browser (Drive / Sheets / files).
+function parseAtt(v) { try { const a = typeof v === 'string' ? JSON.parse(v || '[]') : v; return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function attIcon(a) {
+  const n = String(a.name || a.url).toLowerCase(); const u = String(a.url);
+  if (/spreadsheets|\.xlsx?$|\.csv$/.test(n + ' ' + u)) return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="1.5" width="12" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6h12M2 10h12M7 6v8.5" stroke="currentColor" stroke-width="1.2"/></svg>';
+  if (/\.pdf$/.test(n)) return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 9h5M6 11.5h3.5" stroke="currentColor" stroke-width="1.2"/></svg>';
+  if (a.type === 'file') return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+  return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+}
+function attachChips(v, max = 3) {
+  const list = parseAtt(v); if (!list.length) return '';
+  const shown = list.slice(0, max); const more = list.length - shown.length;
+  return `<div class="atts">${shown.map((a) => `<a class="att" href="${esc(a.url)}" target="_blank" rel="noopener" title="${esc(a.url)}">${attIcon(a)}<span>${esc(a.name || 'Link')}</span>${a.access ? `<i class="acc">${a.access === 'edit' ? 'edit' : 'view'}</i>` : ''}</a>`).join('')}${more > 0 ? `<span class="att more">+${more}</span>` : ''}</div>`;
+}
+
 function float(text) { setTimeout(() => { const f = $('#floater'); if (f) f.innerHTML = `<span class="floater tone-t">${esc(text)}</span>`; }, 50); }
 
 function showNewTasks(list) {
@@ -343,8 +422,10 @@ async function syncCalendar(first, manual) {
     }
     localStorage.setItem(key, JSON.stringify(ids));
     S.meet = { hours: res.totalHours, count: res.events.length, recurring: res.recurringHours, added: r1(res.totalHours - res.recurringHours), syncedAt: Date.now(), syncing: false, newText: text || S.meet.newText };
-    await window.pulse.api('syncMeetings', { week: S.data.week, hours: res.totalHours, count: res.events.length, recurringHours: res.recurringHours });
-    S.data = await window.pulse.api('load'); await window.pulse.cache.set(S.data);
+    if (!S.viewAs) { // your calendar never overwrites someone else's numbers
+      await api('syncMeetings', { week: S.data.week, hours: res.totalHours, count: res.events.length, recurringHours: res.recurringHours });
+      S.data = await api('load'); await saveCache(S.data);
+    }
   } catch (e) {
     S.meet.syncing = false;
     if (manual) toast('Calendar sync failed: ' + (e.message || e));

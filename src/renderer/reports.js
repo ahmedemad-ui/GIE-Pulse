@@ -57,7 +57,7 @@ function reportHTML(data) {
   const sum = (p, k) => r1(span(p).reduce((a, x) => a + (Number(x[k]) || 0), 0));
   const tot = (k) => r1(people.reduce((a, p) => a + sum(p, k), 0));
   const hours = tot('total'); const capAll = cap * n * Math.max(people.length, 1);
-  const parts = [['Planned tasks', tot('tasks'), '#14201E'], ['Meetings', tot('meetings'), '#5B8DB8'], ['Outside tasks', tot('extra'), '#D99A26'], ['Business development', tot('bd'), '#9DB86A']].filter((x) => x[1] > 0);
+  const parts = [['Planned tasks', tot('tasks'), '#14201E'], ['Meetings', tot('meetings'), '#5B8DB8'], ['Outside tasks', tot('extra'), '#D99A26'], ['Business development', tot('bd'), '#9DB86A'], ['Event final days', tot('event'), '#E8603C']].filter((x) => x[1] > 0);
   const partSum = parts.reduce((a, x) => a + x[1], 0) || 1;
   const used = Math.round(hours / capAll * 100);
   const fte = r1(hours / cap);
@@ -104,7 +104,7 @@ function reportHTML(data) {
     .tile b{display:block;font:600 22px Bahnschrift,sans-serif;margin:3px 0 1px}.tile i{font-style:normal;font-size:11px;color:#3F4B48}
     .h{font:600 12px Bahnschrift,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#3F4B48;margin:0 0 8px;display:flex;justify-content:space-between}
     .stack{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#EEECE4}
-    .legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.legend div{display:flex;gap:6px;align-items:flex-start}.legend s{width:9px;height:9px;border-radius:2px;margin-top:3px;flex:none;text-decoration:none}
+    .legend{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}.legend div{display:flex;gap:6px;align-items:flex-start}.legend s{width:9px;height:9px;border-radius:2px;margin-top:3px;flex:none;text-decoration:none}
     .legend b{display:block;white-space:nowrap;font:600 14px Bahnschrift,sans-serif}.legend span{color:#6E7874;font-size:10.5px}
     .two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
     .row{display:grid;grid-template-columns:150px 1fr 54px 74px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #EFEDE6}
