@@ -254,7 +254,7 @@ function summary_(email, week, ctx) {
   const m = ctx.meetings.find((r) => String(r.email).toLowerCase() === email && r.week === week);
   const meetings = m ? Number(m.hours) || 0 : 0;
   const u = ctx.users.find((r) => String(r.email).toLowerCase() === email) || {};
-  const bd = Math.round((Number(u.bdShare) || 0) * cap * 10) / 10;
+  const bd = (Number(u.bdShare) || 0) * s.hoursPerDay * s.workDays;
   const bdH = cap ? bd * cap / (s.hoursPerDay * s.workDays) : 0; // no BD time on days off
   const total = Math.round((tasks + extra + meetings + bdH + event) * 10) / 10;
   return { week, capacity: cap, tasks, extra, meetings, bd: Math.round(bdH * 10) / 10, event, leaveDays, eventDays, total, pct: cap ? Math.round(total / cap * 100) : 0, byProject };
@@ -556,7 +556,7 @@ function seedDemo() {
 }
 function removeDemo() {
   const emails = DEMO.map((u) => u[0]);
-  [['Users', 'email'], ['Tasks', 'assignee'], ['Meetings', 'email'], ['ExtraWork', 'email'], ['TimeRequests', 'requester']].forEach(([tab, key]) => {
+  [['Users', 'email'], ['Tasks', 'assignee'], ['Meetings', 'email'], ['ExtraWork', 'email'], ['TimeRequests', 'requester'], ['Leaves', 'email'], ['Notifications', 'email']].forEach(([tab, key]) => {
     const list = rows_(tab).filter((r) => emails.indexOf(String(r[key]).toLowerCase()) >= 0).map((r) => r._row).sort((a, b) => b - a);
     list.forEach((row) => sheet_(tab).deleteRow(row));
   });
