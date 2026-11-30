@@ -65,7 +65,7 @@ jobs:
         working-directory: mobile
         env:
           BACKEND_URL: ${{ secrets.BACKEND_URL }}
-          WEB_CLIENT_ID: ${{ vars.ANDROID_WEB_CLIENT_ID }}
+          WEB_CLIENT_ID: 359356555489-25l1jcrts47dntsp17h2n0ob0261oa3p.apps.googleusercontent.com
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
