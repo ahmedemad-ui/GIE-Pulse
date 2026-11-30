@@ -27,7 +27,7 @@ function createSplash() {
   splashAt = Date.now();
 }
 let splashAt = 0;
-const SPLASH_MIN = 2600; // long enough to see the pulse and one message, even when the app is ready instantly
+const SPLASH_MIN = 5200; // twice as long as before: the pulse and two encouraging lines, even when the app is ready instantly
 
 function setSplashStatus(text) {
   if (splash && !splash.isDestroyed()) {
@@ -81,6 +81,7 @@ ipcMain.handle('gmail:sendReport', async (_e, msg) => google.sendMail(msg));
 ipcMain.handle('drive:upload', async (_e, f) => google.driveUpload(f));
 ipcMain.handle('drive:check', async (_e, q) => google.driveCheck(q));
 ipcMain.handle('drive:grant', async (_e, q) => google.driveGrant(q));
+ipcMain.handle('contacts:search', async (_e, q) => google.contactsSearch(q));
 // Reports: render the report HTML off-screen and print it to an A4 PDF.
 ipcMain.handle('report:pdf', async (_e, { html, fileName, action }) => {
   const w = new BrowserWindow({ show: false, width: 794, height: 1123, webPreferences: { sandbox: true, javascript: false } });

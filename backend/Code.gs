@@ -11,7 +11,7 @@ const ALLOWED_DOMAINS = ['gie.xyz', 'gie.ae', 'dsqr.xyz'];
 const SUPER_ADMIN = 'ahmed.emad@gie.xyz';
 
 const TABS = {
-  Users: ['email', 'name', 'roles', 'bdShare', 'photo', 'lastSeen', 'hashtagsOff', 'active'],
+  Users: ['email', 'name', 'roles', 'bdShare', 'photo', 'lastSeen', 'hashtagsOff', 'active', 'title'],
   Projects: ['id', 'name', 'type', 'start', 'end', 'managers', 'teams', 'participants', 'partners', 'judges', 'active', 'parent'],
   Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week', 'desc', 'attachments'],
   TimeRequests: ['id', 'taskId', 'requester', 'kind', 'fromHours', 'toHours', 'reason', 'note', 'status', 'decidedBy', 'decidedAt', 'createdAt'],
@@ -21,6 +21,8 @@ const TABS = {
   Reports: ['id', 'scope', 'target', 'from', 'to', 'createdBy', 'createdAt'],
   Leaves: ['id', 'email', 'type', 'start', 'end', 'days', 'reason', 'otDate', 'otApprover', 'projectId', 'late', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt', 'confirmedAt'],
   Notifications: ['id', 'email', 'title', 'body', 'kind', 'refId', 'createdAt', 'read'],
+  // extra hours a person worked (logged by them, approved by the head of PMO) -> a balance they can take back as overtime leave
+  ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt'],
   Settings: ['key', 'value']
 };
 
@@ -174,7 +176,8 @@ function verify_(idToken) {
   if (res.getResponseCode() !== 200) throw new Error('bad_token');
   const t = JSON.parse(res.getContentText());
   const clientId = PropertiesService.getScriptProperties().getProperty('CLIENT_ID');
-  if (!clientId || t.aud !== clientId) throw new Error('wrong_audience');
+  // several OAuth clients (desktop + Android/web) — comma separated in the CLIENT_ID property
+  if (!clientId || String(clientId).split(',').map((x) => x.trim()).indexOf(t.aud) < 0) throw new Error('wrong_audience');
   if (String(t.email_verified) !== 'true') throw new Error('email_not_verified');
   const domain = String(t.email).split('@')[1].toLowerCase();
   if (ALLOWED_DOMAINS.indexOf(domain) < 0) throw new Error('domain_not_allowed');
@@ -196,7 +199,7 @@ function rows_(name) {
 // Sheets turns '71789433' into a number and '2026-11-29' into a Date on append, whatever the format.
 // Normalise back so ids/weeks always compare as text.
 const ID_KEYS = ['id', 'projectId', 'taskId', 'parent'];
-const DAY_KEYS = ['week', 'start', 'end', 'due', 'otDate'];
+const DAY_KEYS = ['week', 'start', 'end', 'due', 'otDate', 'workDate'];
 function norm_(key, v) {
   if (v instanceof Date) return DAY_KEYS.indexOf(key) >= 0 ? Utilities.formatDate(v, 'Africa/Cairo', 'yyyy-MM-dd') : v.toISOString();
   if (ID_KEYS.indexOf(key) >= 0 && v !== '' && v !== null) return String(v);
@@ -303,6 +306,40 @@ function summary_(email, week, ctx) {
 function context_() {
   return { settings: settings_(), tasks: rows_('Tasks'), extra: rows_('ExtraWork'), meetings: rows_('Meetings'), users: rows_('Users'), leaves: rows_('Leaves') };
 }
+// Job title shown everywhere (e.g. "Program Manager"); permissions still come from roles.
+function titleOf_(u) {
+  if (u && String(u.title || '').trim()) return String(u.title).trim();
+  const r = String((u && u.roles) || '');
+  if (/(^|,)\s*head/.test(r)) return 'Head of PMO';
+  if (/(^|,)\s*pm/.test(r)) return /coordinator/.test(r) ? 'Project manager + coordinator' : 'Project manager';
+  return 'Coordinator';
+}
+const isTrue_ = (v) => v === true || String(v).toUpperCase() === 'TRUE';
+const active_ = (u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE';
+// Extra hours balance: approved hours minus overtime-leave days already asked for (each day = one working day of hours).
+function extraBalance_(email, s) {
+  const list = (sheet_('ExtraHours') ? rows_('ExtraHours') : []).filter((x) => String(x.email).toLowerCase() === email);
+  const approved = list.filter((x) => x.status === 'approved').reduce((a, x) => a + (Number(x.hours) || 0), 0);
+  const pending = list.filter((x) => x.status === 'pending').reduce((a, x) => a + (Number(x.hours) || 0), 0);
+  const used = rows_('Leaves').filter((l) => String(l.email).toLowerCase() === email && l.type === 'ot' && ['pending', 'approved', 'confirmed'].indexOf(l.status) >= 0)
+    .reduce((a, l) => a + (Number(l.days) || 0) * (Number(s.hoursPerDay) || 8), 0);
+  return { approved: Math.round(approved * 10) / 10, pending: Math.round(pending * 10) / 10, used: Math.round(used * 10) / 10, balance: Math.round((approved - used) * 10) / 10 };
+}
+function nameOf_(email) { const u = rows_('Users').find((x) => String(x.email).toLowerCase() === String(email).toLowerCase()); return u ? u.name : email; }
+function leaveList_() {
+  const users = rows_('Users'); const leaves = rows_('Leaves').filter((l) => l.status !== 'cancelled');
+  const by = (e) => users.find((u) => String(u.email).toLowerCase() === String(e).toLowerCase()) || {};
+  return leaves.map((l) => Object.assign({}, l, { _row: undefined, name: by(l.email).name || l.email, photo: by(l.email).photo || '', approverName: l.otApprover ? (by(l.otApprover).name || l.otApprover) : '', casualUsed: casualUsed_(String(l.email).toLowerCase(), leaves) }))
+    .sort((a, b) => (a.status === 'pending') === (b.status === 'pending') ? String(b.createdAt).localeCompare(String(a.createdAt)) : a.status === 'pending' ? -1 : 1).slice(0, 120);
+}
+function extraList_(s) {
+  if (!sheet_('ExtraHours')) return [];
+  const users = rows_('Users');
+  const by = (e) => users.find((u) => String(u.email).toLowerCase() === String(e).toLowerCase()) || {};
+  return rows_('ExtraHours').filter((x) => x.status !== 'cancelled')
+    .map((x) => Object.assign({}, x, { _row: undefined, name: by(x.email).name || x.email, photo: by(x.email).photo || '', title: titleOf_(by(x.email)), bal: extraBalance_(String(x.email).toLowerCase(), s).balance }))
+    .sort((a, b) => (a.status === 'pending') === (b.status === 'pending') ? String(b.createdAt).localeCompare(String(a.createdAt)) : a.status === 'pending' ? -1 : 1).slice(0, 120);
+}
 
 /* ------------------------------------------------------------------ actions */
 
@@ -317,9 +354,9 @@ const ACTIONS = {
     const myReqs = rows_('TimeRequests').filter((r) => String(r.requester).toLowerCase() === user.email && r.status === 'pending');
     const newTasks = myTasks.filter((t) => t.status === 'open' && (!user.lastSeen || new Date(t.createdAt) > new Date(user.lastSeen)));
     return {
-      me: { email: user.email, name: user.name, roles: user.roleList, photo: user.photo, bdShare: Number(user.bdShare) || 0, hashtagsOff: user.hashtagsOff === true || String(user.hashtagsOff).toUpperCase() === 'TRUE' },
+      me: { email: user.email, name: user.name, roles: user.roleList, title: titleOf_(user), photo: user.photo, bdShare: Number(user.bdShare) || 0, hashtagsOff: user.hashtagsOff === true || String(user.hashtagsOff).toUpperCase() === 'TRUE' },
       settings: s, week, projects, managedProjectIds: mine,
-      users: ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE').map((u) => ({ email: u.email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), photo: u.photo })),
+      users: ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE').map((u) => ({ email: u.email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo })),
       myTasks, managedTasks: managed.filter((t) => t.status !== 'done' || t.week === week), pendingRequests: reqs, myRequests: myReqs,
       mySummary: summary_(user.email, week, ctx),
       myHistory: lastWeeks_(4, s).map((w) => summary_(user.email, w, ctx).pct),
@@ -329,7 +366,12 @@ const ACTIONS = {
       casualUsed: casualUsed_(user.email, ctx.leaves),
       notifications: rows_('Notifications').filter((n) => String(n.email).toLowerCase() === user.email).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 25)
         .map((n) => ({ id: n.id, title: n.title, body: n.body, kind: n.kind, refId: n.refId, createdAt: n.createdAt, read: n.read === true || String(n.read).toUpperCase() === 'TRUE' })),
-      pendingLeaves: (user.is('head') || user.is('superadmin')) ? ctx.leaves.filter((l) => l.status === 'pending').length : 0
+      pendingLeaves: (user.is('head') || user.is('superadmin')) ? ctx.leaves.filter((l) => l.status === 'pending').length : 0,
+      // extra hours: my log + balance; the head gets both request lists in the same answer, so Requests opens instantly
+      myExtra: (sheet_('ExtraHours') ? rows_('ExtraHours') : []).filter((x) => String(x.email).toLowerCase() === user.email && x.status !== 'cancelled').sort((a, b) => String(b.workDate).localeCompare(String(a.workDate))).slice(0, 40).map((x) => Object.assign({}, x, { _row: undefined })),
+      extraBalance: extraBalance_(user.email, s),
+      pendingExtra: (user.is('head') || user.is('superadmin')) && sheet_('ExtraHours') ? rows_('ExtraHours').filter((x) => x.status === 'pending').length : 0,
+      requests: (user.is('head') || user.is('superadmin')) ? { list: leaveList_(), extra: extraList_(s) } : null
     };
   },
 
@@ -431,7 +473,7 @@ const ACTIONS = {
         const visible = full || mine.indexOf(id) >= 0;
         return { projectId: id, name: visible ? pr.name : 'Other projects', hours: now.byProject[id], mine: mine.indexOf(id) >= 0 };
       });
-      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks, event: h.event, leaveDays: h.leaveDays, capacity: h.capacity })), byProject };
+      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks, event: h.event, leaveDays: h.leaveDays, capacity: h.capacity })), byProject };
     });
     const out = { weeks, people, settings: s };
     if (full) {
@@ -467,7 +509,7 @@ const ACTIONS = {
   sendWeeklySummary(user, p) {
     if (!(user.is('head') || user.is('superadmin'))) throw new Error('not_allowed');
     const to = p.test ? [user.email] : heads_();
-    return weeklySummary_(to, user.name);
+    return weeklySummary_(to, user.name, !!p.test);
   },
 
   setRole(user, p) {
@@ -489,6 +531,7 @@ const ACTIONS = {
     const end = p.end || p.start; if (end < p.start) throw new Error('bad_dates');
     const days = countWorkDays_(p.start, end);
     if (!days) throw new Error('no_work_days');
+    if (p.type === 'ot' && (!String(p.reason || '').trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.otDate || '')))) throw new Error('ot_details_needed');
     let type = p.type; let late = false;
     const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
     const lead = Math.round((new Date(p.start + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
@@ -497,7 +540,7 @@ const ACTIONS = {
     const rec = append_('Leaves', { id: uid_(), email: user.email, type, start: p.start, end, days, reason: String(p.reason || '').slice(0, 600), otDate: p.otDate || '', otApprover: p.otApprover || '', projectId: p.projectId || '', late, status: type === 'event' ? 'recorded' : 'pending', decidedBy: '', decidedAt: '', note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
     const label = { annual: 'Annual leave', casual: 'Casual leave', ot: 'Overtime leave', event: 'Event final days' }[type];
     heads_().forEach((h) => notify_(h, type === 'event' ? '🔥 ' + user.name + ' · event final days' : 'Leave request · ' + user.name, label + ' · ' + days + ' day' + (days > 1 ? 's' : '') + ' · ' + p.start + (end !== p.start ? ' → ' + end : ''), type === 'event' ? 'event' : 'leave', rec.id));
-    return { leave: rec, late, heads: heads_() };
+    return { leave: rec, late, heads: heads_(), headNames: heads_().map(nameOf_), approverName: p.otApprover ? nameOf_(p.otApprover) : '', title: titleOf_(user), extraBalance: extraBalance_(user.email, s) };
   },
 
   // Event final days are WORK, not leave: a PM adds them for someone on their project, or anyone adds them for themselves.
@@ -524,12 +567,7 @@ const ACTIONS = {
 
   leaveRequests(user) {
     if (!(user.is('head') || user.is('superadmin'))) throw new Error('not_allowed');
-    const users = rows_('Users'); const leaves = rows_('Leaves').filter((l) => l.status !== 'cancelled');
-    const name = (e) => (users.find((u) => String(u.email).toLowerCase() === String(e).toLowerCase()) || {}).name || e;
-    const photo = (e) => (users.find((u) => String(u.email).toLowerCase() === String(e).toLowerCase()) || {}).photo || '';
-    const list = leaves.map((l) => Object.assign({}, l, { name: name(l.email), photo: photo(l.email), approverName: l.otApprover ? name(l.otApprover) : '', casualUsed: casualUsed_(String(l.email).toLowerCase(), leaves) }))
-      .sort((a, b) => (a.status === 'pending') === (b.status === 'pending') ? String(b.createdAt).localeCompare(String(a.createdAt)) : a.status === 'pending' ? -1 : 1);
-    return { list: list.slice(0, 120) };
+    return { list: leaveList_(), extra: extraList_(settings_()) };
   },
 
   decideLeave(user, p) {
@@ -539,7 +577,7 @@ const ACTIONS = {
     const ok = p.decision === 'approve';
     update_('Leaves', l._row, { status: ok ? 'approved' : 'rejected', decidedBy: user.email, decidedAt: new Date().toISOString(), note: String(p.note || '').slice(0, 400) });
     notify_(l.email, ok ? '✓ Leave approved' : 'Leave not approved', (ok ? 'Approved by ' : 'Declined by ') + user.name + ' · ' + l.start + (l.end !== l.start ? ' → ' + l.end : '') + (p.note ? ' · ' + p.note : ''), 'decision', l.id);
-    return { leave: Object.assign({}, l, { status: ok ? 'approved' : 'rejected' }), email: l.email };
+    return { leave: Object.assign({}, l, { _row: undefined, status: ok ? 'approved' : 'rejected' }), email: l.email, name: nameOf_(l.email), title: titleOf_(user) };
   },
 
   confirmLeave(user, p) {
@@ -549,7 +587,44 @@ const ACTIONS = {
     const s = settings_(); const users = rows_('Users');
     const dec = users.find((u) => String(u.email).toLowerCase() === String(l.decidedBy).toLowerCase()) || {};
     const appr = users.find((u) => String(u.email).toLowerCase() === String(l.otApprover).toLowerCase()) || {};
-    return { leave: l, hr: s.hrEmail, decidedBy: l.decidedBy, decidedByName: dec.name || l.decidedBy, approverName: appr.name || l.otApprover };
+    const hr = users.find((u) => String(u.email).toLowerCase() === String(s.hrEmail).toLowerCase());
+    return { leave: Object.assign({}, l, { _row: undefined }), hr: s.hrEmail, hrName: (hr && hr.name) || s.hrName || 'Hasnaa Salah', decidedBy: l.decidedBy, decidedByName: dec.name || l.decidedBy, approverName: appr.name || l.otApprover, title: titleOf_(user) };
+  },
+
+  // ---------- extra hours (logged by the person, approved by the head of PMO) ----------
+  submitExtraHours(user, p) {
+    if (!sheet_('ExtraHours')) setup();
+    const s = settings_();
+    const hours = Number(p.hours);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.workDate))) throw new Error('bad_dates');
+    const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+    if (String(p.workDate) > today) throw new Error('future_date');
+    if (!(hours > 0 && hours <= 24)) throw new Error('bad_hours');
+    if (!String(p.reason || '').trim()) throw new Error('reason_needed');
+    const rec = append_('ExtraHours', { id: uid_(), email: user.email, workDate: p.workDate, hours: Math.round(hours * 4) / 4, reason: String(p.reason).slice(0, 600), projectId: p.projectId || '', status: 'pending', decidedBy: '', decidedAt: '', note: '', createdAt: new Date().toISOString() });
+    heads_().forEach((h) => notify_(h, 'Extra hours · ' + user.name, rec.hours + ' h on ' + p.workDate + ' · ' + String(p.reason).slice(0, 80), 'extra', rec.id));
+    return { rec, heads: heads_(), headNames: heads_().map(nameOf_), title: titleOf_(user), balance: extraBalance_(user.email, s) };
+  },
+  cancelExtraHours(user, p) {
+    const x = rows_('ExtraHours').find((r) => r.id === p.id);
+    if (!x || String(x.email).toLowerCase() !== user.email || x.status !== 'pending') throw new Error('not_allowed');
+    update_('ExtraHours', x._row, { status: 'cancelled' });
+    return true;
+  },
+  decideExtraHours(user, p) {
+    if (!(user.is('head') || user.is('superadmin'))) throw new Error('not_allowed');
+    const x = rows_('ExtraHours').find((r) => r.id === p.id);
+    if (!x || x.status !== 'pending') throw new Error('already_decided');
+    const ok = p.decision === 'approve';
+    update_('ExtraHours', x._row, { status: ok ? 'approved' : 'rejected', decidedBy: user.email, decidedAt: new Date().toISOString(), note: String(p.note || '').slice(0, 400) });
+    notify_(x.email, ok ? 'Extra hours approved · ' + x.hours + ' h' : 'Extra hours not approved', (ok ? 'Approved by ' : 'Declined by ') + user.name + ' · ' + x.workDate + (p.note ? ' · ' + p.note : ''), 'extraDecision', x.id);
+    return { rec: Object.assign({}, x, { _row: undefined, status: ok ? 'approved' : 'rejected' }), email: x.email, name: nameOf_(x.email), title: titleOf_(user), balance: extraBalance_(String(x.email).toLowerCase(), settings_()) };
+  },
+  // HTML -> PDF on the server (used by the phone app, which has no print-to-PDF)
+  pdf(user, p) {
+    const html = String(p.html || ''); if (!html || html.length > 900000) throw new Error('bad_html');
+    const blob = Utilities.newBlob(html, 'text/html', 'doc.html').getAs('application/pdf');
+    return { base64: Utilities.base64Encode(blob.getBytes()) };
   },
 
   markNotificationsRead(user) {
@@ -585,72 +660,104 @@ function ensureSummaryTrigger_() {
     props.setProperty('summaryTrigger', 'v1');
   } catch (e) { /* run installDigest() from the editor instead */ }
 }
-function weeklySummary() { weeklySummary_(heads_(), ''); }
+function weeklySummary() { weeklySummary_(heads_(), '', false); }
 
-// One calm PDF for the head of PMO: every manager and coordinator — load, what they did, what's left.
-function weeklySummary_(to, sentBy) {
+// One calm PDF for the head of PMO: every manager and coordinator, their projects, what they closed and what is left.
+// The test copy ("Send me a test copy") also includes the demo people, so a full week can be seen before it goes out.
+function weeklySummary_(to, sentBy, includeDemo) {
   MEMO = {};
   const ctx = context_(); const s = ctx.settings; const week = weekStart_(new Date(), s);
   const projects = rows_('Projects');
-  const pname = (id) => { const p = projects.find((x) => x.id === id); if (!p) return ''; const par = p.parent && projects.find((x) => x.id === p.parent); return par ? par.name + ' · ' + p.name : p.name; };
+  const pname = (id) => { const p = projects.find((x) => x.id === id); if (!p) return 'Other work'; const par = p.parent && projects.find((x) => x.id === p.parent); return par ? par.name + ' · ' + p.name : p.name; };
   const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const people = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim()) && !/\.demo@/.test(String(u.email)))
+  const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+  const fmt = (d) => Utilities.formatDate(new Date(d + 'T12:00:00'), 'Africa/Cairo', 'd MMM');
+  const people = ctx.users.filter((u) => active_(u) && !/^head$/.test(String(u.roles).trim()) && (includeDemo || !/\.demo@/.test(String(u.email))))
     .map((u) => {
       const email = String(u.email).toLowerCase(); const roles = String(u.roles);
       const sum = summary_(email, week, ctx);
       const mine = ctx.tasks.filter((t) => String(t.assignee).toLowerCase() === email);
       const done = mine.filter((t) => (t.status === 'done' || t.status === 'longer') && t.week === week);
-      const left = mine.filter((t) => t.status === 'open' || t.status === 'notdone');
-      const big = done.filter((t) => t.size === 'veryLarge' || t.size === 'grandDay' || Number(t.actualHours || t.hours) >= 10);
-      const projs = {}; done.concat(left).forEach((t) => { const n = pname(t.projectId); if (n) projs[n] = 1; });
-      return { name: u.name, pm: roles.indexOf('pm') >= 0, sum, done, left, big, projs: Object.keys(projs) };
+      const open = mine.filter((t) => t.status === 'open');
+      const stuck = mine.filter((t) => t.status === 'notdone');
+      const byProj = {};
+      done.concat(open, stuck).forEach((t) => { const k = pname(t.projectId); (byProj[k] = byProj[k] || []).push(t); });
+      return { name: String(u.name).replace(/\s*\(demo\)\s*/i, ''), demo: /\.demo@/.test(String(u.email)), title: titleOf_(u), pm: /(^|,)\s*pm/.test(roles), sum, done, open, stuck, byProj };
     })
     .sort((a, b) => (a.pm === b.pm ? a.name.localeCompare(b.name) : a.pm ? -1 : 1));
   const word = (pc) => (pc > 100 ? ['Stretched', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Steady', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8']);
   const avg = people.length ? Math.round(people.reduce((a, p) => a + p.sum.pct, 0) / people.length) : 0;
-  const over = people.filter((p) => p.sum.pct > 100).length;
-  const doneN = people.reduce((a, p) => a + p.done.length, 0); const leftN = people.reduce((a, p) => a + p.left.length, 0);
-  const list = (arr, max) => arr.slice(0, max).map((t) => e_(t.title)).join(' · ') + (arr.length > max ? ' · +' + (arr.length - max) + ' more' : '');
+  const overL = people.filter((p) => p.sum.pct > 100); const roomL = people.filter((p) => p.sum.pct > 0 && p.sum.pct < 60);
+  const doneN = people.reduce((a, p) => a + p.done.length, 0); const openN = people.reduce((a, p) => a + p.open.length, 0); const stuckN = people.reduce((a, p) => a + p.stuck.length, 0);
+  const hoursAll = r1(people.reduce((a, p) => a + p.sum.total, 0));
+  const mark = (t) => t.status === 'done' ? '<span style="color:#2F7A5B;font-weight:bold">&#10003;</span>'
+    : t.status === 'longer' ? '<span style="color:#87570A;font-weight:bold">&#10003;</span>'
+    : t.status === 'notdone' ? '<span style="color:#A63A26;font-weight:bold">!</span>' : '<span style="color:#8A928F">&#9675;</span>';
+  const tline = (t) => '<div style="margin:1px 0">' + mark(t) + '&nbsp; ' + e_(t.title)
+    + '<span style="color:#8A928F"> · ' + r1(t.actualHours || t.hours) + ' h' + (t.status === 'longer' ? ', took longer' : '') + (t.status === 'notdone' ? ', ' + e_(String(t.reason || 'waiting').toLowerCase()) : '') + '</span></div>';
   const card = (p) => {
-    const w = word(p.sum.pct);
-    return '<tr><td style="padding:10px 0;border-bottom:1px solid #E8E6DF;vertical-align:top;width:34%">'
-      + '<div style="font-size:13px;font-weight:bold">' + e_(p.name) + '</div>'
-      + '<div style="font-size:10px;color:#6E7874">' + (p.pm ? 'Project manager' : 'Coordinator') + (p.projs.length ? ' · ' + e_(p.projs.slice(0, 3).join(', ')) : '') + '</div>'
-      + '<div style="margin-top:6px"><span style="font-size:16px;font-weight:bold">' + p.sum.pct + '%</span> <span style="font-size:10px;color:#6E7874">' + p.sum.total + ' of ' + p.sum.capacity + ' h</span> '
-      + '<span style="font-size:9.5px;font-weight:bold;color:' + w[1] + ';background:' + w[2] + ';padding:2px 7px;border-radius:9px">' + w[0] + '</span></div>'
-      + (p.sum.eventDays ? '<div style="font-size:10px;color:#C2410C;margin-top:3px">Event days: ' + p.sum.eventDays + '</div>' : '')
-      + '</td><td style="padding:10px 0 10px 14px;border-bottom:1px solid #E8E6DF;vertical-align:top;font-size:11px;line-height:1.5">'
-      + (p.big.length ? '<div><b style="color:#4D7C0F">Highlight:</b> ' + list(p.big, 2) + '</div>' : '')
-      + '<div><b>Done (' + p.done.length + '):</b> ' + (p.done.length ? list(p.done, 4) : '<span style="color:#8A928F">nothing closed yet this week</span>') + '</div>'
-      + '<div><b>Left (' + p.left.length + '):</b> ' + (p.left.length ? list(p.left, 4) : '<span style="color:#8A928F">all clear</span>') + '</div>'
-      + '</td></tr>';
+    const w = word(p.sum.pct); const bar = Math.min(p.sum.pct, 130) / 130 * 100;
+    const projHtml = Object.keys(p.byProj).length ? Object.keys(p.byProj).map((k) => '<div style="margin:0 0 7px"><div style="font-weight:bold;font-size:11.5px;color:#14201E">' + e_(k) + '</div>'
+      + p.byProj[k].slice(0, 6).map(tline).join('') + (p.byProj[k].length > 6 ? '<div style="color:#8A928F">+' + (p.byProj[k].length - 6) + ' more</div>' : '') + '</div>').join('')
+      : '<div style="color:#8A928F">No tasks this week.</div>';
+    const other = [p.sum.meetings ? r1(p.sum.meetings) + ' h meetings' : '', p.sum.extra ? r1(p.sum.extra) + ' h outside tasks' : '', p.sum.bd ? r1(p.sum.bd) + ' h business development' : '', p.sum.eventDays ? p.sum.eventDays + ' event day' + (p.sum.eventDays > 1 ? 's' : '') : '', p.sum.leaveDays ? p.sum.leaveDays + ' day' + (p.sum.leaveDays > 1 ? 's' : '') + ' off' : ''].filter(String).join(' · ');
+    return '<tr><td style="padding:12px 14px 12px 0;border-bottom:1px solid #E8E6DF;vertical-align:top;width:30%">'
+      + '<div style="font-size:13.5px;font-weight:bold">' + e_(p.name) + (p.demo ? ' <span style="font-size:9px;color:#8A928F;font-weight:normal">demo</span>' : '') + '</div>'
+      + '<div style="font-size:10.5px;color:#6E7874">' + e_(p.title) + '</div>'
+      + '<div style="margin-top:8px"><span style="font-size:20px;font-weight:bold">' + p.sum.pct + '%</span> <span style="font-size:10px;color:#6E7874">' + p.sum.total + ' of ' + p.sum.capacity + ' h</span></div>'
+      + '<div style="height:6px;background:#EEECE4;border-radius:3px;margin:5px 0 6px"><div style="height:6px;width:' + bar + '%;background:' + (p.sum.pct > 100 ? '#D9573F' : p.sum.pct >= 90 ? '#D99A26' : '#14201E') + ';border-radius:3px"></div></div>'
+      + '<span style="font-size:9.5px;font-weight:bold;color:' + w[1] + ';background:' + w[2] + ';padding:2px 8px;border-radius:9px">' + w[0] + '</span>'
+      + (other ? '<div style="font-size:9.5px;color:#6E7874;margin-top:7px;line-height:1.5">' + e_(other) + '</div>' : '')
+      + '</td><td style="padding:12px 0;border-bottom:1px solid #E8E6DF;vertical-align:top;font-size:10.5px;line-height:1.55">'
+      + '<div style="font-size:9.5px;color:#6E7874;letter-spacing:1px;margin-bottom:5px">' + p.done.length + ' DONE · ' + p.open.length + ' OPEN' + (p.stuck.length ? ' · ' + p.stuck.length + ' WAITING' : '') + '</div>'
+      + projHtml + '</td></tr>';
   };
-  const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'EEEE d MMM yyyy');
+  const notes = [];
+  if (overL.length) notes.push('Above a full week: ' + overL.map((p) => e_(p.name) + ' (' + p.sum.pct + '%)').join(', ') + '.');
+  if (roomL.length) notes.push('Room for more work: ' + roomL.map((p) => e_(p.name) + ' (' + p.sum.pct + '%)').join(', ') + '.');
+  if (stuckN) notes.push(stuckN + ' task' + (stuckN > 1 ? 's are' : ' is') + ' waiting on something (reply, data or another task).');
+  if (!notes.length) notes.push('A balanced week. Nothing stands out.');
+  const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'EEEE d MMMM yyyy');
   const html = '<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;color:#14201E;margin:0">'
-    + '<div style="background:#0E1817;color:#EEF1E9;padding:22px 30px"><div style="font-size:11px;letter-spacing:3px;color:#C9F26A;font-weight:bold">GIE PULSE · WEEKLY SUMMARY</div>'
-    + '<div style="font-size:24px;font-weight:bold;margin-top:8px">PMO team this week</div><div style="font-size:11px;color:#93A19C;margin-top:2px">Week of ' + week + ' · ' + today + '</div></div>'
-    + '<div style="padding:16px 30px">'
-    + '<table style="width:100%;border-collapse:collapse;margin-bottom:10px"><tr>'
-    + [['Average load', avg + '%'], ['Above capacity', over + ' of ' + people.length], ['Tasks done', doneN], ['Still open', leftN]].map((x) => '<td style="border:1px solid #E5E3DB;padding:8px 10px;width:25%"><div style="font-size:9px;color:#6E7874;letter-spacing:1px">' + x[0].toUpperCase() + '</div><div style="font-size:18px;font-weight:bold">' + x[1] + '</div></td>').join('<td style="width:8px"></td>')
+    + '<div style="background:#0E1817;color:#EEF1E9;padding:22px 30px"><div style="font-size:10.5px;letter-spacing:3px;color:#C9F26A;font-weight:bold">GIE PULSE · WEEKLY SUMMARY</div>'
+    + '<div style="font-size:24px;font-weight:bold;margin-top:8px">PMO team · week of ' + fmt(week) + '</div><div style="font-size:11px;color:#93A19C;margin-top:2px">' + today + ' · ' + people.length + ' people · ' + hoursAll + ' hours of work</div></div>'
+    + '<div style="padding:16px 30px 6px">'
+    + '<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr>'
+    + [['Average load', avg + '%'], ['Above capacity', overL.length + ' of ' + people.length], ['Tasks done', doneN], ['Still open', openN + stuckN]].map((x) => '<td style="border:1px solid #E5E3DB;padding:8px 10px;width:25%"><div style="font-size:9px;color:#6E7874;letter-spacing:1px">' + x[0].toUpperCase() + '</div><div style="font-size:19px;font-weight:bold">' + x[1] + '</div></td>').join('<td style="width:8px"></td>')
     + '</tr></table>'
+    + '<div style="background:#F4F2EB;border-radius:8px;padding:9px 14px;font-size:11px;line-height:1.6;margin-bottom:6px"><b style="font-size:9.5px;letter-spacing:1.5px;color:#3F4B48">WORTH A LOOK</b>' + notes.map((n) => '<div>&#8594; ' + n + '</div>').join('') + '</div>'
+    + '<div style="font-size:9.5px;color:#6E7874;margin:8px 0 2px">&#10003; done &nbsp; &#9675; open &nbsp; ! waiting</div>'
     + '<table style="width:100%;border-collapse:collapse">' + people.map(card).join('') + '</table>'
     + '</div><div style="padding:10px 30px;font-size:9.5px;color:#8A928F;border-top:1px solid #E5E3DB">' + e_(s.tagline || 'Every hour, accounted for.') + '  ·  GIE PULSE</div></body></html>';
-  const pdf = Utilities.newBlob(html, 'text/html', 'summary.html').getAs('application/pdf').setName('GIE-Pulse_weekly-summary_' + week + '.pdf');
-  const body = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#14201E"><p>Good evening,</p><p>Attached is this week\'s PMO summary: average load <b>' + avg + '%</b>, ' + over + ' above capacity, ' + doneN + ' tasks done and ' + leftN + ' still open.</p><p style="color:#6E7874;font-size:12px;margin-top:18px">GIE Pulse · ' + e_(s.tagline || 'Every hour, accounted for.') + (sentBy ? ' · sent by ' + e_(sentBy) : '') + '</p></div>';
-  to.forEach((h) => MailApp.sendEmail({ to: h, subject: 'GIE Pulse · weekly summary · ' + week, htmlBody: body, attachments: [pdf], name: 'GIE Pulse' }));
+  const pdf = Utilities.newBlob(html, 'text/html', 'summary.html').getAs('application/pdf').setName('PMO-weekly-summary_' + week + '.pdf');
+  const first = (e) => String(nameOf_(e)).split(' ')[0];
+  const and = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  to.forEach((h) => {
+    const test = !!includeDemo;
+    const lines = [];
+    lines.push('<p>Dear ' + e_(first(h)) + ',</p>');
+    if (test) lines.push('<p>This is a test copy of the weekly summary that goes to ' + e_(heads_().map(nameOf_).join(' and ') || 'the head of PMO') + ' every Wednesday at 8 PM. It also includes the four demo people, so you can see how a full week reads.</p>');
+    lines.push('<p>Please find attached the PMO summary for the week of ' + fmt(week) + '.</p>');
+    lines.push('<p>The team carried ' + hoursAll + ' hours of work this week, an average of ' + avg + '% of a full week per person. '
+      + (overL.length ? overL.length === 1 ? e_(overL[0].name) + ' is above a full week (' + overL[0].sum.pct + '%). ' : overL.length + ' people are above a full week: ' + and(overL.map((p) => e_(p.name + ' (' + p.sum.pct + '%)'))) + '. ' : 'Nobody is above a full week. ')
+      + (roomL.length ? (roomL.length === 1 ? e_(roomL[0].name) + ' has' : and(roomL.map((p) => e_(p.name))) + ' have') + ' room to take on more. ' : '') + '</p>');
+    lines.push('<p>' + doneN + ' task' + (doneN === 1 ? ' was' : 's were') + ' closed and ' + (openN + stuckN) + ' ' + (openN + stuckN === 1 ? 'is' : 'are') + ' still open' + (stuckN ? ', ' + stuckN + ' of them waiting on a reply, data or another task' : '') + '. The attached file has one section per person with their projects, what they finished and what is left.</p>');
+    lines.push('<p>Best regards,<br>GIE Pulse<br><span style="color:#6E7874">PMO workload tracker · GIE</span></p>');
+    MailApp.sendEmail({ to: h, subject: (test ? '[Test] ' : '') + 'PMO weekly summary · week of ' + fmt(week), htmlBody: '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6">' + lines.join('') + '</div>', attachments: [pdf], name: 'GIE Pulse' });
+  });
   return { sentTo: to, people: people.length };
 }
 function weeklyDigest() {
   const ctx = context_(); const s = ctx.settings;
   const w = lastWeeks_(2, s)[0]; // the week that just ended
   const rows = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim()))
-    .map((u) => ({ name: u.name, roles: String(u.roles), sum: summary_(String(u.email).toLowerCase(), w, ctx) }))
+    .filter((u) => !/\.demo@/.test(String(u.email))).map((u) => ({ u, name: u.name, roles: String(u.roles), sum: summary_(String(u.email).toLowerCase(), w, ctx) }))
     .filter((x) => x.sum.pct >= 100).sort((a, b) => b.sum.pct - a.sum.pct);
   if (!rows.length) return;
-  const html = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#14201E"><p>Good morning,</p><p>Last week (from ' + w + ') these people were at or above a full week:</p><table style="border-collapse:collapse">'
-    + rows.map((x) => '<tr><td style="padding:4px 16px 4px 0"><b>' + x.name + '</b></td><td style="padding:4px 16px 4px 0;color:#6E7874">' + (x.roles.indexOf('pm') >= 0 ? 'Project manager' : 'Coordinator') + '</td><td style="padding:4px 0">' + x.sum.total + ' h · ' + x.sum.pct + '%' + (x.sum.eventDays ? ' 🔥 event days' : '') + '</td></tr>').join('')
-    + '</table><p style="color:#6E7874;font-size:12px;margin-top:18px">GIE Pulse · Every hour, accounted for.</p></div>';
-  heads_().forEach((h) => MailApp.sendEmail({ to: h, subject: 'GIE Pulse · weekly load heads-up (' + rows.length + ')', htmlBody: html, name: 'GIE Pulse' }));
+  const html = (h) => '<div style="font-family:Segoe UI,Arial,sans-serif;color:#14201E;font-size:14px;line-height:1.6"><p>Dear ' + String(nameOf_(h)).split(' ')[0] + ',</p><p>Last week (starting ' + w + ') ' + (rows.length === 1 ? 'one person was' : rows.length + ' people were') + ' at or above a full week of work:</p><table style="border-collapse:collapse;font-size:13.5px">'
+    + rows.map((x) => '<tr><td style="padding:4px 16px 4px 0"><b>' + x.name + '</b></td><td style="padding:4px 16px 4px 0;color:#6E7874">' + titleOf_(x.u) + '</td><td style="padding:4px 0">' + x.sum.total + ' h, ' + x.sum.pct + '%' + (x.sum.eventDays ? ' (event days)' : '') + '</td></tr>').join('')
+    + '</table><p>It may be worth checking in with them before this week fills up.</p><p>Best regards,<br>GIE Pulse<br><span style="color:#6E7874">PMO · GIE</span></p></div>';
+  heads_().forEach((h) => MailApp.sendEmail({ to: h, subject: 'Workload heads-up · ' + rows.length + (rows.length === 1 ? ' person' : ' people') + ' over a full week', htmlBody: html(h), name: 'GIE Pulse' }));
 }
 
 function cleanAttachments_(list) {
@@ -712,22 +819,34 @@ function seedDemo() {
   const ev = new Date(weeks[3] + 'T00:00:00'); ev.setDate(ev.getDate() + 1); const evDay = Utilities.formatDate(ev, Session.getScriptTimeZone(), 'yyyy-MM-dd');
   append_('Leaves', { id: uid_(), email: mo, type: 'event', start: evDay, end: evDay, days: 1, reason: 'Deep Tech final day', otDate: '', otApprover: '', projectId: P['Deep Tech'] || '', late: false, status: 'recorded', decidedBy: pm, decidedAt: new Date().toISOString(), note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
   // Karim — manager + coordinator, above capacity two weeks running
-  add(ka, 'Arab FinTech', 'Partner & sponsor outreach', 'hard', 0, 'done');
-  add(ka, 'Arab FinTech', 'Budget plan', 'hard', 1, 'done');
-  add(ka, 'Arab FinTech', 'Rules & judging guide', 'hard', 2, 'done');
-  add(ka, 'Arab FinTech', 'Mentors & judges list', 'medium', 2, 'done');
-  add(ka, 'Arab FinTech', 'Workshop / training session', 'hard', 2, 'longer', { actualHours: 9, reason: 'Task grew' });
-  add(ka, 'Arab FinTech', 'Competition website', 'veryLarge', 3, 'done');
-  add(ka, 'Arab FinTech', 'Social media & announcement plan', 'medium', 3, 'done');
-  add(ka, 'Arab FinTech', 'Weekly team follow-ups', 'hard', 3, 'done');
-  add(ka, 'Arab FinTech', 'Final report', 'hard', 3, 'open');
+  add(ka, 'Arab FinTech Challenge', 'Partner & sponsor outreach', 'hard', 0, 'done');
+  add(ka, 'Arab FinTech Challenge', 'Budget plan', 'hard', 1, 'done');
+  add(ka, 'Arab FinTech Challenge', 'Rules & judging guide', 'hard', 2, 'done');
+  add(ka, 'Arab FinTech Challenge', 'Mentors & judges list', 'medium', 2, 'done');
+  add(ka, 'Arab FinTech Challenge', 'Workshop / training session', 'hard', 2, 'longer', { actualHours: 9, reason: 'Task grew' });
+  add(ka, 'Arab FinTech Challenge', 'Competition website', 'veryLarge', 3, 'done');
+  add(ka, 'Arab FinTech Challenge', 'Social media & announcement plan', 'medium', 3, 'done');
+  add(ka, 'Arab FinTech Challenge', 'Weekly team follow-ups', 'hard', 3, 'done');
+  add(ka, 'Arab FinTech Challenge', 'Final report', 'hard', 3, 'open');
   // meetings + outside work, week by week (oldest → this week)
   [[sa, [9, 10, 11, 12]], [om, [4, 5, 5, 3]], [mo, [6, 8, 10, 10]], [ka, [8, 9, 12, 12]]].forEach(([who, hrs]) => weeks.forEach((w, i) => append_('Meetings', { email: who, week: w, hours: hrs[i], count: Math.round(hrs[i] / 1.5), recurringHours: Math.min(hrs[i], 4), syncedAt: new Date().toISOString() })));
   [[sa, [3, 5, 6, 6]], [om, [1, 0, 2, 2]], [mo, [2, 3, 4, 4]], [ka, [2, 3, 4, 3]]].forEach(([who, hrs]) => weeks.forEach((w, i) => { if (hrs[i]) append_('ExtraWork', { id: uid_(), email: who, type: 'Urgent', hours: hrs[i], projectId: '', date: w + 'T10:00:00.000Z', week: w }); }));
+  // extra hours: some approved (a balance), one waiting for the head of PMO
+  const day = (w, k) => { const d = new Date(weeks[w] + 'T00:00:00'); d.setDate(d.getDate() + k); return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd'); };
+  [[sa, 1, 5, 6, 'Setting up the SeaPerch pool test on Friday', 'approved'], [mo, 2, 5, 8, 'Deep Tech venue setup the day before the event', 'approved'], [ka, 2, 4, 3, 'Late call with Arab FinTech partners', 'approved'], [mo, 3, 0, 4, 'Stayed after hours to finish the run-of-show', 'pending'], [ka, 3, 1, 2.5, 'Sponsor deck changes requested the same evening', 'pending']]
+    .forEach(([who, w, k, h, why, st]) => append_('ExtraHours', { id: uid_(), email: who, workDate: day(w, k), hours: h, reason: why, projectId: '', status: st, decidedBy: st === 'approved' ? 'mkatatny@gie.xyz' : '', decidedAt: st === 'approved' ? new Date().toISOString() : '', note: '', createdAt: new Date().toISOString() }));
+}
+
+// Job titles that differ from the role (same permissions). Run once from the editor.
+function setTitles() {
+  const T = { 'a.kader@gie.ae': 'Program Manager', 'mohammad.essam@gie.xyz': 'Program Manager' };
+  setup(); MEMO = {};
+  rows_('Users').forEach((u) => { const t = T[String(u.email).toLowerCase()]; if (t) update_('Users', u._row, { title: t }); });
 }
 function removeDemo() {
   const emails = DEMO.map((u) => u[0]);
-  [['Users', 'email'], ['Tasks', 'assignee'], ['Meetings', 'email'], ['ExtraWork', 'email'], ['TimeRequests', 'requester'], ['Leaves', 'email'], ['Notifications', 'email']].forEach(([tab, key]) => {
+  [['Users', 'email'], ['Tasks', 'assignee'], ['Meetings', 'email'], ['ExtraWork', 'email'], ['TimeRequests', 'requester'], ['Leaves', 'email'], ['Notifications', 'email'], ['ExtraHours', 'email']].forEach(([tab, key]) => {
+    if (!sheet_(tab)) return;
     const list = rows_(tab).filter((r) => emails.indexOf(String(r[key]).toLowerCase()) >= 0).map((r) => r._row).sort((a, b) => b - a);
     list.forEach((row) => sheet_(tab).deleteRow(row));
     delete MEMO[tab];

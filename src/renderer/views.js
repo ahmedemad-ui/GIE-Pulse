@@ -15,7 +15,7 @@ function peopleCards(list, opts = {}) {
     const isPM = p.roles.includes('pm');
     const bdShare = isPM && hrs ? Math.min((wk ? now.bd : w.reduce((a, x) => a + x.bd, 0)) / hrs, 1) : 0;
     const open = S.open === p.email;
-    const role = p.roles.includes('pm') ? (p.roles.includes('coordinator') ? 'Project manager + coordinator' : 'Project manager') : 'Coordinator';
+    const role = roleTitle(p);
     const projects = p.byProject.filter((x) => x.hours > 0).map((x) => x.name);
     return `<div class="card lift ${t} stack personcard" style="gap:12px;border:2px solid ${open ? 'var(--ink)' : 'var(--line)'}" data-profile="${esc(p.email)}" role="button" tabindex="0" aria-label="Open ${esc(p.name)}'s profile">
       <div class="row" style="gap:12px">${avatar(p, '')}<div style="flex:1;min-width:0"><div style="font-weight:700">${esc(p.name)}</div><div class="muted" style="font-size:12px">${esc(role)}${projects.length ? ' · ' + esc([...new Set(projects)].join(' · ')) : ''}</div></div><span class="pill tone-bg tone-t">${pct}%</span></div>
@@ -210,7 +210,14 @@ function renderDepartment() {
     <div class="row" style="gap:8px">${head ? '<button class="btn light" type="button" id="btnAssign">+ Assign task</button>' : ''}<div class="seg">${[['week', 'This week'], ['month', 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${S.dashPeriod === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>`;
   const ba = $('#btnAssign'); if (ba) ba.onclick = () => openAddTask({ pickProject: true });
   $('#titlebar').querySelectorAll('[data-period]').forEach((b) => (b.onclick = () => { S.dashPeriod = b.dataset.period; render(); }));
-  if (!S.dash) { $('#view').innerHTML = `<div class="card empty">${S.dashFailed ? 'Could not load the team right now. <button class="btn small" type="button" id="dashRetry">Try again</button>' : 'Loading…'}</div>`; const r = $('#dashRetry'); if (r) r.onclick = () => { S.dashFailed = false; loadDash().then(render); }; else loadDash().then(render); return; }
+  if (!S.dash) {
+    $('#view').innerHTML = `<div class="card empty">${S.dashFailed ? 'Google is slow to answer right now — trying again… <button class="btn small" type="button" id="dashRetry">Try now</button>' : '<span class="loaddots">Loading the team</span>'}</div>`;
+    const r = $('#dashRetry'); if (r) r.onclick = () => { S.dashFailed = false; render(); };
+    if (S.dashFailed) { clearTimeout(S.dashT); S.dashT = setTimeout(() => { if (S.view === 'department' && !S.dash) { S.dashFailed = false; render(); } }, 6000); }
+    else loadDash().then(() => { if (S.view === 'department') render(); });
+    return;
+  }
+  if (S.dashStale && !S.dashP) loadDash().then(() => { if (S.view === 'department') render(); });
 
   const all = S.dash.people;
   const pms = all.filter((p) => p.roles.includes('pm'));
@@ -295,7 +302,7 @@ function renderPerson() {
   const base = (S.dash && S.dash.people.find((x) => x.email === email)) || (d && d.people[0]);
   const u = base || userBy(email);
   const roles = (base && base.roles) || [];
-  const roleTxt = roles.includes('pm') ? (roles.includes('coordinator') ? 'Project manager + coordinator' : 'Project manager') : 'Coordinator';
+  const roleTxt = roleTitle(base || { roles, title: u.title });
   const canAssign = has('head') || has('pm');
   $('#titlebar').innerHTML = `<div class="row" style="gap:14px">${avatar(u, 'lg')}<div><p>${esc(roleTxt)} · last 4 weeks</p><h1>${esc(u.name || email)}</h1></div></div>
     <div class="row" style="gap:8px">${canAssign ? '<button class="btn light" type="button" id="pAssign">+ Assign task</button>' : ''}<button class="btn ghostlight" type="button" id="pReport">PDF report</button></div>`;

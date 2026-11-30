@@ -4,7 +4,7 @@
 /* ---------- REPORTS ---------- */
 function renderReports() {
   const R = S.report; const d = S.data;
-  const people = S.dash ? S.dash.people : d.users.map((u) => ({ email: String(u.email).toLowerCase(), name: u.name, roles: u.roles, photo: u.photo }));
+  const people = S.dash ? S.dash.people : d.users.filter((u) => !(u.roles || []).every((r) => r === 'head')).map((u) => ({ email: String(u.email).toLowerCase(), name: u.name, roles: u.roles, title: u.title, photo: u.photo }));
   if (!R.targets) R.targets = R.target ? [R.target] : [];
   if (!R.targets.length && people.length) R.targets = [people[0].email];
   $('#titlebar').innerHTML = `<div><p>People you pick, a group, or the whole team · ready as a PDF</p><h1>Reports</h1></div>`;
@@ -13,30 +13,34 @@ function renderReports() {
     <section class="card float stack" style="gap:18px">
       <span class="label">1 · Who is this report for?</span>
       <div class="grid g2" style="gap:8px">${scopes.map(([k, l, s]) => `<button type="button" class="card" data-scope="${k}" style="text-align:left;padding:12px;border:2px solid ${R.scope === k ? 'var(--ink)' : 'var(--line)'};border-radius:14px"><div style="font-weight:700">${l}</div><div class="muted" style="font-size:12px">${s}</div></button>`).join('')}</div>
-      ${R.scope === 'person' ? `<div class="between"><span class="muted" style="font-size:12px">${R.targets.length} selected · tap to add or remove</span>${R.targets.length > 1 ? '<button class="btn link" type="button" id="rClear" style="font-size:12px">Clear</button>' : ''}</div><div class="stack" style="gap:6px;max-height:300px;overflow:auto">${people.map((p) => { const on = R.targets.includes(p.email); return `<button type="button" class="row card" data-person="${esc(p.email)}" aria-pressed="${on}" style="padding:6px 10px;border-radius:12px;border:2px solid ${on ? 'var(--ink)' : 'var(--line)'};text-align:left">${avatar(p, 'sm')}<span style="flex:1;font-weight:600">${esc(p.name)}</span><span class="muted" style="font-size:12px">${p.roles.includes('pm') ? 'Manager' : 'Coordinator'}</span><span style="width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:13px;${on ? 'background:var(--ink);color:#C9F26A' : 'border:1.5px solid var(--line)'}">${on ? '✓' : ''}</span></button>`; }).join('')}</div>` : ''}
+      ${R.scope === 'person' ? `<div class="between"><span class="muted" style="font-size:12px">${R.targets.length} selected · tap to add or remove</span>${R.targets.length > 1 ? '<button class="btn link" type="button" id="rClear" style="font-size:12px">Clear</button>' : ''}</div><div class="stack" style="gap:6px;max-height:300px;overflow:auto">${people.map((p) => { const on = R.targets.includes(p.email); return `<button type="button" class="row card" data-person="${esc(p.email)}" aria-pressed="${on}" style="padding:6px 10px;border-radius:12px;border:2px solid ${on ? 'var(--ink)' : 'var(--line)'};text-align:left">${avatar(p, 'sm')}<span style="flex:1;font-weight:600">${esc(p.name)}</span><span class="muted" style="font-size:12px">${esc(roleTitle(p).replace(' + coordinator', ''))}</span><span style="width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:13px;${on ? 'background:var(--ink);color:#C9F26A' : 'border:1.5px solid var(--line)'}">${on ? '✓' : ''}</span></button>`; }).join('')}</div>` : ''}
       <span class="label">2 · Period</span>
       <div class="seg">${[[2, 'Last 2 weeks'], [4, 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${R.weeks === k ? 'on' : ''}" data-weeks="${k}" style="flex:1">${l}</button>`).join('')}</div>
       <span class="label">3 · Note <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">· optional — added at the bottom of the PDF</span></span>
       <textarea class="field rnote" id="rNote" dir="auto" placeholder="Anything you want management to read… (leave empty to skip)">${esc(R.note || '')}</textarea>
       <span class="label">4 · Send</span>
       <button class="btn dark" type="button" id="rDownload" style="min-height:50px">Download PDF</button>
-      <div class="row"><input class="field" id="rTo" type="email" placeholder="management@… (comma for several)" value="${esc(R.to)}" aria-label="Send to"><button class="btn" type="button" id="rEmail">Email</button></div>
-      <p class="muted" style="margin:0;font-size:12px">The email goes from your own Gmail, with the PDF attached.</p>
+      <div class="row" style="align-items:flex-start"><input class="field" id="rTo" type="text" placeholder="Type a name or email…" value="${esc(R.to)}" aria-label="Send to"><button class="btn" type="button" id="rEmail">Email</button></div>
+      <p class="muted" style="margin:0;font-size:12px">Suggestions come from your Gmail contacts as you type. The email goes from your own Gmail: a short written summary, with the PDF attached.</p>
     </section>
     <div class="stack" style="gap:18px">
     ${has('head') ? `<section class="card float stack" style="gap:10px"><div class="between"><span class="label">Weekly summary · to the head of PMO</span><span class="pill">Every Wednesday · 8 PM</span></div>
       <p style="margin:0;line-height:1.55;color:var(--ink-2)">One calm PDF: each manager and coordinator — load, what they finished, highlights, and what's left. It goes automatically; send it now if you need it earlier or want to try it.</p>
       <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now</button><button class="btn" type="button" id="wsTest">Send me a test copy</button></div></section>` : ''}
-    <section class="card float stack"><div class="between"><span class="label">Preview</span><button class="btn small" type="button" id="rPreview">${R.preview ? 'Refresh preview' : 'Show preview'}</button></div>
-      ${R.preview ? `<div style="height:620px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#E9E7E0"><iframe title="Report preview" srcdoc="${esc(R.preview)}" style="width:794px;height:1123px;border:0;background:#fff;transform:scale(.68);transform-origin:0 0;display:block"></iframe></div>`
-        : `<p style="margin:0;line-height:1.6;color:var(--ink-2)">One page that reads in a minute: how much work the team carried, where the time went (tasks, meetings, outside work, business development), a capacity map, delivery on plan, and a few neutral notes worth a look.</p>
-      <div class="note" style="background:var(--paper);font-weight:500">No rankings and no hashtags in reports — people are listed by role and name, with plain words like “Has room” or “Full”.</div>`}</section>
+    <section class="card float stack previewcard"><div class="between"><span class="label">Live preview</span><span class="row" style="gap:8px"><button class="btn small" type="button" id="rPreview">Refresh</button></span></div>
+      ${R.preview ? `<div class="pvframe"><iframe title="Report preview" srcdoc="${esc(R.preview)}"></iframe></div>`
+        : `<div class="pvframe empty"><div class="pvghost"><i></i><i></i><i></i><i></i><i></i></div><p>${R.scope === 'person' && !R.targets.length ? 'Pick at least one person to see the report.' : 'Preparing the preview…'}</p></div>`}
+      <p class="muted" style="margin:0;font-size:12px">No rankings and no hashtags in reports — people are listed by role and name, with plain words like “Has room” or “Full”.</p></section>
     </div>
   </div>`;
   const v = $('#view');
-  v.querySelectorAll('[data-scope]').forEach((b) => (b.onclick = () => { R.scope = b.dataset.scope; R.preview = null; render(); }));
-  v.querySelectorAll('[data-person]').forEach((b) => (b.onclick = () => { const e = b.dataset.person; R.targets = R.targets.includes(e) ? R.targets.filter((x) => x !== e) : R.targets.concat([e]); R.preview = null; render(); }));
-  const rc = $('#rClear'); if (rc) rc.onclick = () => { R.targets = []; R.preview = null; render(); };
+  const again = () => { R.preview = null; render(); };
+  v.querySelectorAll('[data-scope]').forEach((b) => (b.onclick = () => { R.scope = b.dataset.scope; again(); }));
+  v.querySelectorAll('[data-person]').forEach((b) => (b.onclick = () => { const e = b.dataset.person; const box = v.querySelector('.stack[style*="max-height:300px"]'); R.scroll = box ? box.scrollTop : 0; R.targets = R.targets.includes(e) ? R.targets.filter((x) => x !== e) : R.targets.concat([e]); again(); }));
+  { const box = v.querySelector('.stack[style*="max-height:300px"]'); if (box && R.scroll) box.scrollTop = R.scroll; }
+  const rc = $('#rClear'); if (rc) rc.onclick = () => { R.targets = []; again(); };
+  // the preview fills itself in (no empty space, no extra click)
+  if (!R.preview && !(R.scope === 'person' && !R.targets.length)) { clearTimeout(S.pvT); S.pvT = setTimeout(() => { if (S.view === 'reports' && !R.preview) makeReport('preview', true); }, 450); }
   $('#rNote').oninput = (e) => { R.note = e.target.value; };
   const ws = async (test) => {
     const b = test ? $('#wsTest') : $('#wsNow'); b.disabled = true; b.textContent = 'Sending…';
@@ -45,24 +49,47 @@ function renderReports() {
   };
   const wn = $('#wsNow'); if (wn) wn.onclick = () => ws(false);
   const wt = $('#wsTest'); if (wt) wt.onclick = () => ws(true);
-  v.querySelectorAll('[data-weeks]').forEach((b) => (b.onclick = () => { R.weeks = Number(b.dataset.weeks); R.preview = null; render(); }));
-  $('#rTo').oninput = (e) => { R.to = e.target.value; };
+  v.querySelectorAll('[data-weeks]').forEach((b) => (b.onclick = () => { R.weeks = Number(b.dataset.weeks); again(); }));
+  emailSuggest($('#rTo'), (val) => { R.to = val; });
   $('#rDownload').onclick = () => makeReport('save');
-  $('#rPreview').onclick = () => makeReport('preview');
-  $('#rEmail').onclick = () => { if (!R.to) return toast('Add an email address'); makeReport('email'); };
+  $('#rPreview').onclick = () => { R.preview = null; makeReport('preview'); };
+  $('#rEmail').onclick = () => { const to = String(R.to || '').split(',').map((x) => x.trim()).filter(Boolean); if (!to.length) return toast('Add an email address'); if (to.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) return toast('Check the email address'); R.to = to.join(', '); makeReport('email'); };
 }
 
-async function makeReport(mode) {
+async function makeReport(mode, quiet) {
   const R = S.report;
   if (R.scope === 'person' && !R.targets.length) return toast('Pick at least one person');
-  toast('Preparing the report…');
-  const data = await call('reportData', { scope: R.scope === 'person' && R.targets.length > 1 ? 'people' : R.scope, target: R.targets[0], targets: R.targets, weeks: R.weeks });
-  const { html, title, fileName } = reportHTML(data);
-  if (mode === 'preview') { R.preview = html; render(); return; }
+  const key = JSON.stringify([R.scope, R.targets, R.weeks]);
+  if (mode === 'preview') R.previewing = true;
+  else toast(mode === 'email' ? 'Writing the email…' : 'Preparing the report…');
+  let data;
+  try { data = await call('reportData', { scope: R.scope === 'person' && R.targets.length > 1 ? 'people' : R.scope, target: R.targets[0], targets: R.targets, weeks: R.weeks, noLog: mode === 'preview' }); }
+  catch (e) { R.previewing = false; return; }
+  if (mode === 'preview' && key !== JSON.stringify([R.scope, R.targets, R.weeks])) return; // the choice changed meanwhile
+  const { html, title, fileName, stats } = reportHTML(data);
+  if (mode === 'preview') {
+    R.preview = html; R.previewing = false;
+    // paint only the preview, so typing in the note or the email box is never interrupted
+    const box = S.view === 'reports' && document.querySelector('.previewcard .pvframe');
+    if (box) { box.classList.remove('empty'); box.innerHTML = `<iframe title="Report preview" srcdoc="${esc(html)}"></iframe>`; }
+    return;
+  }
   if (mode === 'save') { const res = await window.pulse.reportPdf({ html, fileName, action: 'save' }); if (res && res.saved) toast('Saved: ' + res.saved); return; }
   const res = await window.pulse.reportPdf({ html, fileName, action: 'base64' });
-  await window.pulse.sendReport({ to: R.to, subject: 'GIE Pulse · ' + title, html: `<p>Hi,</p><p>Attached is the GIE Pulse workload report: <b>${esc(title)}</b>.</p>`, pdfBase64: res.base64, pdfName: fileName });
-  toast('Sent to ' + R.to);
+  const to = R.to.split(',').map((x) => x.trim()).filter(Boolean);
+  const who = stats.person ? firstName(stats.person) : 'the team';
+  const body = letterHtml([
+    esc(dear(to)),
+    `Please find attached the workload report for <b>${esc(stats.title)}</b>, covering ${esc(stats.period)}.`,
+    stats.person
+      ? `In short, ${esc(who)} put in ${esc(stats.hours)} hours of work over ${esc(plural(stats.weeks, 'week'))}, which is ${esc(stats.used)}% of the available time. ${esc(plural(stats.done, 'task'))} ${stats.done === 1 ? 'was' : 'were'} delivered${stats.done ? ', ' + esc(stats.onPlan) + '% of them within the planned time' : ''}.`
+      : `In short, the team put in ${esc(stats.hours)} hours of work over ${esc(plural(stats.weeks, 'week'))}, about ${esc(stats.fte)} full working weeks, using ${esc(stats.used)}% of the available capacity. ${esc(plural(stats.done, 'task'))} ${stats.done === 1 ? 'was' : 'were'} delivered${stats.done ? ', ' + esc(stats.onPlan) + '% of them within the planned time' : ''}.`,
+    stats.unseen >= 20 ? `Around ${esc(stats.unseen)}% of the time went to meetings and urgent work outside the planned tasks, which is worth keeping in mind when reading the numbers.` : '',
+    (R.note || '').trim() ? `<span dir="auto" style="white-space:pre-wrap">${esc(R.note.trim())}</span>` : '',
+    `The attached report has the full picture on one page. I am happy to go through it with you if anything needs more detail.`
+  ]);
+  await sendMail({ to: to.join(','), subject: 'Workload report · ' + stats.title + ' · ' + stats.period, html: body, pdfBase64: res.base64, pdfName: fileName });
+  toast(S.viewAs ? 'Demo view — a test copy came to your inbox' : 'Sent to ' + to.map(nameForEmail).join(', '));
 }
 
 function reportHTML(data) {
@@ -104,7 +131,7 @@ function reportHTML(data) {
   const room = people.filter((p) => pcOf(p) < 70).length;
   if (!person && room) notes.push(`<b>${room}</b> ${room === 1 ? 'person has' : 'people have'} room to take on more.`);
   if (!notes.length) notes.push('A balanced period — nothing stands out.');
-  const roleOf = (p) => (p.roles.includes('pm') ? (p.roles.includes('coordinator') ? 'Manager + coordinator' : 'Project manager') : 'Coordinator');
+  const roleOf = (p) => roleTitle(p);
   const sorted = people.slice().sort((a, b) => (a.roles.includes('pm') === b.roles.includes('pm') ? a.name.localeCompare(b.name) : a.roles.includes('pm') ? -1 : 1));
   const ecg = ecgPath(40, 26, 3, 266);
   const pw = person ? word(pcOf(person)) : word(used);
@@ -167,12 +194,12 @@ function reportHTML(data) {
       <div class="two"><section><div class="h"><span>Why tasks ran long</span></div>${rsTop.length ? rsTop.slice(0, 4).map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${rs[k] / rs[rsTop[0]] * 100}%;background:#D99A26"></s></div><b class="n">${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('') : '<div style="color:#6E7874">Everything finished on plan.</div>'}</section>
         <section><div class="h"><span>Work mix</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">tasks by size</span></div>${mix.length ? mix.map(([k, c, h]) => `<div class="pbar"><div><em>${esc(sizeName[k] || k)} · ${c} task${c === 1 ? '' : 's'}</em><s style="width:${h / mixMax * 100}%;background:${sizeColor[k] || '#14201E'}"></s></div><b class="n">${r1(h)} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
       <section class="notes"><div class="h" style="margin:0 0 2px"><span>Worth a look</span></div>${notes.slice(0, 4).map((x) => `<div>${x}</div>`).join('')}</section>
-      ${(R.note || '').trim() ? `<section style="border-left:3px solid #C9F26A;padding:6px 0 6px 14px"><div class="h" style="margin:0 0 4px"><span>Note from ${esc((S.realMe || S.data.me).name)}</span></div><div dir="auto" style="font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(R.note.trim())}</div></section>` : ''}
+      ${(R.note || '').trim() ? `<section style="border-left:3px solid #C9F26A;padding:6px 0 6px 14px"><div class="h" style="margin:0 0 4px"><span>Note</span></div><div dir="auto" style="font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(R.note.trim())}</div></section>` : ''}
     </div>
     <div class="foot"><span style="font-family:'Segoe UI';font-style:italic">${esc(st.tagline || 'Every hour, accounted for.')}</span><span class="num" style="letter-spacing:.14em">GIE PULSE</span></div>
   </div></body></html>`;
   const fileName = 'GIE-Pulse_' + title.replace(/\s+/g, '-') + '_' + weeks[0] + '.pdf';
-  return { html, title: title + ' · ' + period, fileName };
+  return { html, title: title + ' · ' + period, fileName, stats: { title, period, person: person ? person.name : '', hours, fte, used, done: done.length, onPlan, unseen: hidden, weeks: n } };
 }
 
 /* ---------- dates ---------- */

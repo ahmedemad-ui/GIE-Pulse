@@ -13,7 +13,11 @@ const SCOPES = [
   'openid', 'email', 'profile',
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/gmail.send',
-  'https://www.googleapis.com/auth/drive' // upload task files + check/fix who can edit a linked Doc/Sheet/Slides (internal app)
+  'https://www.googleapis.com/auth/drive', // upload task files + check/fix who can edit a linked Doc/Sheet/Slides (internal app)
+  // email suggestions while typing an address (like Gmail): your contacts, people you emailed, and the company directory
+  'https://www.googleapis.com/auth/contacts.readonly',
+  'https://www.googleapis.com/auth/contacts.other.readonly',
+  'https://www.googleapis.com/auth/directory.readonly'
 ];
 
 let tokens = null; // { access_token, refresh_token, id_token, expires_at, email, name }
@@ -130,18 +134,57 @@ async function signOut() {
 }
 
 // Apps Script backend: every request carries the Google ID token.
+// Reads are retried quietly (Google sometimes answers a busy moment with an error page instead of JSON).
+const SAFE_READS = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll'];
 async function callBackend(action, payload = {}) {
   const t = await freshTokens();
-  if (!t.id_token || decodeJwt(t.id_token).exp * 1000 < Date.now()) {
+  if (!t.id_token || decodeJwt(t.id_token).exp * 1000 < Date.now() + 60000) {
     applyTokenResponse(await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh_token })); save();
   }
-  const res = await fetch(cfg.backend_url, {
-    method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ idToken: tokens.id_token, action, payload })
-  });
-  const json = await res.json();
-  if (!json.ok) throw new Error(json.error || 'backend_error');
-  return json.data;
+  const tries = SAFE_READS.includes(action) ? 3 : 1;
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(cfg.backend_url, {
+        method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ idToken: tokens.id_token, action, payload })
+      });
+      const text = await res.text();
+      let json; try { json = JSON.parse(text); } catch (e) { throw Object.assign(new Error('busy'), { retry: true }); }
+      if (!json.ok) throw Object.assign(new Error(json.error || 'backend_error'), { retry: /timed out|Service|busy|Exceeded|try again/i.test(json.error || '') });
+      return json.data;
+    } catch (e) {
+      last = e;
+      if (i < tries - 1 && (e.retry || e.name === 'TypeError')) { await new Promise((r) => setTimeout(r, 700 * (i + 1) * (i + 1))); continue; }
+      throw e;
+    }
+  }
+  throw last;
+}
+
+// Email suggestions (like Gmail): contacts + people you emailed + company directory. -> [{ name, email }]
+const CONTACT_SCOPES = ['https://www.googleapis.com/auth/contacts.other.readonly'];
+let warmed = false;
+async function contactsSearch(q) {
+  const t = await freshTokens();
+  if (t.scope && !CONTACT_SCOPES.every((x) => t.scope.split(' ').includes(x))) throw new Error('needs_contacts');
+  const auth = { Authorization: 'Bearer ' + t.access_token };
+  const get = async (url) => { const r = await fetch(url, { headers: auth }); const j = await r.json().catch(() => ({})); if (r.status === 403 && /scope|insufficient/i.test(JSON.stringify(j))) throw new Error('needs_contacts'); return r.ok ? j : {}; };
+  const query = encodeURIComponent(String(q || '').trim());
+  if (!warmed) { // Google asks for one empty search first to warm its cache
+    warmed = true;
+    await Promise.all([get('https://people.googleapis.com/v1/otherContacts:search?query=&readMask=names,emailAddresses'), get('https://people.googleapis.com/v1/people:searchContacts?query=&readMask=names,emailAddresses')]).catch(() => {});
+  }
+  if (!query) return [];
+  const [other, mine, dir] = await Promise.all([
+    get(`https://people.googleapis.com/v1/otherContacts:search?query=${query}&readMask=names,emailAddresses&pageSize=15`).catch(() => ({})),
+    get(`https://people.googleapis.com/v1/people:searchContacts?query=${query}&readMask=names,emailAddresses&pageSize=15`).catch(() => ({})),
+    get(`https://people.googleapis.com/v1/people:searchDirectoryPeople?query=${query}&readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT&pageSize=15`).catch(() => ({}))
+  ]);
+  const out = []; const seen = new Set();
+  const add = (p) => { const name = (p.names && p.names[0] && p.names[0].displayName) || ''; (p.emailAddresses || []).forEach((e) => { const em = String(e.value || '').toLowerCase(); if (em && !seen.has(em)) { seen.add(em); out.push({ name, email: em }); } }); };
+  [mine.results, dir.people && dir.people.map((p) => ({ person: p })), other.results].forEach((list) => (list || []).forEach((r) => add(r.person || {})));
+  return out.slice(0, 12);
 }
 
 // Calendar: only time + duration, accepted/organized, not private, overlaps merged.
@@ -230,16 +273,16 @@ async function driveUpload({ name, mime, base64, access, shareWith }) {
   return { type: 'file', name: file.name, url: file.webViewLink, access: access === 'edit' ? 'edit' : 'view', shared: okDomain || okUsers.length > 0 };
 }
 
-// Gmail send (reports): { to, subject, html, pdfBase64?, pdfName? }
-async function sendMail({ to, subject, html, pdfBase64, pdfName }) {
+// Gmail send: { to, cc?, subject, html, pdfBase64?, pdfName? } — goes from the signed-in person's own Gmail, written as a normal email.
+async function sendMail({ to, cc, subject, html, pdfBase64, pdfName }) {
   const t = await freshTokens();
   const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
-  const footer = '<hr><p style="color:#67635B;font-size:12px">GIE Pulse · Every hour, accounted for.</p>';
+  const from = t.name ? `=?UTF-8?B?${Buffer.from(t.name).toString('base64')}?= <${t.email}>` : t.email;
   const parts = [
-    `From: ${t.email}`, `To: ${to}`, `Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
+    `From: ${from}`, `To: ${to}`].concat(cc ? [`Cc: ${cc}`] : []).concat([`Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
-    `--${boundary}`, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html + footer).toString('base64')
-  ];
+    `--${boundary}`, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html).toString('base64')
+  ]);
   if (pdfBase64) parts.push(`--${boundary}`, `Content-Type: application/pdf; name="${pdfName || 'report.pdf'}"`, 'Content-Transfer-Encoding: base64',
     `Content-Disposition: attachment; filename="${pdfName || 'report.pdf'}"`, '', pdfBase64);
   parts.push(`--${boundary}--`);
@@ -251,4 +294,4 @@ async function sendMail({ to, subject, html, pdfBase64, pdfName }) {
   return true;
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, contactsSearch, ALLOWED_DOMAINS };

@@ -83,7 +83,8 @@ async function call(action, payload = {}) {
   try {
     if (READ_ONLY.includes(action)) return await api(action, payload);
     const r = await api(action, Object.assign({}, payload, { _withLoad: true }));
-    if (r && r.load) { S.data = r.load; S._fresh = Date.now(); saveCache(S.data); if (S.viewAs && S.allLoads) S.allLoads[S.viewAs] = r.load; return r.result; }
+    if (action !== 'syncMeetings') { S.writeAt = Date.now(); if (S.allLoads) S.allLoads = {}; } // a change was made: cached "View as" pages are old now
+    if (r && r.load) { S.data = r.load; S._fresh = Date.now(); S.loadedAt = Date.now(); saveCache(S.data); if (S.viewAs && S.allLoads) S.allLoads[S.viewAs] = r.load; return r.result; }
     return r;
   }
   catch (e) { toast('Something went wrong: ' + (e.message || e)); throw e; }
@@ -129,7 +130,7 @@ async function signIn() {
 async function startApp() {
   const cached = await window.pulse.cache.get();
   if (cached && cached.me) { S.data = cached; showApp(); }
-  try { S.data = await api('load'); await saveCache(S.data); }
+  try { S.data = await api('load'); S.loadedAt = Date.now(); await saveCache(S.data); }
   catch (e) { if (!S.data) { $('#signin').hidden = false; $('#signinError').textContent = 'Could not reach GIE Pulse: ' + e.message; $('#signinError').hidden = false; return; } }
   showApp();
   setTimeout(afterVisible, 600);
@@ -137,19 +138,43 @@ async function startApp() {
 
 async function refresh() {
   // after a change, call() already brought the new data back; only fetch if it didn't
-  if (!(S._fresh && Date.now() - S._fresh < 2000)) { S.data = await call('load'); await saveCache(S.data); }
+  if (!(S._fresh && Date.now() - S._fresh < 2000)) { S.data = await call('load'); S.loadedAt = Date.now(); await saveCache(S.data); }
   S._fresh = 0;
+  if (S.view === 'requests') S.req = null;
   render();
   // team numbers refresh quietly in the background; the page never waits for them
   if ((has('pm') || has('head')) && (S.view === 'project' || S.view === 'department' || S.dash)) loadDash().then(() => { if (S.view === 'project' || S.view === 'department') render(); });
-  if (S.view === 'requests') { S.req = null; render(); }
+}
+// Quiet refresh: keeps statuses current (e.g. a leave just approved) without anyone pressing anything.
+async function quietRefresh(force) {
+  if (!S.data || S.quiet) return;
+  if (!force && S.loadedAt && Date.now() - S.loadedAt < 20000) return;
+  S.quiet = true;
+  const who = S.viewAs;
+  try {
+    const fresh = await api('load');
+    if (S.viewAs !== who) return;
+    S.data = fresh; S.loadedAt = Date.now(); S.req = null;
+    if (S.viewAs) (S.allLoads = S.allLoads || {})[S.viewAs] = fresh; else saveCache(fresh);
+    // never redraw under someone's fingers: skip while typing or with a popup open
+    const a = document.activeElement; const typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
+    if (!typing && !$('#modalRoot').innerHTML && !S.panel) render();
+  } catch (e) { /* offline: try again later */ } finally { S.quiet = false; }
 }
 
 async function loadDash() {
   if (!(has('pm') || has('head'))) return;
   if (S.dashP) return S.dashP; // already loading: share it
   const who = S.viewAs; // ignore an answer that arrives after switching "View as"
-  const p = (async () => { try { const d = await api('getDashboard', { weeks: 4 }); if (S.viewAs === who) { S.dash = d; S.dashFailed = false; } } catch (e) { if (S.viewAs === who) { S.dash = null; S.dashFailed = true; } } finally { if (S.dashP === p) S.dashP = null; } })();
+  const key = 'gp_dash_' + (who || 'me');
+  if (!S.dash) { try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (c && c.people) { S.dash = c; S.dashStale = true; } } catch (e) { /* ignore */ } }
+  const p = (async () => {
+    for (let i = 0; i < 3; i++) {
+      try { const d = await api('getDashboard', { weeks: 4 }); if (S.viewAs === who) { S.dash = d; S.dashFailed = false; S.dashStale = false; try { localStorage.setItem(key, JSON.stringify(d)); } catch (e) { /* full */ } } break; }
+      catch (e) { if (i < 2) { await new Promise((r) => setTimeout(r, 1200 * (i + 1))); continue; } if (S.viewAs === who && !S.dash) S.dashFailed = true; }
+    }
+    if (S.dashP === p) S.dashP = null;
+  })();
   S.dashP = p;
   return S.dashP;
 }
@@ -159,7 +184,7 @@ function showApp() {
   if (!views().some(([k]) => k === S.view)) S.view = views()[0][0];
   const me = S.data.me;
   $('#meName').textContent = me.name || me.email;
-  $('#meRole').textContent = me.roles.includes('superadmin') ? 'Super admin' : me.roles.includes('head') ? 'Head of PMO' : me.roles.includes('pm') ? 'Project manager' : 'Coordinator';
+  $('#meRole').textContent = me.roles.includes('superadmin') && !S.viewAs ? 'Super admin' : roleTitle(me);
   $('#meAvatar').innerHTML = avatar(me);
   viewAsBar();
   render();
@@ -197,11 +222,12 @@ function viewAsBar() {
     toast(S.viewAs ? 'Viewing as ' + userBy(S.viewAs).name : 'Back to your own view');
     // instant: use the prefetched view, then refresh it quietly
     const cached = S.viewAs ? (S.allLoads || {})[S.viewAs] : S.ownData;
-    if (cached) { S.data = cached; } else { S.data = await call('load'); }
+    if (cached) { S.data = cached; } else { S.data = await api('load'); }
+    S.loadedAt = 0;
     if (!views().some(([k]) => k === S.view)) S.view = views()[0][0];
     showApp();
     const who = S.viewAs; S.req = null; S.dashP = null;
-    call('load').then((fresh) => { if (S.viewAs !== who) return; S.data = fresh; if (S.viewAs) (S.allLoads = S.allLoads || {})[S.viewAs] = fresh; else saveCache(fresh); render(); }).catch(() => {});
+    quietRefresh(true);
     if (has('pm') || has('head')) loadDash().then(() => { if (S.view === 'project' || S.view === 'department') render(); });
   };
 }
@@ -214,10 +240,13 @@ async function afterVisible() {
   // everything else warms up in the background so clicks later are instant
   if (role() !== 'head') { syncCalendar(true); setInterval(() => syncCalendar(false), 30 * 60 * 1000); }
   if (has('pm') || has('head')) loadDash().then(() => { managerAlerts(); if (S.view === 'department' || S.view === 'project') render(); });
-  if (has('head')) api('leaveRequests').then((r) => { S.req = r; }).catch(() => {});
-  if ((S.realMe || d.me).roles.includes('superadmin')) prefetchAll();
+  if ((S.realMe || d.me).roles.includes('superadmin')) setTimeout(prefetchAll, 8000);
+  // statuses stay fresh: every 90 s while the app is open, and right when you come back to it
+  setInterval(() => { if (!document.hidden) quietRefresh(); }, 90000);
+  window.addEventListener('focus', () => quietRefresh());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) quietRefresh(); });
 }
-function prefetchAll() { return api('loadAll').then((m) => { S.allLoads = m; }).catch(() => {}); }
+function prefetchAll() { const at = Date.now(); return api('loadAll').then((m) => { if (!S.writeAt || S.writeAt < at) S.allLoads = m; }).catch(() => {}); }
 
 /* ---------- navigation ---------- */
 // Tabs follow each person's position:
@@ -233,7 +262,8 @@ function role() {
   return 'coordinator';
 }
 function views() {
-  const badge = S.data && S.data.pendingLeaves ? ` <span class="navbadge">${S.data.pendingLeaves}</span>` : '';
+  const nReq = S.data ? (S.data.pendingLeaves || 0) + (S.data.pendingExtra || 0) : 0;
+  const badge = nReq ? ` <span class="navbadge">${nReq}</span>` : '';
   return {
     head: [['department', 'Department'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
     pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['reports', 'Reports'], ['leave', 'Time off']],
@@ -256,6 +286,7 @@ function go(view) {
   if (view !== S.view) pushNav();
   S.view = view; S.panel = null;
   render(); // show the page right away; data fills in when it arrives
+  if (view === 'leave' || view === 'requests' || view === 'tasks') quietRefresh();
   if ((view === 'project' || view === 'department') && !S.dash) loadDash().then(() => { if (S.view === view) render(); });
 }
 document.addEventListener('keydown', (e) => {
@@ -269,10 +300,13 @@ function render() {
   nav.innerHTML = views().map(([k, l]) => `<button type="button" class="${S.view === k ? 'on' : ''}" data-go="${k}">${l}</button>`).join('');
   nav.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
   const p = S.data.mySummary.pct;
-  const leaveMode = S.view === 'leave' || S.view === 'requests';
+  const extraMode = (S.view === 'leave' && S.leaveTab === 'extra') || (S.view === 'requests' && S.reqTab === 'extra');
+  const leaveMode = (S.view === 'leave' || S.view === 'requests') && !extraMode;
   document.body.classList.toggle('mode-leave', leaveMode); // calmer "holiday" look for time off
-  const col = leaveMode ? '#F6D58E' : S.view === 'tasks' ? toneColor[tone(p)] : '#C9F26A';
+  document.body.classList.toggle('mode-extra', extraMode); // night-sky + gold for extra hours: it should never look like a leave
+  const col = extraMode ? '#F5C85F' : leaveMode ? '#F6D58E' : S.view === 'tasks' ? toneColor[tone(p)] : '#C9F26A';
   $('#bandEcg').setAttribute('d', leaveMode ? waveD(9, 6) : ecgPath(50, 38, 8, 300));
+  document.body.classList.toggle('stale', !!S.dashStale && (S.view === 'department' || S.view === 'project'));
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
   bell();
   const bb = $('#backBtn'); if (bb) { bb.hidden = !(S.nav && S.nav.length); bb.onclick = goBack; }
