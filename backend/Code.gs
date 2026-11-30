@@ -109,33 +109,29 @@ const DEFAULT_SETTINGS = {
   // Suggested tasks: [name, size, Arabic description]. Sizes give the suggested time.
   phases: {
     Prepare: [
-      ['Kick-off meeting with partners', 'medium', 'اجتماع البداية مع الشركاء: الأهداف، المواعيد، ومين مسؤول عن إيه'],
-      ['Project timeline & milestones', 'hard', 'خطة زمنية للمشروع بالمراحل والمواعيد المهمة'],
-      ['Competition website', 'veryLarge', 'تجهيز موقع المسابقة: المحتوى والتسجيل والتحديثات'],
-      ['Rules & judging guide', 'hard', 'كتابة القواعد ومعايير التحكيم وتوزيع الدرجات'],
-      ['Registration forms', 'medium', 'فورم التسجيل للفرق ومراجعة البيانات المطلوبة'],
-      ['Partner & sponsor outreach', 'hard', 'التواصل مع الرعاة والشركاء وعرض الباكدجات'],
-      ['Budget plan', 'hard', 'تقدير الميزانية وتوزيعها على البنود'],
-      ['Social media & announcement plan', 'medium', 'خطة الإعلان والبوستات ومواعيد النشر'],
-      ['Mentors & judges list', 'medium', 'ترشيح المنتورز والحكام والتواصل معاهم']
+      ['Competition website', 'veryLarge', 'تجهيز موقع المسابقة: الصفحات، المحتوى، والتحديثات أول بأول'],
+      ['Partnership agreement / MoU draft', 'hard', 'مسودة اتفاقية الشراكة: الأدوار، الالتزامات، والمواعيد'],
+      ['Call for applications campaign', 'medium', 'حملة فتح باب التقديم: الرسايل، الأماكن، والمتابعة اليومية للأعداد'],
+      ['Info session for schools / universities', 'hard', 'سيشن تعريفية للمدارس أو الجامعات عن المسابقة وطريقة الاشتراك'],
+      ['Prizes & awards plan', 'medium', 'خطة الجوايز: الفئات، القيمة، والراعي المسؤول عن كل جايزة'],
+      ['Branding & visual identity brief', 'medium', 'بريف للهوية البصرية: اللوجو، الألوان، والمطبوعات المطلوبة'],
+      ['Risk & backup plan', 'medium', 'خطة بديلة لأهم المخاطر: المكان، الكهربا، النت، غياب حد مهم']
     ],
     Execute: [
-      ['Weekly team follow-ups', 'hard', 'متابعة أسبوعية مع الفرق: التقدم والمشاكل'],
       ['Workshop / training session', 'hard', 'تجهيز وتنفيذ ورشة أو سيشن تدريب للفرق'],
-      ['Venue & logistics', 'veryLarge', 'حجز المكان والتجهيزات: صوت، شاشات، أكل، مواصلات'],
-      ['Kits & materials delivery', 'hard', 'تجهيز الكيتس والمواد وتسليمها للفرق'],
-      ['Judge briefing', 'medium', 'تعريف الحكام بالقواعد وطريقة التقييم'],
-      ['Teams certificates', 'medium', 'تجهيز الشهادات للفرق والمشاركين'],
-      ['Run-of-show & agenda', 'hard', 'جدول يوم الإيفنت دقيقة بدقيقة ومين مسؤول عن كل فقرة'],
+      ['Technical support desk for teams', 'hard', 'مكتب دعم فني للفرق: الأسئلة، المشاكل التقنية، والحلول'],
+      ['Mid-point teams review', 'medium', 'مراجعة نص المدة: مستوى كل فريق ومين محتاج مساعدة'],
+      ['Media coverage & press release', 'medium', 'بيان صحفي ودعوة الإعلام وتنسيق التغطية'],
+      ['Guests & VIP invitations', 'medium', 'دعوات الضيوف وكبار الزوار وتأكيد الحضور'],
+      ['Live streaming setup', 'hard', 'تجهيز البث المباشر: الكاميرات، المنصة، والتجربة قبلها'],
       ['Event day (Grand day)', 'grandDay', 'يوم الإيفنت نفسه: التشغيل والمتابعة من أول اليوم لآخره']
     ],
     Close: [
-      ['Results & winners announcement', 'medium', 'إعلان النتائج والفايزين ونشرها'],
-      ['Budget plan reconciliation', 'hard', 'مطابقة المصروفات مع الميزانية وتقفيل الحسابات'],
-      ['Final report', 'hard', 'التقرير النهائي: الأرقام، الإنجازات، والدروس المستفادة'],
-      ['Feedback survey', 'easy', 'استبيان آراء الفرق والشركاء بعد الإيفنت'],
-      ['Sponsor thank-you pack', 'easy', 'رسايل وشهادات شكر للرعاة والشركاء'],
-      ['Photos & media archive', 'easy', 'تجميع الصور والفيديوهات وترتيبها على الدرايف']
+      ['Winners showcase / success stories', 'medium', 'قصص نجاح الفايزين: بوستات وفيديوهات قصيرة'],
+      ['Impact numbers dashboard', 'medium', 'أرقام الأثر: عدد المشاركين، المحافظات، المدارس، والنسب'],
+      ['Partners renewal meeting', 'medium', 'اجتماع مع الشركاء لتجديد الشراكة في النسخة الجاية'],
+      ['Next edition plan', 'hard', 'خطة النسخة الجاية: اللي هنكمله واللي هنغيره والمواعيد'],
+      ['Alumni community follow-up', 'easy', 'متابعة مجتمع المشاركين القدام: جروب، أخبار، وفرص جديدة']
     ]
   }
 };
@@ -635,7 +631,7 @@ const ACTIONS = {
     if ((type === 'annual' || type === 'ot') && lead < (Number(s.leaveNoticeDays) || 3)) { type = 'casual'; late = true; }
     if (type === 'ot' && (!p.reason || !p.otDate)) throw new Error('ot_details_needed');
     const rec = append_('Leaves', { id: uid_(), email: user.email, type, start: p.start, end, days, reason: String(p.reason || '').slice(0, 600), otDate: p.otDate || '', otApprover: p.otApprover || '', projectId: p.projectId || '', late, status: type === 'event' ? 'recorded' : 'pending', decidedBy: '', decidedAt: '', note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
-    const label = { annual: 'Annual leave', casual: 'Casual leave', ot: 'Overtime leave', event: 'Event final days' }[type];
+    const label = { annual: 'Annual leave', casual: 'Casual leave', ot: 'Overtime leave', event: 'Event final tasks' }[type];
     heads_().forEach((h) => notify_(h, type === 'event' ? '🔥 ' + user.name + ' · event final days' : 'Leave request · ' + user.name, label + ' · ' + days + ' day' + (days > 1 ? 's' : '') + ' · ' + p.start + (end !== p.start ? ' → ' + end : ''), type === 'event' ? 'event' : 'leave', rec.id));
     return { leave: rec, late, heads: heads_(), headNames: heads_().map(nameOf_), approverName: p.otApprover ? nameOf_(p.otApprover) : '', title: titleOf_(user), extraBalance: extraBalance_(user.email, s) };
   },
@@ -649,7 +645,7 @@ const ACTIONS = {
     const end = p.end || p.start; if (end < p.start) throw new Error('bad_dates');
     const days = countWorkDays_(p.start, end); if (!days) throw new Error('no_work_days');
     const rec = append_('Leaves', { id: uid_(), email, type: 'event', start: p.start, end, days, reason: String(p.note || '').slice(0, 600), otDate: '', otApprover: '', projectId: p.projectId || '', late: false, status: 'recorded', decidedBy: user.email, decidedAt: new Date().toISOString(), note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
-    if (email !== user.email) notify_(email, '🔥 Event final days · ' + p.start + (end !== p.start ? ' → ' + end : ''), 'Added by ' + user.name + ' · ' + days + ' long day' + (days > 1 ? 's' : ''), 'event', rec.id);
+    if (email !== user.email) notify_(email, '🔥 Event final tasks · ' + p.start + (end !== p.start ? ' → ' + end : ''), 'Added by ' + user.name + ' · ' + days + ' long day' + (days > 1 ? 's' : ''), 'event', rec.id);
     return rec;
   },
 

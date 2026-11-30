@@ -243,6 +243,7 @@ async function afterVisible() {
   if ((S.realMe || d.me).roles.includes('superadmin')) setTimeout(prefetchAll, 8000);
   // statuses stay fresh: every 90 s while the app is open, and right when you come back to it
   setInterval(() => { if (!document.hidden) quietRefresh(); }, 90000);
+  startCheers();
   window.addEventListener('focus', () => quietRefresh());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) quietRefresh(); });
 }
@@ -561,12 +562,12 @@ function openMyTask() {
     dlg.querySelector('#myBody').innerHTML = `
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="mTitle" value="${esc(f.title)}" placeholder="${isEv ? 'e.g. SeaPerch finals' : 'e.g. Prepare certificates'}"></label>
       <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="mProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${String(f.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
-      <span class="label">Size</span><div class="chips">${Object.keys(st.sizes).map((k) => `<button type="button" class="chip${f.size === k ? ' on' : ''}" data-size="${k}">${sizeName[k]} · ${st.sizes[k]} h</button>`).join('')}<button type="button" class="chip firechip-btn${isEv ? ' on' : ''}" data-size="event">🔥 Event final days</button></div>
+      <span class="label">Size</span>${sizeChips(f.size, st)}
       ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mDue" type="date" value="${esc(f.due)}"></label></div>`}
       ${isEv ? '' : prioPicker(f.priority, 'mPrio')}
       <label class="stack" style="gap:6px"><span class="label">Note <span class="muted" style="font-weight:400">· optional</span></span><textarea class="field" id="mNote" dir="auto" rows="2" placeholder="أي ملاحظة لنفسك… (مش إجباري)">${esc(f.note)}</textarea></label>
-      <button class="btn dark" type="button" id="mSave" style="min-height:48px">${isEv ? 'Add event days' : 'Add to my tasks'}</button>`;
+      <button class="btn dark" type="button" id="mSave" style="min-height:48px">${isEv ? 'Add event final tasks' : 'Add to my tasks'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; }; };
     bind('#mTitle', 'title'); bind('#mProj', 'projectId'); bind('#mHours', 'hours'); bind('#mDue', 'due'); bind('#mNote', 'note');
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
@@ -578,7 +579,7 @@ function openMyTask() {
       close();
       if (isEv) await call('addEventDays', { start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.projectId, note: [f.title.trim(), f.note.trim()].filter(Boolean).join(' — ') });
       else await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
-      toast(isEv ? '🔥 Event days added' : 'Added to your tasks'); await refresh();
+      toast(isEv ? '🔥 Event final tasks added' : 'Added to your tasks'); await refresh();
     };
   };
   modal(`<h2>My task</h2><p class="muted" style="margin:0;font-size:13px">Something you'll do yourself — it counts in your load.</p><div class="stack" id="myBody"></div>`, draw);

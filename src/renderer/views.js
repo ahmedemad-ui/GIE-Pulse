@@ -103,57 +103,50 @@ function renderProject() {
     }
     await call('decideTimeChange', { requestId: b.dataset.id, decision: b.dataset.dec }); await refresh();
   }));
-  $('#view').querySelectorAll('[data-sg]').forEach((b) => (b.onclick = () => { const [ph, i] = b.dataset.sg.split('|'); const [title, size, desc] = s.phases[ph][i]; openAddTask({ title, size, desc }); }));
+  $('#view').querySelectorAll('[data-sg]').forEach((b) => (b.onclick = () => { const [ph, i] = b.dataset.sg.split('|'); const [title, size, desc] = phasesOf(s)[ph][i]; openAddTask({ title, size, desc }); }));
 }
 
-// Suggested tasks: name, Arabic description, suggested time, and a + to add it.
+// Suggested tasks (project page): grouped by phase, each group closed until you tap it.
 function suggRows(s) {
-  return Object.keys(s.phases).map((ph) => `<div class="sgh">${esc(ph)}</div>` + s.phases[ph].map(([n, size, ar], i) => `<div class="sgrow">
+  const ph = phasesOf(s);
+  return Object.keys(ph).map((k, gi) => `<details class="sgroup"${gi === 0 && S.sgOpen === k ? ' open' : ''}><summary><span>${esc(k)}</span><small>${ph[k].length} tasks</small></summary>` + ph[k].map(([n, size, ar], i) => `<div class="sgrow">
     <span class="sgbar" style="background:${sizeColor[size] || '#B9B6AD'}"></span>
     <div class="sgt"><b>${esc(n)}</b>${ar ? `<span dir="rtl">${esc(ar)}</span>` : ''}</div>
     <span class="sghrs" title="Suggested time">${s.sizes[size]} h</span>
-    <button class="btn small sgadd" type="button" data-sg="${esc(ph)}|${i}" aria-label="Add ${esc(n)}">+</button></div>`).join('')).join('');
+    <button class="btn small sgadd" type="button" data-sg="${esc(k)}|${i}" aria-label="Add ${esc(n)}">+</button></div>`).join('') + '</details>').join('');
 }
 
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
   const leafIds = () => { const ids = (d.managedProjectIds || []).map(String); const mine = d.projects.filter((p) => ids.includes(String(p.id))); return mine.filter((p) => !mine.some((k) => String(k.parent) === String(p.id))); };
-  const f = { mode: pre.mode || 'daily', priority: 'normal', step: pre.pickProject && !pre.title ? 'list' : 'form', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject, title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
+  const f = { mode: pre.mode || 'daily', priority: 'normal', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject || !(pre.projectId || S.proj), title: pre.title || '', size: pre.size || 'medium', hours: pre.hours || '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' }, open: { desc: !!pre.desc, att: false, sugg: false } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const people = () => d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r)));
   const whoSelect = () => `<label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${people().map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%${pc >= 85 ? ' · full' : pc < 60 ? ' · has room' : ''}</option>`; }).join('')}</select></label>`;
-  const projSelect = () => (f.pick || !f.proj) ? `<label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="fProj"><option value="">Choose…</option>${leafIds().map((p) => `<option value="${esc(String(p.id))}" ${String(f.proj) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>` : '';
+  const projSelect = () => f.pick ? `<label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="fProj"><option value="">Choose…</option>${leafIds().map((p) => `<option value="${esc(String(p.id))}" ${String(f.proj) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>` : '';
+  const guard = (dlg, hrs, close) => loadGuard(dlg, { email: f.assignee, hours: hrs, cap, loadOf, onPick: (e) => { f.assignee = e; draw(dlg, close); } });
   const draw = (dlg, close) => {
-    const h2 = dlg.querySelector('h2'); if (h2 && f.pick) h2.textContent = 'Assign a task';
-    // two ways to give work: one task (daily) or a whole week under one label (weekly) — separate tabs, never mixed
+    const box = dlg.closest('.dialog') || dlg; box.classList.toggle('wide', f.mode === 'weekly');
+    // two ways to give work, in separate tabs: one task (daily) or a whole week under one label (weekly)
     let tabs = dlg.querySelector('#modeTabs');
     if (!tabs) { tabs = document.createElement('div'); tabs.id = 'modeTabs'; tabs.className = 'modetabs'; dlg.querySelector('#addBody').before(tabs); }
-    tabs.innerHTML = [['daily', 'Daily task', 'تاسك واحدة'], ['weekly', 'Weekly package', 'شغل أسبوع كامل']].map(([k, l, a]) => `<button type="button" class="${f.mode === k ? 'on' : ''}" data-mode="${k}"><b>${l}</b><small dir="rtl">${a}</small></button>`).join('');
+    tabs.innerHTML = [['daily', 'Daily task', 'تاسك واحدة'], ['weekly', 'Weekly package', 'شغل أسبوع كامل بليبل']].map(([k, l, a]) => `<button type="button" class="${f.mode === k ? 'on' : ''}" data-mode="${k}"><b>${l}</b><small dir="rtl">${a}</small></button>`).join('');
     tabs.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { f.mode = b.dataset.mode; draw(dlg, close); }));
-    const box = dlg.closest('.dialog') || dlg; box.classList.toggle('wide', f.mode === 'weekly');
+    const body = dlg.querySelector('#addBody');
     if (f.mode === 'weekly') {
-      dlg.querySelector('#addBody').innerHTML = weeklyBody(f, s, { projectSelect: projSelect(), assignSelect: whoSelect() });
+      body.innerHTML = weeklyBody(f, s, { projectSelect: projSelect(), assignSelect: whoSelect() });
       const sel = (id, k) => { const el = dlg.querySelector(id); if (el) el.onchange = () => { f[k] = el.value; draw(dlg, close); }; };
       sel('#fProj', 'proj'); sel('#fWho', 'assignee');
-      bindWeekly(dlg, f, s, () => draw(dlg, close), async () => {
-        if (!f.proj) return toast('Choose the project');
+      bindWeekly(dlg, f, s, () => draw(dlg, close), async (key) => {
+        if (!f.proj) return toast('Choose the project first');
         if (!f.assignee) return toast('Choose who does it');
-        const list = packTasks(f, s); if (!list.length) return toast('Pick at least one task');
+        const list = packTasks(f, s, key); if (!list.length) return toast('Pick at least one task');
         const hrs = list.reduce((a, t) => a + t.hours, 0);
-        if (f.wk.week === d.week && !(await loadGuard(dlg.closest('.dialog') || dlg, { email: f.assignee, hours: hrs, cap, loadOf, onPick: (e) => { f.assignee = e; draw(dlg, close); } }))) return;
+        if (f.wk.week === d.week && !(await guard(dlg, hrs, close))) return;
         close();
         await call('createTasks', { list });
-        toast('📦 ' + s.packs[f.wk.key].name + ' assigned to ' + cleanName(userBy(f.assignee).name) + ' · ' + r1(hrs) + ' h'); await refresh();
+        toast('📦 ' + packsOf(s)[key].name + ' → ' + cleanName(userBy(f.assignee).name) + ' · ' + r1(hrs) + ' h'); await refresh();
       });
-      return;
-    }
-    if (f.step === 'list') {
-      dlg.querySelector('#addBody').innerHTML = `
-        <button type="button" class="manualbtn" id="fManual"><span class="plus" aria-hidden="true">+</span><span><b>Write a task yourself</b><small>None of the suggestions fit? Start from a blank task.</small></span></button>
-        <div class="between"><span class="label">Suggested tasks</span><span class="muted" style="font-size:12px">tap + to use one</span></div>
-        <div class="sugglist">${suggRows(s)}</div>`;
-      dlg.querySelector('#fManual').onclick = () => { f.step = 'form'; draw(dlg, close); };
-      dlg.querySelectorAll('[data-sg]').forEach((b) => (b.onclick = () => { const [ph, i] = b.dataset.sg.split('|'); const [n, size, ar] = s.phases[ph][i]; Object.assign(f, { title: n, size, desc: ar || '', step: 'form' }); draw(dlg, close); }));
       return;
     }
     const isEv = f.size === 'event';
@@ -161,21 +154,22 @@ function openAddTask(pre = {}) {
     const now = f.assignee ? loadOf(f.assignee) : 0;
     const after = Math.round((now + hrs) / cap * 100);
     const name = f.assignee ? userBy(f.assignee).name : '';
-    dlg.querySelector('#addBody').innerHTML = `
-      ${f.pick ? '<button type="button" class="btn link" id="fBackList" style="align-self:flex-start;padding:0">← Suggested tasks</button>' : ''}
-      ${f.pick ? projSelect() : ''}
+    body.innerHTML = `
+      ${suggestBox(f, s)}
+      ${projSelect()}
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="fTitle" value="${esc(f.title)}" placeholder="e.g. Send reminders to all teams"></label>
-      <label class="stack" style="gap:6px"><span class="label">Description <span class="muted" style="font-weight:400">· optional, Arabic is fine</span></span><textarea class="field" id="fDesc" dir="auto" rows="2" placeholder="اشرح المطلوب ببساطة… مثلاً: ابعت تذكير لكل الفرق قبل الميعاد بيومين">${esc(f.desc)}</textarea></label>
-      <div class="stack" style="gap:6px"><span class="label">Attachments <span class="muted" style="font-weight:400">· links or files</span></span>
-        <div class="attbox">
+      <div class="fold${f.open.desc ? ' open' : ''}"><button type="button" class="foldhead" data-fold="desc"><span>Description</span><small>${f.desc ? esc(String(f.desc).slice(0, 48)) + (f.desc.length > 48 ? '…' : '') : 'optional · Arabic is fine'}</small><i aria-hidden="true"></i></button>
+        ${f.open.desc ? `<textarea class="field" id="fDesc" dir="auto" rows="3" placeholder="اشرح المطلوب ببساطة… مثلاً: ابعت تذكير لكل الفرق قبل الميعاد بيومين">${esc(f.desc)}</textarea>` : ''}</div>
+      <div class="fold${f.open.att ? ' open' : ''}"><button type="button" class="foldhead" data-fold="att"><span>Attachments</span><small>${f.att.length ? f.att.length + ' added' : 'links or files · optional'}</small><i aria-hidden="true"></i></button>
+        ${f.open.att ? `<div class="attbox">
           ${f.att.length ? `<div class="atts">${f.att.map((a, i) => `<span class="att">${attIcon(a)}<span>${esc(a.name)}</span><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(a.name)}">×</button></span>`).join('')}</div>` : ''}
           <div class="row" style="gap:6px"><input class="field" id="fLink" placeholder="Paste a Drive / Sheets link" value="${esc(f.link)}" style="min-height:36px"><button class="btn small" type="button" id="fAddLink">Add</button>
             <label class="btn small upl" title="Goes to your own Google Drive (My Drive) · up to 10 MB">${f.uploading ? 'Uploading…' : 'Upload'}<input type="file" id="fFile" hidden accept=".pdf,.xlsx,.xls,.csv,.docx,.doc,.pptx,.ppt,.png,.jpg,.jpeg" ${f.uploading ? 'disabled' : ''}></label></div>
           <div class="between" style="gap:8px;flex-wrap:wrap"><span class="muted" style="font-size:12px">The person on this task can:</span>
             <div class="seg mini">${[['view', 'View'], ['edit', 'Edit']].map(([k, l]) => `<button type="button" class="${f.access === k ? 'on' : ''}" data-acc="${k}">${l}</button>`).join('')}</div></div>
           <span class="muted" style="font-size:11.5px" dir="rtl">الملف بيتحفظ على الدرايف بتاعك إنت وبيتشير تلقائي. اللينكات اتأكد إن الشير بتاعها مفتوح ${f.access === 'edit' ? 'Edit' : 'View'} لناس GIE.</span>
-        </div></div>
-      <span class="label">Size</span><div class="chips">${Object.keys(s.sizes).map((k) => `<button type="button" class="chip${f.size === k ? ' on' : ''}" data-size="${k}">${sizeName[k]} · ${s.sizes[k]} h</button>`).join('')}<button type="button" class="chip firechip-btn${isEv ? ' on' : ''}" data-size="event">🔥 Event final days</button></div>
+        </div>` : ''}</div>
+      <span class="label">Size</span>${sizeChips(f.size, s)}
       ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="fDue" type="date" value="${esc(f.due)}"></label></div>
       ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}`}
@@ -183,48 +177,51 @@ function openAddTask(pre = {}) {
       ${whoSelect()}
       ${f.assignee ? `<div class="muted" style="font-size:12.5px">${esc(name)} · now ${Math.round(now / cap * 100)}% → <b style="color:${after > 100 ? 'var(--over-t)' : after >= 85 ? 'var(--work-t)' : 'inherit'}">${after}%</b> with this task</div>` : ''}
       <button class="btn dark" type="button" id="fSave" style="min-height:48px">Add task</button>`;
-    const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours') draw(dlg, close); }; };
+    const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours' || k === 'proj') draw(dlg, close); }; };
     bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
     bind('#fDesc', 'desc'); bind('#fLink', 'link'); bind('#fProj', 'proj');
-    const bl = dlg.querySelector('#fBackList'); if (bl) bl.onclick = () => { f.step = 'list'; draw(dlg, close); };
+    dlg.querySelectorAll('[data-fold]').forEach((b) => (b.onclick = () => { const k = b.dataset.fold; f.open[k] = !f.open[k]; draw(dlg, close); if (f.open[k]) { const t = dlg.querySelector(k === 'desc' ? '#fDesc' : '#fLink'); if (t) t.focus(); } }));
+    bindSuggest(dlg, f, s, () => draw(dlg, close));
     bindEventFields(dlg, f.ev, () => draw(dlg, close));
     dlg.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { f.att.splice(Number(b.dataset.rm), 1); draw(dlg, close); }));
-    dlg.querySelector('#fAddLink').onclick = () => {
+    const addLink = dlg.querySelector('#fAddLink');
+    if (addLink) addLink.onclick = () => {
       const url = f.link.trim(); if (!/^https:\/\//.test(url)) return toast('Paste a full link that starts with https://');
-      const name = /spreadsheets/.test(url) ? 'Google Sheet' : /document/.test(url) ? 'Google Doc' : /presentation/.test(url) ? 'Google Slides' : /drive\.google/.test(url) ? 'Drive file' : url.replace(/^https:\/\/(www\.)?/, '').split('/')[0];
-      f.att.push({ type: 'link', name, url, access: f.access }); f.link = ''; draw(dlg, close);
-      if (f.assignee && isDriveLink(url)) ensureEditors([{ type: 'link', name, url }], f.assignee);
+      const nm = /spreadsheets/.test(url) ? 'Google Sheet' : /document/.test(url) ? 'Google Doc' : /presentation/.test(url) ? 'Google Slides' : /drive\.google/.test(url) ? 'Drive file' : url.replace(/^https:\/\/(www\.)?/, '').split('/')[0];
+      f.att.push({ type: 'link', name: nm, url, access: f.access }); f.link = ''; draw(dlg, close);
+      if (f.assignee && isDriveLink(url)) ensureEditors([{ type: 'link', name: nm, url }], f.assignee);
       else if (!isDriveLink(url) || !f.assignee) linkReminder(f.access);
     };
     dlg.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => { f.access = b.dataset.acc; draw(dlg, close); }));
-    dlg.querySelector('#fFile').onchange = (e) => {
-      const file = e.target.files[0]; if (!file) return;
-      if (file.size > 10 * 1024 * 1024) return toast('Files up to 10 MB');
+    const file = dlg.querySelector('#fFile');
+    if (file) file.onchange = (e) => {
+      const fl = e.target.files[0]; if (!fl) return;
+      if (fl.size > 10 * 1024 * 1024) return toast('Files up to 10 MB');
       const rd = new FileReader();
       rd.onload = async () => {
         f.uploading = true; draw(dlg, close);
-        const payload = { name: file.name, mime: file.type, base64: String(rd.result).split(',')[1], access: f.access, shareWith: f.assignee ? [f.assignee] : [] };
-        try { f.att.push(await driveUploadWithConsent(payload)); toast(file.name + ' · shared (' + (f.access === 'edit' ? 'can edit' : 'view only') + ')'); }
+        const payload = { name: fl.name, mime: fl.type, base64: String(rd.result).split(',')[1], access: f.access, shareWith: f.assignee ? [f.assignee] : [] };
+        try { f.att.push(await driveUploadWithConsent(payload)); toast(fl.name + ' · shared (' + (f.access === 'edit' ? 'can edit' : 'view only') + ')'); }
         catch (err) { toast(err.message === 'needs_drive' ? 'Drive access is needed to upload files.' : 'Upload failed: ' + (err.message || err)); }
         f.uploading = false; draw(dlg, close);
       };
-      rd.readAsDataURL(file);
+      rd.readAsDataURL(fl);
     };
-    dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
+    dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; f.hours = ''; draw(dlg, close); }));
     dlg.querySelectorAll('#fPrio [data-prio]').forEach((b) => (b.onclick = () => { f.priority = b.dataset.prio; draw(dlg, close); }));
     dlg.querySelector('#fSave').onclick = async () => {
       if (!f.proj) return toast('Choose the project');
-      if (!f.title || !f.assignee) return toast('Add a task name and choose who does it');
+      if (!String(f.title).trim() || !f.assignee) return toast('Add a task name and choose who does it');
       if (f.uploading) return toast('Wait for the upload to finish');
       if (f.size === 'event' && !f.ev.start) return toast('Pick the event dates');
-      if (!(await loadGuard(dlg.closest('.dialog') || dlg, { email: f.assignee, hours: hrs, cap, loadOf, onPick: (e) => { f.assignee = e; draw(dlg, close); } }))) return;
+      if (!(await guard(dlg, hrs, close))) return;
       close();
       if (f.size === 'event') {
         await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
-        toast('🔥 Event days added for ' + userBy(f.assignee).name); return refresh();
+        toast('🔥 Event final tasks added for ' + userBy(f.assignee).name); return refresh();
       }
       await ensureEditors(f.att, f.assignee);
-      await call('createTask', { projectId: f.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att, priority: f.priority });
+      await call('createTask', { projectId: f.proj, title: String(f.title).trim(), size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: String(f.desc).trim(), attachments: f.att, priority: f.priority });
       toast('Task added'); await refresh();
     };
   };

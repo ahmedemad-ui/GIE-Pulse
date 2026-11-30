@@ -102,7 +102,7 @@ function reportHTML(data) {
   const sum = (p, k) => r1(span(p).reduce((a, x) => a + (Number(x[k]) || 0), 0));
   const tot = (k) => r1(people.reduce((a, p) => a + sum(p, k), 0));
   const hours = tot('total'); const capAll = cap * n * Math.max(people.length, 1);
-  const parts = [['Planned tasks', tot('tasks'), '#14201E'], ['Meetings', tot('meetings'), '#5B8DB8'], ['Outside tasks', tot('extra'), '#D99A26'], ['Business development', tot('bd'), '#9DB86A'], ['Event final days', tot('event'), '#E8603C']].filter((x) => x[1] > 0);
+  const parts = [['Planned tasks', tot('tasks'), '#14201E'], ['Meetings', tot('meetings'), '#5B8DB8'], ['Outside tasks', tot('extra'), '#D99A26'], ['Business development', tot('bd'), '#9DB86A'], ['Event final tasks', tot('event'), '#E8603C']].filter((x) => x[1] > 0);
   const partSum = parts.reduce((a, x) => a + x[1], 0) || 1;
   const used = Math.round(hours / capAll * 100);
   const fte = r1(hours / cap);

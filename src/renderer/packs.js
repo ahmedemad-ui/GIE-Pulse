@@ -40,49 +40,80 @@ function loadGuard(dlg, { email, hours, cap, loadOf, onPick }) {
   });
 }
 
-/* ---------- weekly package tab inside "Assign a task" ---------- */
+/* ---------- task sizes: smallest to biggest, each with its colour; the biggest gets the fire ---------- */
+function sizeChips(cur, s) {
+  const per = s.eventHoursPerDay || 12;
+  const list = Object.keys(s.sizes).map((k) => ({ k, h: Number(s.sizes[k]), label: sizeName[k] || k, sub: s.sizes[k] + ' h' }))
+    .concat([{ k: 'event', h: per, label: 'Event final tasks', sub: per + ' h / day', note: 'workload, not leave' }])
+    .sort((a, b) => a.h - b.h);
+  const top = list.reduce((a, x) => (x.h > a.h ? x : a), list[0]).k;
+  return `<div class="sizes">${list.map((x) => `<button type="button" class="szchip sz-${x.k}${cur === x.k ? ' on' : ''}${x.k === top ? ' fire' : ''}" data-size="${x.k}" title="${x.note ? esc(x.note) : ''}">
+      <span class="szname">${x.k === top ? '<span aria-hidden="true">🔥</span> ' : ''}${esc(x.label)}</span><span class="szh">${esc(x.sub)}</span>${x.note ? `<span class="sznote">${esc(x.note)} · <span dir="rtl">شغل مش إجازة</span></span>` : ''}</button>`).join('')}</div>`;
+}
+
+/* ---------- suggested tasks inside the daily tab: the label tasks, one at a time ---------- */
+function suggestBox(f, s) {
+  const P = packsOf(s); const open = f.open.sugg; const og = f.open.group || '';
+  return `<div class="fold sugg${open ? ' open' : ''}"><button type="button" class="foldhead" data-sugg="1"><span>Suggested tasks</span><small>pick one task from a label · اختار تاسك واحدة</small><i aria-hidden="true"></i></button>
+    ${open ? `<div class="sgg">${Object.keys(P).map((k) => { const p = P[k]; return `<div class="sggroup${og === k ? ' open' : ''}" style="--pk:${p.color}"><button type="button" class="sgghead" data-sgg="${k}"><span class="pkdot"></span><b>${esc(p.name)}</b><span dir="rtl" class="ar">${esc(p.ar)}</span><small>${p.tasks.length}</small><i aria-hidden="true"></i></button>
+      ${og === k ? p.tasks.map(([n, h, ar], i) => `<button type="button" class="sgtask" data-sgt="${k}|${i}"><span><b>${esc(n)}</b><span dir="rtl">${esc(ar)}</span></span><span class="sghrs">${r1(h)} h</span></button>`).join('') : ''}</div>`; }).join('')}</div>` : ''}</div>`;
+}
+function bindSuggest(dlg, f, s, redraw) {
+  const P = packsOf(s);
+  dlg.querySelectorAll('[data-sugg]').forEach((b) => (b.onclick = () => { f.open.sugg = !f.open.sugg; redraw(); }));
+  dlg.querySelectorAll('[data-sgg]').forEach((b) => (b.onclick = () => { f.open.group = f.open.group === b.dataset.sgg ? '' : b.dataset.sgg; redraw(); }));
+  dlg.querySelectorAll('[data-sgt]').forEach((b) => (b.onclick = () => {
+    const [k, i] = b.dataset.sgt.split('|'); const [n, h, ar] = P[k].tasks[Number(i)];
+    Object.assign(f, { title: n, desc: ar, size: sizeFor(Number(h)), hours: Number(s.sizes[sizeFor(Number(h))]) === Number(h) ? '' : h });
+    f.open.sugg = false; f.open.desc = true; redraw(); toast('“' + n + '” filled in — adjust anything you like');
+  }));
+}
+
+/* ---------- weekly package tab: every label closed until you tap it ---------- */
 function weeklyBody(f, s, opts) {
-  const P = s.packs || {};
-  const W = f.wk || (f.wk = { key: '', week: S.data.week, items: [], open: {} });
-  if (!W.key) {
-    return `<p class="muted" style="margin:0;font-size:13px">One label = the whole week's work on a project. The person opens the app once, sees the full list, and ticks things off. <span dir="rtl">ليبل واحد = شغل أسبوع كامل على مشروع.</span></p>
-      <div class="packgrid">${Object.keys(P).map((k) => { const p = P[k]; const h = p.tasks.reduce((a, t) => a + Number(t[1]), 0); return `<button type="button" class="packpick" data-pk="${k}" style="--pk:${p.color}"><span class="pkdot"></span><b>${esc(p.name)}</b><span dir="rtl" class="ar">${esc(p.ar)}</span><small>${p.tasks.length} tasks · <b>${r1(h)} h</b></small></button>`; }).join('')}</div>`;
-  }
-  const p = P[W.key];
-  const total = W.items.filter((x) => x.on).reduce((a, x) => a + (Number(x.hours) || 0), 0);
-  return `<div class="packhead" style="--pk:${p.color}"><button type="button" class="btn link" id="wkBack" style="padding:0">← Labels</button><div><span class="pkdot"></span><b>${esc(p.name)}</b> <span dir="rtl" class="ar">· ${esc(p.ar)}</span></div><span class="pktotal"><b>${r1(total)}</b> h</span></div>
-    ${opts.projectSelect}
-    <div class="seg mini" role="tablist">${[[S.data.week, 'This week'], [nextWeekStart(S.data.week), 'Next week']].map(([w, l]) => `<button type="button" class="${W.week === w ? 'on' : ''}" data-wkw="${w}">${l} · ${esc(fmtDate(w))}</button>`).join('')}</div>
-    <div class="packlist">${W.items.map((x, i) => `<div class="pkrow${x.on ? '' : ' off'}">
-        <label class="pkcheck"><input type="checkbox" data-wi="${i}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.title)}"><span></span></label>
-        <div class="pkt"><input class="pktitle" data-wt="${i}" value="${esc(x.title)}" aria-label="Task name"><button type="button" class="pkdesc${W.open[i] ? ' open' : ''}" data-wo="${i}" dir="rtl">${esc(x.desc)}</button></div>
-        <label class="pkh"><input type="number" min="0.5" max="40" step="0.5" data-wh="${i}" value="${esc(x.hours)}" aria-label="Hours"><span>h</span></label></div>`).join('')}
-      <button type="button" class="btn link" id="wkAdd" style="align-self:flex-start">+ Add a task to this label</button></div>
-    ${prioPicker(W.priority, 'wkPrio')}
-    ${opts.assignSelect}
-    <button class="btn dark" type="button" id="wkSave" style="min-height:48px">Assign the week · ${W.items.filter((x) => x.on).length} tasks · ${r1(total)} h</button>`;
+  const P = packsOf(s);
+  const W = f.wk || (f.wk = { week: S.data.week, open: '', items: {}, priority: 'normal' });
+  const itemsOf = (k) => W.items[k] || (W.items[k] = P[k].tasks.map(([title, hours, desc]) => ({ title, hours, desc, on: true })));
+  return `<p class="muted" style="margin:0;font-size:13px">One label = the whole week's work on a project. Assign it as it is, or open it to choose the tasks and hours. <span dir="rtl">ليبل واحد = شغل أسبوع كامل.</span></p>
+    <div class="grid g2" style="gap:10px">${opts.projectSelect || `<div class="stack" style="gap:6px"><span class="label">Project</span><div class="field" style="display:flex;align-items:center">${esc(projectLabel(f.proj))}</div></div>`}${opts.assignSelect}</div>
+    <div class="between" style="gap:10px;flex-wrap:wrap"><div class="seg mini" role="tablist">${[[S.data.week, 'This week'], [nextWeekStart(S.data.week), 'Next week']].map(([w, l]) => `<button type="button" class="${W.week === w ? 'on' : ''}" data-wkw="${w}">${l} · ${esc(fmtDate(w))}</button>`).join('')}</div>
+      <div class="chips" id="wkPrio">${Object.keys(PRIO).map((k) => `<button type="button" class="chip prio-chip${W.priority === k ? ' on' : ''}" data-prio="${k}" style="--pc:${PRIO[k].c}"><i></i>${PRIO[k].en}</button>`).join('')}</div></div>
+    <div class="labels">${Object.keys(P).map((k) => {
+      const p = P[k]; const open = W.open === k; const items = itemsOf(k);
+      const on = items.filter((x) => x.on && String(x.title).trim()); const h = on.reduce((a, x) => a + Number(x.hours || 0), 0);
+      const changed = JSON.stringify(items.map((x) => [x.title, Number(x.hours), x.on])) !== JSON.stringify(p.tasks.map(([t, hh]) => [t, Number(hh), true]));
+      return `<div class="lbl${open ? ' open' : ''}" style="--pk:${p.color}">
+        <div class="lblhead"><button type="button" class="lbltoggle" data-wopen="${k}" aria-expanded="${open}"><span class="pkdot"></span><span class="lblname"><b>${esc(p.name)}</b><span dir="rtl" class="ar">${esc(p.ar)}</span></span><small>${on.length} tasks${changed ? ' · edited' : ''}</small><span class="lblh">${r1(h)} h</span><i aria-hidden="true"></i></button>
+          <button type="button" class="btn small lbladd" data-wsave="${k}" title="Assign this label${changed ? ' with your changes' : ' as it is'}">Assign${changed ? '' : ' as is'}</button></div>
+        ${open ? `<div class="packlist">${items.map((x, i) => `<div class="pkrow${x.on ? '' : ' off'}">
+            <label class="pkcheck"><input type="checkbox" data-wi="${k}|${i}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.title)}"><span></span></label>
+            <div class="pkt"><input class="pktitle" data-wt="${k}|${i}" value="${esc(x.title)}" placeholder="Task name" aria-label="Task name"><button type="button" class="pkdesc" data-wo="1" dir="rtl">${esc(x.desc || '—')}</button></div>
+            <label class="pkh"><input type="number" min="0.5" max="40" step="0.5" data-wh="${k}|${i}" value="${esc(x.hours)}" aria-label="Hours"><span>h</span></label></div>`).join('')}
+          <div class="between" style="padding:6px"><button type="button" class="btn link" data-wadd="${k}">+ Add a task</button><button type="button" class="btn link" data-wreset="${k}">Reset</button></div></div>` : ''}
+      </div>`; }).join('')}</div>`;
 }
 function bindWeekly(dlg, f, s, redraw, save) {
-  const W = f.wk;
-  dlg.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { const p = s.packs[b.dataset.pk]; W.key = b.dataset.pk; W.items = p.tasks.map(([title, hours, desc]) => ({ title, hours, desc, on: true })); W.open = {}; redraw(); }));
-  const back = dlg.querySelector('#wkBack'); if (back) back.onclick = () => { W.key = ''; redraw(); };
+  const W = f.wk; const P = packsOf(s);
+  const at = (v) => { const [k, i] = v.split('|'); return [k, Number(i)]; };
+  dlg.querySelectorAll('[data-wopen]').forEach((b) => (b.onclick = () => { W.open = W.open === b.dataset.wopen ? '' : b.dataset.wopen; redraw(); }));
   dlg.querySelectorAll('[data-wkw]').forEach((b) => (b.onclick = () => { W.week = b.dataset.wkw; redraw(); }));
-  dlg.querySelectorAll('[data-wi]').forEach((c) => (c.onchange = () => { W.items[Number(c.dataset.wi)].on = c.checked; redraw(); }));
-  dlg.querySelectorAll('[data-wh]').forEach((c) => (c.onchange = () => { W.items[Number(c.dataset.wh)].hours = Math.max(Number(c.value) || 0.5, 0.5); redraw(); }));
-  dlg.querySelectorAll('[data-wt]').forEach((c) => (c.oninput = () => { W.items[Number(c.dataset.wt)].title = c.value; }));
-  dlg.querySelectorAll('[data-wo]').forEach((b) => (b.onclick = () => { const i = Number(b.dataset.wo); W.open[i] = !W.open[i]; b.classList.toggle('open'); }));
-  const add = dlg.querySelector('#wkAdd'); if (add) add.onclick = () => { W.items.push({ title: '', hours: 1, desc: '', on: true }); redraw(); const ins = dlg.querySelectorAll('[data-wt]'); if (ins.length) ins[ins.length - 1].focus(); };
-  const pr = dlg.querySelector('#wkPrio'); if (pr) pr.querySelectorAll('[data-prio]').forEach((b) => (b.onclick = () => { W.priority = b.dataset.prio; redraw(); }));
-  const sv = dlg.querySelector('#wkSave'); if (sv) sv.onclick = save;
+  dlg.querySelectorAll('[data-wi]').forEach((c) => (c.onchange = () => { const [k, i] = at(c.dataset.wi); W.items[k][i].on = c.checked; redraw(); }));
+  dlg.querySelectorAll('[data-wh]').forEach((c) => (c.onchange = () => { const [k, i] = at(c.dataset.wh); W.items[k][i].hours = Math.max(Number(c.value) || 0.5, 0.5); redraw(); }));
+  dlg.querySelectorAll('[data-wt]').forEach((c) => { c.oninput = () => { const [k, i] = at(c.dataset.wt); W.items[k][i].title = c.value; }; c.onchange = () => redraw(); });
+  dlg.querySelectorAll('[data-wo]').forEach((b) => (b.onclick = () => b.classList.toggle('open')));
+  dlg.querySelectorAll('[data-wadd]').forEach((b) => (b.onclick = () => { const k = b.dataset.wadd; W.items[k].push({ title: '', hours: 1, desc: '', on: true }); redraw(); const ins = dlg.querySelectorAll(`[data-wt^="${k}|"]`); if (ins.length) ins[ins.length - 1].focus(); }));
+  dlg.querySelectorAll('[data-wreset]').forEach((b) => (b.onclick = () => { delete W.items[b.dataset.wreset]; redraw(); }));
+  dlg.querySelectorAll('#wkPrio [data-prio]').forEach((b) => (b.onclick = () => { W.priority = b.dataset.prio; redraw(); }));
+  dlg.querySelectorAll('[data-wsave]').forEach((b) => (b.onclick = () => save(b.dataset.wsave)));
 }
-function packTasks(f, s) {
-  const W = f.wk; const p = s.packs[W.key];
-  return W.items.filter((x) => x.on && String(x.title).trim()).map((x) => ({ projectId: f.proj, title: String(x.title).trim(), size: sizeFor(Number(x.hours)), hours: Number(x.hours), assignee: f.assignee, due: thursdayOf(W.week), desc: x.desc || '', attachments: [], priority: W.priority || 'normal', pack: W.key, packWeek: W.week, estimateReason: '' })).concat([]).map((t) => Object.assign(t, { packName: p.name }));
+function packTasks(f, s, key) {
+  const W = f.wk;
+  return (W.items[key] || []).filter((x) => x.on && String(x.title).trim()).map((x) => ({ projectId: f.proj, title: String(x.title).trim(), size: sizeFor(Number(x.hours)), hours: Number(x.hours), assignee: f.assignee, due: thursdayOf(W.week), desc: x.desc || '', attachments: [], priority: W.priority || 'normal', pack: key, packWeek: W.week, estimateReason: '' }));
 }
 
 /* ---------- a package in "My tasks": one card, a checklist ---------- */
 function packCards(tasks) {
-  const s = S.data.settings; const P = s.packs || {};
+  const s = S.data.settings; const P = packsOf(s);
   const groups = {};
   tasks.forEach((t) => { const k = t.pack + '|' + t.packWeek + '|' + t.projectId; (groups[k] = groups[k] || []).push(t); });
   return Object.keys(groups).map((k) => {
@@ -142,4 +173,53 @@ function openEditTask(id) {
     };
   };
   modal(`<h2>Edit task</h2><div class="stack" id="edBody"></div>`, draw);
+}
+
+/* ---------- a fresh line of encouragement every 2–3 minutes, whatever page is open ---------- */
+const CHEERS = [
+  ['Progress, not perfection.', 'المهم تتحرك، مش لازم تبقى كامل.'], ['One task at a time — that\'s how weeks get done.', 'تاسك ورا تاسك.. كده الأسبوع بيخلص.'],
+  ['Your effort is seen, even on quiet days.', 'تعبك متشاف، حتى في الأيام الهادية.'], ['Small wins add up fast.', 'المكاسب الصغيرة بتتجمع بسرعة.'],
+  ['Breathe. You\'ve handled harder weeks.', 'خد نفس.. عدّيت أسابيع أصعب من كده.'], ['Done is a beautiful word.', 'كلمة "خلصت" دي أحلى كلمة.'],
+  ['Good teams lift each other.', 'الفريق الحلو بيشيل بعضه.'], ['Clear the next small thing.', 'خلّص الحاجة الصغيرة اللي جاية.'],
+  ['You\'re building something people will remember.', 'إنت بتبني حاجة الناس هتفتكرها.'], ['A short break makes the next hour better.', 'بريك صغير يحسّن الساعة الجاية.'],
+  ['Focus beats rush.', 'التركيز أحسن من الكلفتة.'], ['The event day is made in days like this.', 'يوم الإيفنت بيتعمل في أيام زي النهارده.'],
+  ['Ask for help early — it\'s a strength.', 'اطلب مساعدة بدري.. دي قوة مش ضعف.'], ['Your pace is fine. Keep it steady.', 'سرعتك كويسة.. خليك ثابت.'],
+  ['Every hour here counts.', 'كل ساعة هنا محسوبة.'], ['Write it down, then let it go.', 'اكتبها وسيبها من دماغك.'],
+  ['You make the hard parts look easy.', 'إنت بتخلّي الصعب يبان سهل.'], ['Tick one box. Then another.', 'علّم على واحدة.. وبعدين التانية.'],
+  ['Calm is a skill. You\'ve got it.', 'الهدوء مهارة.. وإنت عندك منها.'], ['Teams remember who showed up.', 'الفرق بتفتكر مين كان موجود.'],
+  ['Great things are mostly follow-ups.', 'أغلب الحاجات العظيمة متابعة ورا متابعة.'], ['Today\'s effort is next week\'s ease.', 'تعب النهارده راحة الأسبوع الجاي.'],
+  ['Keep going — you\'re closer than it feels.', 'كمّل.. إنت أقرب مما إنت فاكر.'], ['Be proud of the quiet work too.', 'افتخر بالشغل اللي محدش شايفه كمان.'],
+  ['A clear message saves an hour.', 'رسالة واضحة بتوفر ساعة.'], ['You don\'t have to do it all today.', 'مش لازم تخلّص كل حاجة النهارده.'],
+  ['Kind words to a team go a long way.', 'كلمة حلوة للفريق بتفرق كتير.'], ['Start with the one you\'ve been avoiding.', 'ابدأ باللي بتأجله.'],
+  ['Done is better than perfect.', 'المنجز أحسن من المثالي.'], ['Stretch, water, back to it.', 'اتمطّع، اشرب مية، وارجع.'],
+  ['Your future self says thank you.', 'إنت بكرة هتشكرك على النهارده.'], ['Little by little, the week takes shape.', 'واحدة واحدة.. الأسبوع بيتشكّل.'],
+  ['Good planning is half the event.', 'التخطيط الكويس نص الإيفنت.'], ['Smile — the hard part is already moving.', 'ابتسم.. الصعب ابتدا يتحرك.'],
+  ['You belong in this work.', 'إنت مكانك هنا.'], ['Make it simple, then make it great.', 'خليها بسيطة.. وبعدين خليها عظيمة.'],
+  ['Every message answered is a door opened.', 'كل رد بتبعته باب بيتفتح.'], ['Rest is part of the plan.', 'الراحة جزء من الخطة.'],
+  ['Strong finish starts now.', 'النهاية القوية بتبدأ دلوقتي.'], ['Your consistency is your superpower.', 'استمرارك هو قوتك.'],
+  ['Mistakes are just early drafts.', 'الغلطة مجرد مسودة أولى.'], ['Someone is learning because of your work.', 'في حد بيتعلم بسبب شغلك.'],
+  ['Check one thing off and enjoy it.', 'خلّص حاجة واستمتع بيها.'], ['A tidy list is a calm mind.', 'قايمة مترتبة = دماغ رايقة.'],
+  ['You\'re doing better than you think.', 'إنت ماشي أحسن مما إنت متخيل.'], ['Keep the pulse steady.', 'خلي النبض ثابت.'],
+  ['Behind every great event is someone like you.', 'ورا كل إيفنت حلو حد زيك.'], ['Five focused minutes can unlock the day.', 'خمس دقايق تركيز ممكن يفتحوا اليوم.'],
+  ['Celebrate the small yes.', 'احتفل بالـ"تمام" الصغيرة.'], ['Today counts. So do you.', 'النهارده محسوب.. وإنت كمان.']
+];
+function startCheers() {
+  if (S.cheering) return; S.cheering = true;
+  let order; try { order = JSON.parse(localStorage.getItem('gp_cheer_order') || 'null'); } catch (e) { order = null; }
+  if (!order || order.length !== CHEERS.length) { order = CHEERS.map((_, i) => i).sort(() => Math.random() - 0.5); }
+  let pos = Number(localStorage.getItem('gp_cheer_pos') || 0) % CHEERS.length;
+  const show = () => {
+    if (document.hidden || $('#modalRoot').innerHTML || document.querySelector('.guard')) return;
+    const [en, ar] = CHEERS[order[pos]]; pos = (pos + 1) % CHEERS.length;
+    if (pos === 0) order = order.sort(() => Math.random() - 0.5);
+    try { localStorage.setItem('gp_cheer_order', JSON.stringify(order)); localStorage.setItem('gp_cheer_pos', String(pos)); } catch (e) { /* ignore */ }
+    const old = document.querySelector('.cheer'); if (old) old.remove();
+    const c = document.createElement('div'); c.className = 'cheer'; c.setAttribute('role', 'status');
+    c.innerHTML = `<svg viewBox="0 0 64 24" aria-hidden="true"><path d="M2 12 H20 L25 12 L29 3 L35 21 L39 9 L43 12 H62"/></svg><div><b>${esc(en)}</b><span dir="rtl">${esc(ar)}</span></div><button type="button" aria-label="Close">×</button>`;
+    document.body.appendChild(c);
+    const bye = () => { c.classList.add('out'); setTimeout(() => c.remove(), 450); };
+    c.querySelector('button').onclick = bye; setTimeout(bye, 8000);
+  };
+  const next = () => setTimeout(() => { show(); next(); }, (120 + Math.random() * 60) * 1000);
+  setTimeout(show, 45000); next();
 }

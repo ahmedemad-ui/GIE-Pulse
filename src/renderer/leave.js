@@ -5,7 +5,7 @@ const LEAVE_TYPES = {
   ot: { en: 'Overtime leave', ar: 'إجازة بدل أوفر تايم / إكسترا أورز', icon: '⏱', note: 'Take back extra hours you already worked.' },
   annual: { en: 'Annual leave', ar: 'إجازة سنوية', icon: '🌴', note: 'Planned days off. Submit at least 3 days ahead.' },
   casual: { en: 'Casual leave', ar: 'إجازة عارضة', icon: '☕', note: 'Short notice. 7 days a year.' },
-  event: { en: 'Event final days', ar: 'أيام الإيفنت الأخيرة', icon: '🔥', note: 'The rush days before and during an event. Counted as long days.' } // work, added from tasks — not a leave type
+  event: { en: 'Event final tasks', ar: 'شغل آخر أيام قبل الإيفنت', icon: '🔥', note: 'The rush days before and during an event. Counted as long days.' } // work, added from tasks — not a leave type
 };
 const STATUS = {
   pending: ['Waiting for approval', 'var(--work-t)', 'var(--work-bg)'], approved: ['Approved · confirm to notify HR', 'var(--calm-t)', 'var(--calm-bg)'],
@@ -420,13 +420,13 @@ function extraPopup() {
 /* ---------- event final days (work, added from tasks) ---------- */
 function eventFields(E) {
   const per = S.data.settings.eventHoursPerDay || 12;
-  return `<div class="firebox">${datesBlock(E, { p: 'ev', unit: (n) => 'long day' + (n === 1 ? '' : 's') + ' · ' + n * per + ' h' })}
-    <span class="muted" style="font-size:12px">Each event day counts ${per} h — the rush is real. <span dir="rtl">كل يوم إيفنت بيتحسب ${per} ساعات.</span></span></div>`;
+  return `<div class="firebox">${datesBlock(E, { p: 'ev', unit: (n) => 'working day' + (n === 1 ? '' : 's') + ' · ' + n * per + ' h' })}
+    <span class="muted" style="font-size:12px">The heavy work in the last days before an event — workload, not leave. Each day counts ${per} h. <span dir="rtl">ضغط آخر أيام قبل الإيفنت: شغل مش إجازة، وكل يوم بيتحسب ${per} ساعة.</span></span></div>`;
 }
 function bindEventFields(root, E, redraw) { bindDates(root, E, 'ev', () => redraw()); }
 function eventCard(l) {
   const per = (S.data.settings.eventHoursPerDay || 12);
-  return `<article class="card evcard"><span class="ico" aria-hidden="true">🔥</span><div style="flex:1;min-width:0"><b class="firetxt">Event final days</b>${l.projectId ? ` <span class="pill" style="margin-left:6px">${esc(projectLabel(l.projectId))}</span>` : ''}
+  return `<article class="card evcard"><span class="ico" aria-hidden="true">🔥</span><div style="flex:1;min-width:0"><b class="firetxt">Event final tasks</b>${l.projectId ? ` <span class="pill" style="margin-left:6px">${esc(projectLabel(l.projectId))}</span>` : ''}
     <div class="muted" style="font-size:13px">${esc(dRange(l))} · ${esc(l.days)} long day${Number(l.days) === 1 ? '' : 's'} · <b>${Number(l.days) * per} h</b> on your load</div>${l.reason ? `<div class="muted" style="font-size:12.5px" dir="auto">${esc(l.reason)}</div>` : ''}</div>
     <button class="btn link" type="button" data-evcancel="${esc(l.id)}">Remove</button></article>`;
 }

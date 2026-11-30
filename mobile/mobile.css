@@ -68,3 +68,5 @@ html.mobile body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-ar
 @keyframes mring{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.25);opacity:0}}
 /* developer credit stays visible on the phone, next to the avatar */
 @media (max-width:760px){ .me:after{content:"";} }
+#mSplash.first .by{font-size:13px;letter-spacing:.2em;text-align:center;line-height:1.6}
+#mSplash.first .by em{display:block;font-size:30px;letter-spacing:.08em;margin-top:4px;text-shadow:0 0 18px rgba(201,242,106,.45)}

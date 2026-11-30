@@ -149,12 +149,14 @@
   const lines = [['You\'ve got this.', 'إنت قدّها.'], ['Small steps, big weeks.', 'خطوة صغيرة كل يوم.. تعمل أسبوع كبير.'], ['Your effort counts.', 'تعبك محسوب ومتشاف.'], ['One task at a time.', 'تاسك ورا تاسك.. وهتخلص.'], ['Good things are on the way.', 'الحلو جاي.']];
   const sp = document.createElement('div'); sp.id = 'mSplash';
   sp.innerHTML = '<div class="orb"><svg viewBox="0 0 96 56"><path class="line" d="M2 30 H28 L34 30 L40 8 L50 50 L56 22 L62 30 H94"/></svg></div><div class="msg" id="mSplashMsg"></div><div class="by">DEVELOPED BY <em>AHMED EMAD</em></div><div id="mSplashStatus">Opening GIE Pulse…</div>';
+  const first = !localStorage.getItem('gp_m_seen'); try { localStorage.setItem('gp_m_seen', '1'); } catch (e) { /* ignore */ }
+  if (first) sp.classList.add('first'); // the very first open after installing: the developer's name, big and clear
   const mount = () => {
     document.body.appendChild(sp);
     let i = Math.floor(Math.random() * lines.length); const el = document.getElementById('mSplashMsg');
     const show = () => { el.innerHTML = '<b>' + lines[i][0] + '</b><span dir="rtl">' + lines[i][1] + '</span>'; }; show();
     const t = setInterval(() => { el.style.opacity = 0; setTimeout(() => { i = (i + 1) % lines.length; show(); el.style.opacity = 1; }, 350); }, 2000);
-    setTimeout(() => { sp.classList.add('out'); setTimeout(() => { clearInterval(t); sp.remove(); }, 500); }, 5200);
+    setTimeout(() => { sp.classList.add('out'); setTimeout(() => { clearInterval(t); sp.remove(); }, 500); }, first ? 7000 : 5200);
     if (P.SplashScreen) P.SplashScreen.hide().catch(() => {});
   };
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
