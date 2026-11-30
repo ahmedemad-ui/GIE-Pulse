@@ -23,7 +23,7 @@ function renderReports() {
     <section class="card float stack"><div class="between"><span class="label">Preview</span><button class="btn small" type="button" id="rPreview">${R.preview ? 'Refresh preview' : 'Show preview'}</button></div>
       ${R.preview ? `<div style="height:620px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#E9E7E0"><iframe title="Report preview" srcdoc="${esc(R.preview)}" style="width:794px;height:1123px;border:0;background:#fff;transform:scale(.68);transform-origin:0 0;display:block"></iframe></div>`
         : `<p style="margin:0;line-height:1.6;color:var(--ink-2)">One page that reads in a minute: how much work the team carried, where the time went (tasks, meetings, outside work, business development), a capacity map, delivery on plan, and a few neutral notes worth a look.</p>
-      <div class="note" style="background:var(--paper);font-weight:500">No rankings, no hashtags — people are listed by role and name, with plain words like “Has room” or “Full”.</div>`}</section>
+      <div class="note" style="background:var(--paper);font-weight:500">No rankings and no hashtags in reports — people are listed by role and name, with plain words like “Has room” or “Full”.</div>`}</section>
   </div>`;
   const v = $('#view');
   v.querySelectorAll('[data-scope]').forEach((b) => (b.onclick = () => { R.scope = b.dataset.scope; R.preview = null; render(); }));
@@ -147,7 +147,7 @@ function reportHTML(data) {
         <section><div class="h"><span>Waiting</span></div>${notDone.length ? notDone.slice(0, 5).map((t) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid #EFEDE6"><span>${esc(t.title)}</span><span style="color:#6E7874">${esc(t.reason || '')}</span></div>`).join('') : '<div style="color:#6E7874">Nothing waiting.</div>'}</section></div>
       <section class="notes"><div class="h" style="margin:0 0 2px"><span>Worth a look</span></div>${notes.slice(0, 4).map((x) => `<div>${x}</div>`).join('')}</section>
     </div>
-    <div class="foot"><span dir="rtl" style="font-family:'Segoe UI'">${esc(st.tagline || '')}</span><span class="num" style="letter-spacing:.14em">GIE PULSE</span></div>
+    <div class="foot"><span style="font-family:'Segoe UI';font-style:italic">${esc(st.tagline || 'Every hour, accounted for.')}</span><span class="num" style="letter-spacing:.14em">GIE PULSE</span></div>
   </div></body></html>`;
   const fileName = 'GIE-Pulse_' + title.replace(/\s+/g, '-') + '_' + weeks[0] + '.pdf';
   return { html, title: title + ' · ' + period, fileName };
