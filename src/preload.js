@@ -22,5 +22,7 @@ contextBridge.exposeInMainWorld('pulse', {
   version: () => ipcRenderer.invoke('app:version'),
   onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
   onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (_e, v) => cb(v)),
+  onManualUpdate: (cb) => ipcRenderer.on('update:manual', (_e, v) => cb(v)),
+  downloadUpdate: (url) => ipcRenderer.invoke('update:download', url),
   installUpdate: () => ipcRenderer.invoke('update:install')
 });

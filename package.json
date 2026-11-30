@@ -1,7 +1,7 @@
 {
   "name": "gie-pulse",
   "productName": "GIE Pulse",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "GIE Pulse — Make the invisible work visible.",
   "main": "src/main.js",
   "author": "Ahmed Emad <ahmed.emad@gie.xyz>",
@@ -25,10 +25,24 @@
     "copyright": "Developed by Ahmed Emad · GIE",
     "asar": true,
     "compression": "normal",
-    "files": ["src/**/*", "!src/oauth.example.json", "package.json"],
-    "directories": { "buildResources": "build", "output": "dist" },
+    "files": [
+      "src/**/*",
+      "!src/oauth.example.json",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
       "artifactName": "GIE-Pulse-Setup.${ext}"
     },
@@ -42,14 +56,53 @@
       "deleteAppDataOnUninstall": false
     },
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["universal"] }, { "target": "zip", "arch": ["universal"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
       "icon": "build/icon-1024.png",
       "category": "public.app-category.productivity",
       "artifactName": "GIE-Pulse-mac.${ext}",
       "identity": null
     },
     "publish": [
-      { "provider": "github", "owner": "ahmedemad-ui", "repo": "GIE-Pulse-downloads", "releaseType": "release" }
-    ]
+      {
+        "provider": "github",
+        "owner": "ahmedemad-ui",
+        "repo": "GIE-Pulse-downloads",
+        "releaseType": "release"
+      }
+    ],
+    "dmg": {
+      "title": "GIE Pulse",
+      "iconSize": 96,
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 140,
+          "y": 200,
+          "type": "file"
+        },
+        {
+          "x": 400,
+          "y": 200,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
   }
 }

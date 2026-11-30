@@ -93,8 +93,25 @@ ipcMain.handle('splash:status', (_e, text) => setSplashStatus(text));
 ipcMain.handle('app:version', () => app.getVersion());
 
 // ---------- auto update ----------
+async function checkMacUpdate() {
+  try {
+    const r = await fetch('https://api.github.com/repos/ahmedemad-ui/GIE-Pulse-downloads/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const rel = await r.json();
+    const latest = String(rel.tag_name || '').replace(/^v/, '');
+    const a = latest.split('.').map(Number); const c = app.getVersion().split('.').map(Number);
+    let newer = false; for (let k = 0; k < 3; k++) { if ((a[k] || 0) !== (c[k] || 0)) { newer = (a[k] || 0) > (c[k] || 0); break; } }
+    const dmg = (rel.assets || []).find((x) => x.name.endsWith('.dmg'));
+    if (newer && dmg && win) win.webContents.send('update:manual', { version: latest, url: dmg.browser_download_url });
+  } catch (e) { /* offline */ }
+}
+ipcMain.handle('update:download', (_e, url) => { if (/^https:\/\/github\.com\/ahmedemad-ui\/GIE-Pulse-downloads\//.test(url)) shell.openExternal(url); });
+
 function setupUpdater() {
   if (!app.isPackaged) return;
+  // Mac: without an Apple developer certificate macOS refuses silent self-updates (same as Wasel),
+  // so we check GitHub ourselves and show the top bar with a one-click download of the new version.
+  if (process.platform === 'darwin') { setTimeout(checkMacUpdate, 5000); setInterval(checkMacUpdate, 60 * 60 * 1000); return; }
   const { autoUpdater } = require('electron-updater');
   autoUpdater.autoDownload = true;
   autoUpdater.allowPrerelease = app.getVersion().includes('-');

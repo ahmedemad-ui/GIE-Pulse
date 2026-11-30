@@ -93,6 +93,7 @@ async function boot() {
   $('#btnSignOut').onclick = async () => { await window.pulse.auth.signOut(); await window.pulse.cache.set(null); location.reload(); };
   window.pulse.onUpdateAvailable((ver) => updateBar('downloading', ver));
   window.pulse.onUpdateReady((ver) => updateBar('ready', ver));
+  if (window.pulse.onManualUpdate) window.pulse.onManualUpdate((u) => updateBar('manual', u.version, u.url));
 
   const st = await window.pulse.auth.status();
   if (!st.signedIn) { $('#signin').hidden = false; return; }
@@ -141,8 +142,14 @@ function showApp() {
 }
 
 /* ---------- update bar (top of the window) ---------- */
-function updateBar(state, ver) {
+function updateBar(state, ver, url) {
   const b = $('#updateBar'); b.hidden = false;
+  if (state === 'manual') { // Mac: download the new .dmg, open it, drag to Applications
+    b.innerHTML = `<span class="dot"></span><span><b>GIE Pulse ${esc(ver)}</b> is out · <span class="ar" dir="rtl">في نسخة جديدة</span></span><button type="button" id="updNow">Download update</button><button type="button" class="later" id="updLater">Later</button>`;
+    $('#updNow').onclick = () => { window.pulse.downloadUpdate(url); b.innerHTML = '<span class="dot"></span><span>Open the downloaded file and drag GIE Pulse to Applications (Replace). <span class="ar" dir="rtl">افتح الملف واسحب الأبلكيشن لـ Applications.</span></span><button type="button" class="later" id="updLater">OK</button>'; $('#updLater').onclick = () => { b.hidden = true; }; };
+    $('#updLater').onclick = () => { b.hidden = true; };
+    return;
+  }
   b.innerHTML = state === 'ready'
     ? `<span class="dot"></span><span><b>GIE Pulse ${esc(ver)}</b> is ready · <span class="ar" dir="rtl">في تحديث جديد جاهز</span></span><button type="button" id="updNow">Restart &amp; update</button><button type="button" class="later" id="updLater">Later</button>`
     : `<span class="dot pulse"></span><span>Downloading GIE Pulse ${esc(ver)}… <span class="ar" dir="rtl">بننزّل التحديث</span></span>`;
