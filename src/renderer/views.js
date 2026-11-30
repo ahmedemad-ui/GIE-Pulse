@@ -105,7 +105,8 @@ function renderProject() {
 
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
-  const f = { title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
+  const leafIds = () => { const ids = (d.managedProjectIds || []).map(String); const mine = d.projects.filter((p) => ids.includes(String(p.id))); return mine.filter((p) => !mine.some((k) => String(k.parent) === String(p.id))); };
+  const f = { proj: pre.projectId || S.proj || '', pick: !!pre.pickProject, title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const draw = (dlg, close) => {
     const isEv = f.size === 'event';
@@ -114,6 +115,7 @@ function openAddTask(pre = {}) {
     const after = Math.round((now + hrs) / cap * 100);
     const name = f.assignee ? userBy(f.assignee).name : '';
     dlg.querySelector('#addBody').innerHTML = `
+      ${f.pick ? `<label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="fProj"><option value="">Choose…</option>${leafIds().map((p) => `<option value="${esc(String(p.id))}" ${String(f.proj) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>` : ''}
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="fTitle" value="${esc(f.title)}" placeholder="e.g. Send reminders to all teams"></label>
       <label class="stack" style="gap:6px"><span class="label">Description <span class="muted" style="font-weight:400">· optional, Arabic is fine</span></span><textarea class="field" id="fDesc" dir="auto" rows="2" placeholder="اشرح المطلوب ببساطة… مثلاً: ابعت تذكير لكل الفرق قبل الميعاد بيومين">${esc(f.desc)}</textarea></label>
       <div class="stack" style="gap:6px"><span class="label">Attachments <span class="muted" style="font-weight:400">· links or files</span></span>
@@ -134,7 +136,7 @@ function openAddTask(pre = {}) {
       <button class="btn dark" type="button" id="fSave" style="min-height:48px">${f.assignee && after > 100 ? 'Assign anyway' : 'Add task'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours') draw(dlg, close); }; };
     bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
-    bind('#fDesc', 'desc'); bind('#fLink', 'link');
+    bind('#fDesc', 'desc'); bind('#fLink', 'link'); bind('#fProj', 'proj');
     bindEventFields(dlg, f.ev, () => draw(dlg, close));
     dlg.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { f.att.splice(Number(b.dataset.rm), 1); draw(dlg, close); }));
     dlg.querySelector('#fAddLink').onclick = () => {
@@ -160,27 +162,29 @@ function openAddTask(pre = {}) {
     };
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
     dlg.querySelector('#fSave').onclick = async () => {
+      if (!f.proj) return toast('Choose the project');
       if (!f.title || !f.assignee) return toast('Add a task name and choose who does it');
       if (f.uploading) return toast('Wait for the upload to finish');
       if (f.size === 'event' && !f.ev.start) return toast('Pick the event dates');
       close();
       if (f.size === 'event') {
-        await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: S.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
+        await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
         toast('🔥 Event days added for ' + userBy(f.assignee).name); return refresh();
       }
       await ensureEditors(f.att, f.assignee);
-      await call('createTask', { projectId: S.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att });
+      await call('createTask', { projectId: f.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att });
       toast('Task added'); await refresh();
     };
   };
-  modal(`<h2>New task · ${esc(projectLabel(S.proj))}</h2><div class="stack" id="addBody"></div>`, draw);
+  modal(`<h2>${f.pick ? 'Assign a task' : 'New task · ' + esc(projectLabel(f.proj))}</h2><div class="stack" id="addBody"></div>`, draw);
 }
 
 /* ---------- DEPARTMENT / TEAM LOAD ---------- */
 function renderDepartment() {
   const head = has('head');
   $('#titlebar').innerHTML = `<div><p>${head ? 'Everyone in the PMO' : 'People on your projects'} · week of ${esc(fmtDate(S.data.week))}</p><h1>${head ? 'PMO department' : 'Team load'}</h1></div>
-    <div class="seg">${[['week', 'This week'], ['month', 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${S.dashPeriod === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div>`;
+    <div class="row" style="gap:8px">${head ? '<button class="btn light" type="button" id="btnAssign">+ Assign task</button>' : ''}<div class="seg">${[['week', 'This week'], ['month', 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${S.dashPeriod === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>`;
+  const ba = $('#btnAssign'); if (ba) ba.onclick = () => openAddTask({ pickProject: true });
   $('#titlebar').querySelectorAll('[data-period]').forEach((b) => (b.onclick = () => { S.dashPeriod = b.dataset.period; render(); }));
   if (!S.dash) { $('#view').innerHTML = `<div class="card empty">${S.dashFailed ? 'Could not load the team right now. <button class="btn small" type="button" id="dashRetry">Try again</button>' : 'Loading…'}</div>`; const r = $('#dashRetry'); if (r) r.onclick = () => { S.dashFailed = false; loadDash().then(render); }; else loadDash().then(render); return; }
 
