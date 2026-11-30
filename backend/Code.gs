@@ -12,7 +12,7 @@ const SUPER_ADMIN = 'ahmed.emad@gie.xyz';
 
 const TABS = {
   Users: ['email', 'name', 'roles', 'bdShare', 'photo', 'lastSeen', 'hashtagsOff', 'active'],
-  Projects: ['id', 'name', 'type', 'start', 'end', 'managers', 'teams', 'participants', 'partners', 'judges', 'active'],
+  Projects: ['id', 'name', 'type', 'start', 'end', 'managers', 'teams', 'participants', 'partners', 'judges', 'active', 'parent'],
   Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week'],
   TimeRequests: ['id', 'taskId', 'requester', 'kind', 'fromHours', 'toHours', 'reason', 'note', 'status', 'decidedBy', 'decidedAt', 'createdAt'],
   ExtraWork: ['id', 'email', 'type', 'hours', 'projectId', 'date', 'week'],
@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS = {
     twoWeeks: ['#بقالي_أسبوعين_مشفتش_الشمس'],
     back: ['#رجعنا_نتنفس']
   },
+  tagline: 'Every hour, accounted for.',
   alerts: { pmWhenOver: 100, headWhenOver: 120, headWhenWeeksOver: 2, headWhenPmOver: 100 },
   phases: {
     Prepare: [['Competition website', 'veryLarge'], ['Rules & judging guide', 'hard'], ['Registration forms', 'medium'], ['Partner & sponsor outreach', 'hard']],
@@ -58,6 +59,7 @@ const SEED_USERS = [
   ['ziad.aboelsaoud@gie.xyz', 'Ziad Aboelsaoud', 'coordinator', 0],
   ['mohamed.sobhi@gie.xyz', 'Mohamed Sobhi', 'coordinator', 0]
 ];
+const SUB_PROJECTS = { 'Ground Robotics': ['Minesweeper', 'Metal Monster'] };
 const SEED_PROJECTS = [
   ['SeaPerch', 'Robotics', 'mohammad.essam@gie.xyz,ahmed.emad@gie.xyz'],
   ['Deep Tech', 'Deep tech', 'mohammad.essam@gie.xyz'],
@@ -77,12 +79,23 @@ function setup() {
     let sh = ss.getSheetByName(name);
     if (!sh) sh = ss.insertSheet(name);
     if (sh.getLastRow() === 0) { sh.appendRow(TABS[name]); sh.setFrozenRows(1); }
+    else if (sh.getLastColumn() < TABS[name].length) sh.getRange(1, 1, 1, TABS[name].length).setValues([TABS[name]]); // new columns
     sh.getRange(1, 1, sh.getMaxRows(), TABS[name].length).setNumberFormat('@'); // keep dates/weeks as plain text
   });
   const users = ss.getSheetByName('Users');
   if (users.getLastRow() === 1) SEED_USERS.forEach((u) => users.appendRow([u[0], u[1], u[2], u[3], '', '', false, true]));
   const projects = ss.getSheetByName('Projects');
   if (projects.getLastRow() === 1) SEED_PROJECTS.forEach((p) => projects.appendRow([uid_(), p[0], p[1], '', '', p[2], '', '', '', '', true]));
+  // sub-projects (tracks), e.g. Ground Robotics -> Minesweeper / Metal Monster
+  const plist = rows_('Projects');
+  Object.keys(SUB_PROJECTS).forEach((parentName) => {
+    const parent = plist.find((x) => x.name === parentName);
+    if (!parent) return;
+    SUB_PROJECTS[parentName].forEach((n) => {
+      if (plist.some((x) => x.name === n)) return;
+      append_('Projects', { id: uid_(), name: n, type: parent.type, managers: parent.managers, active: true, parent: parent.id });
+    });
+  });
   const settings = ss.getSheetByName('Settings');
   if (settings.getLastRow() === 1) Object.keys(DEFAULT_SETTINGS).forEach((k) => settings.appendRow([k, JSON.stringify(DEFAULT_SETTINGS[k])]));
 }
@@ -129,17 +142,31 @@ function verify_(idToken) {
 function sheet_(name) { return SpreadsheetApp.getActive().getSheetByName(name); }
 function rows_(name) {
   const sh = sheet_(name); const v = sh.getDataRange().getValues(); const head = v.shift();
-  return v.map((r, i) => { const o = { _row: i + 2 }; head.forEach((h, j) => { o[h] = r[j]; }); return o; });
+  return v.map((r, i) => { const o = { _row: i + 2 }; head.forEach((h, j) => { o[h] = norm_(h, r[j]); }); return o; });
 }
-function append_(name, obj) { sheet_(name).appendRow(TABS[name].map((h) => obj[h] === undefined ? '' : obj[h])); return obj; }
+// Sheets turns '71789433' into a number and '2026-11-29' into a Date on append, whatever the format.
+// Normalise back so ids/weeks always compare as text.
+const ID_KEYS = ['id', 'projectId', 'taskId', 'parent'];
+const DAY_KEYS = ['week', 'start', 'end', 'due'];
+function norm_(key, v) {
+  if (v instanceof Date) return DAY_KEYS.indexOf(key) >= 0 ? Utilities.formatDate(v, 'Africa/Cairo', 'yyyy-MM-dd') : v.toISOString();
+  if (ID_KEYS.indexOf(key) >= 0 && v !== '' && v !== null) return String(v);
+  return v;
+}
+function append_(name, obj) {
+  // leading apostrophe keeps ids/dates as plain text in the sheet
+  sheet_(name).appendRow(TABS[name].map((h) => { const v = obj[h]; if (v === undefined) return ''; return (typeof v === 'string' && (ID_KEYS.indexOf(h) >= 0 || DAY_KEYS.indexOf(h) >= 0) && v) ? "'" + v : v; }));
+  return obj;
+}
 function update_(name, row, obj) {
   const sh = sheet_(name);
-  TABS[name].forEach((h, j) => { if (obj[h] !== undefined) sh.getRange(row, j + 1).setValue(obj[h]); });
+  TABS[name].forEach((h, j) => { if (obj[h] === undefined) return; const v = obj[h]; sh.getRange(row, j + 1).setValue((typeof v === 'string' && (ID_KEYS.indexOf(h) >= 0 || DAY_KEYS.indexOf(h) >= 0) && v) ? "'" + v : v); });
 }
-function uid_() { return Utilities.getUuid().slice(0, 8); }
+function uid_() { return 'x' + Utilities.getUuid().replace(/-/g, '').slice(0, 9); } // always has a letter
 function settings_() {
   const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   rows_('Settings').forEach((r) => { try { s[r.key] = JSON.parse(r.value); } catch (e) { s[r.key] = r.value; } });
+  s.tagline = DEFAULT_SETTINGS.tagline;
   return s;
 }
 
@@ -337,7 +364,7 @@ const ACTIONS = {
     const emails = people.map((x) => x.email);
     const tasks = ctx.tasks.filter((t) => emails.indexOf(String(t.assignee).toLowerCase()) >= 0 && (weeks.indexOf(t.week) >= 0 || t.status === 'notdone' || t.status === 'open'));
     append_('Reports', { id: uid_(), scope: p.scope, target: p.target || '', from: weeks[0], to: weeks[weeks.length - 1], createdBy: user.email, createdAt: new Date().toISOString() });
-    return { weeks, people, tasks, projects: rows_('Projects').map((x) => ({ id: x.id, name: x.name, teams: x.teams, partners: x.partners })), reasons: dash.reasons || {}, longerShare: dash.longerShare || 0 };
+    return { weeks, people, tasks, projects: rows_('Projects').map((x) => ({ id: x.id, name: x.name, teams: x.teams, partners: x.partners, parent: x.parent || '' })), reasons: dash.reasons || {}, longerShare: dash.longerShare || 0 };
   },
 
   setRole(user, p) {
