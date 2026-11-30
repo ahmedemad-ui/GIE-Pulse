@@ -143,3 +143,52 @@ textarea.field{padding:10px 12px;min-height:70px}
 @keyframes float{0%{transform:translateY(6px);opacity:0}25%{opacity:1}100%{transform:translateY(-34px);opacity:0}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes blip{0%,100%{opacity:.3}50%{opacity:1}}
+
+/* ===================== Theme v2 · "Midnight & Ivory" =====================
+   Deep ink-teal band, ivory paper, one signal-lime accent used sparingly.
+   Numbers and headings in Bahnschrift (ships with Windows 10/11): crisp, a bit techy, very readable. */
+:root{
+  --ink:#14201E; --ink-2:#3F4B48; --muted:#6E7874; --line:#E5E3DB; --line-2:#D5D3CA;
+  --paper:#F4F2EB; --card:#FFFFFF; --night:#0E1817; --night-txt:#EEF1E9; --night-muted:#93A19C;
+  --accent:#C9F26A; --accent-ink:#1E2A06;
+  --calm:#3A9B78; --calm-t:#21684F; --calm-bg:#E3F2EA;
+  --work:#D99A26; --work-t:#87570A; --work-bg:#FAF0DA;
+  --over:#D9573F; --over-t:#A63A26; --over-bg:#FBE6E0;
+  --pulse:var(--accent);
+  --num:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;
+  --mono:"Bahnschrift","Cascadia Mono",Consolas,monospace;
+  --sans:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+}
+.band{background:var(--night);background-image:radial-gradient(900px 260px at 88% -40px,rgba(201,242,106,.13),transparent 70%),radial-gradient(700px 240px at -5% 120%,rgba(58,155,120,.18),transparent 70%)}
+.band .ecg{opacity:.35}
+.brand{font-family:var(--num);font-weight:600;letter-spacing:.14em}
+.nav{background:rgba(238,241,233,.06);border:1px solid rgba(238,241,233,.08)}
+.nav button.on{background:var(--accent);color:var(--accent-ink)}
+.titlebar h1{font-family:var(--num);font-weight:600;font-stretch:normal;letter-spacing:-.01em;font-size:38px}
+.titlebar p{letter-spacing:.02em}
+.big,.mono{font-family:var(--num)}
+.big{font-weight:600;letter-spacing:-.01em}
+.card{border-radius:18px;border-color:var(--line)}
+.card.float{box-shadow:0 1px 0 rgba(14,24,23,.04),0 12px 32px rgba(14,24,23,.07)}
+.card.lift:hover{box-shadow:0 16px 36px rgba(14,24,23,.09)}
+.card h3{font-family:var(--num);font-weight:600;letter-spacing:.01em}
+.btn{border-radius:11px}
+.btn.dark{background:var(--ink);border-color:var(--ink)}
+.btn.light{background:var(--accent);color:var(--accent-ink)}
+.chip.on{background:var(--ink);border-color:var(--ink)}
+.seg{background:#E8E6DE}
+.band .seg button.on{background:var(--accent);color:var(--accent-ink)}
+.bar{background:#EEECE4}
+.tag{font-size:12px;padding:3px 11px;border:1px solid currentColor;background:transparent!important;opacity:.9}
+.dialog{border-radius:22px}
+.toast button{background:var(--accent);color:var(--accent-ink)}
+.new-badge{background:var(--accent);color:var(--accent-ink)}
+/* track chooser (projects with sub-projects) */
+.tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.track{all:unset;cursor:pointer;background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:8px;transition:transform .2s,box-shadow .2s,border-color .2s}
+.track:hover,.track:focus-visible{transform:translateY(-3px);border-color:var(--ink);box-shadow:0 16px 36px rgba(14,24,23,.09)}
+.track b{font-family:var(--num);font-size:24px;font-weight:600}
+.track span{color:var(--muted);font-size:13px}
+.subseg{display:inline-flex;gap:4px;margin-top:10px;padding:4px;border-radius:12px;background:rgba(201,242,106,.10);border:1px solid rgba(201,242,106,.25)}
+.subseg button{border:0;background:none;color:var(--night-muted);min-height:32px;padding:0 12px;border-radius:9px;font-size:13px}
+.subseg button.on{background:var(--accent);color:var(--accent-ink);font-weight:600}

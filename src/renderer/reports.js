@@ -20,16 +20,18 @@ function renderReports() {
       <div class="row"><input class="field" id="rTo" type="email" placeholder="management@… (comma for several)" value="${esc(R.to)}" aria-label="Send to"><button class="btn" type="button" id="rEmail">Email</button></div>
       <p class="muted" style="margin:0;font-size:12px">The email goes from your own Gmail, with the PDF attached.</p>
     </section>
-    <section class="card float stack"><span class="label">What's inside</span>
-      <p style="margin:0;line-height:1.6;color:var(--ink-2)">Load per week · hours worked vs capacity · tasks finished (planned vs actual) · tasks not done and why · why tasks took longer · meetings from Google Calendar · business development time for managers · workload size (teams, partners, projects).</p>
-      <div class="note" style="background:var(--paper);font-weight:500">Hashtags stay out of reports — numbers only for management.</div></section>
+    <section class="card float stack"><div class="between"><span class="label">Preview</span><button class="btn small" type="button" id="rPreview">${R.preview ? 'Refresh preview' : 'Show preview'}</button></div>
+      ${R.preview ? `<div style="height:620px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#E9E7E0"><iframe title="Report preview" srcdoc="${esc(R.preview)}" style="width:794px;height:1123px;border:0;background:#fff;transform:scale(.68);transform-origin:0 0;display:block"></iframe></div>`
+        : `<p style="margin:0;line-height:1.6;color:var(--ink-2)">One page that reads in a minute: how much work the team carried, where the time went (tasks, meetings, outside work, business development), a capacity map, delivery on plan, and a few neutral notes worth a look.</p>
+      <div class="note" style="background:var(--paper);font-weight:500">No rankings, no hashtags — people are listed by role and name, with plain words like “Has room” or “Full”.</div>`}</section>
   </div>`;
   const v = $('#view');
-  v.querySelectorAll('[data-scope]').forEach((b) => (b.onclick = () => { R.scope = b.dataset.scope; render(); }));
-  v.querySelectorAll('[data-person]').forEach((b) => (b.onclick = () => { R.target = b.dataset.person; render(); }));
-  v.querySelectorAll('[data-weeks]').forEach((b) => (b.onclick = () => { R.weeks = Number(b.dataset.weeks); render(); }));
+  v.querySelectorAll('[data-scope]').forEach((b) => (b.onclick = () => { R.scope = b.dataset.scope; R.preview = null; render(); }));
+  v.querySelectorAll('[data-person]').forEach((b) => (b.onclick = () => { R.target = b.dataset.person; R.preview = null; render(); }));
+  v.querySelectorAll('[data-weeks]').forEach((b) => (b.onclick = () => { R.weeks = Number(b.dataset.weeks); R.preview = null; render(); }));
   $('#rTo').oninput = (e) => { R.to = e.target.value; };
   $('#rDownload').onclick = () => makeReport('save');
+  $('#rPreview').onclick = () => makeReport('preview');
   $('#rEmail').onclick = () => { if (!R.to) return toast('Add an email address'); makeReport('email'); };
 }
 
@@ -38,6 +40,7 @@ async function makeReport(mode) {
   toast('Preparing the report…');
   const data = await call('reportData', { scope: R.scope, target: R.target, weeks: R.weeks });
   const { html, title, fileName } = reportHTML(data);
+  if (mode === 'preview') { R.preview = html; render(); return; }
   if (mode === 'save') { const res = await window.pulse.reportPdf({ html, fileName, action: 'save' }); if (res && res.saved) toast('Saved: ' + res.saved); return; }
   const res = await window.pulse.reportPdf({ html, fileName, action: 'base64' });
   await window.pulse.sendReport({ to: R.to, subject: 'GIE Pulse · ' + title, html: `<p>Hi,</p><p>Attached is the GIE Pulse workload report: <b>${esc(title)}</b>.</p>`, pdfBase64: res.base64, pdfName: fileName });
@@ -45,71 +48,106 @@ async function makeReport(mode) {
 }
 
 function reportHTML(data) {
-  const R = S.report; const cap = S.data.settings.hoursPerDay * S.data.settings.workDays;
-  const weeks = data.weeks; const people = data.people; const capAll = cap * weeks.length;
+  const R = S.report; const st = S.data.settings; const cap = st.hoursPerDay * st.workDays;
+  const weeks = data.weeks; const n = weeks.length; const people = data.people;
   const person = R.scope === 'person' ? people[0] : null;
   const title = person ? person.name : { team: 'PMO department', managers: 'Project managers', coordinators: 'Coordinators' }[R.scope];
-  const period = fmtDate(weeks[0]) + ' – ' + fmtDate(addDays(weeks[weeks.length - 1], 6));
-  const sumH = (p) => r1(p.weeks.slice(-weeks.length).reduce((a, x) => a + x.total, 0));
-  const totalH = r1(people.reduce((a, p) => a + sumH(p), 0));
-  const avg = people.length ? Math.round(totalH / (capAll * people.length) * 100) : 0;
+  const period = fmtDate(weeks[0]) + ' – ' + fmtDate(addDays(weeks[n - 1], 6));
+  const span = (p) => p.weeks.slice(-n);
+  const sum = (p, k) => r1(span(p).reduce((a, x) => a + (Number(x[k]) || 0), 0));
+  const tot = (k) => r1(people.reduce((a, p) => a + sum(p, k), 0));
+  const hours = tot('total'); const capAll = cap * n * Math.max(people.length, 1);
+  const parts = [['Planned tasks', tot('tasks'), '#14201E'], ['Meetings', tot('meetings'), '#5B8DB8'], ['Outside tasks', tot('extra'), '#D99A26'], ['Business development', tot('bd'), '#9DB86A']].filter((x) => x[1] > 0);
+  const partSum = parts.reduce((a, x) => a + x[1], 0) || 1;
+  const used = Math.round(hours / capAll * 100);
+  const fte = r1(hours / cap);
   const done = data.tasks.filter((t) => t.status === 'done' || t.status === 'longer');
   const longer = done.filter((t) => t.status === 'longer');
+  const onPlan = done.length ? Math.round((done.length - longer.length) / done.length * 100) : 0;
   const notDone = data.tasks.filter((t) => t.status === 'notdone');
-  const meet = r1(people.reduce((a, p) => a + p.weeks.slice(-weeks.length).reduce((s, x) => s + x.meetings, 0), 0));
-  const bd = r1(people.reduce((a, p) => a + p.weeks.slice(-weeks.length).reduce((s, x) => s + x.bd, 0), 0));
-  const over = people.filter((p) => Math.round(sumH(p) / capAll * 100) > 100).length;
-  const c = (p) => (p > 100 ? '#B23A26' : p >= 70 ? '#8A5D00' : '#1F6B47');
-  const bg = (p) => (p > 100 ? '#FCE6E1' : p >= 70 ? '#FBF0D9' : '#E3F3EA');
-  const weekPct = weeks.map((w, i) => { const tot = people.reduce((a, p) => a + (p.weeks.slice(-weeks.length)[i] || { total: 0 }).total, 0); return Math.round(tot / (cap * Math.max(people.length, 1)) * 100); });
-  const rs = {}; longer.forEach((t) => { rs[t.reason] = (rs[t.reason] || 0) + 1; });
-  const projNames = [...new Set(data.tasks.map((t) => (data.projects.find((p) => p.id === t.projectId) || {}).name).filter(Boolean))];
-  const summary = person
-    ? `${esc(person.name)} worked ${sumH(person)} h of ${capAll} h (${avg}%) across ${projNames.length} project${projNames.length === 1 ? '' : 's'}${projNames.length ? ' (' + esc(projNames.join(', ')) + ')' : ''}. ${done.length ? Math.round(longer.length / done.length * 100) : 0}% of finished tasks took longer than planned${longer.length ? ', mostly because of ' + esc(Object.keys(rs).sort((a, b) => rs[b] - rs[a])[0].toLowerCase()) : ''}.`
-    : `${over} of ${people.length} people worked above their hours. Average load ${avg}%. ${longer.length} tasks took longer than planned.`;
-  const rows = person
-    ? done.slice(0, 12).map((t) => `<tr><td>${esc(t.title)}</td><td>${esc((data.projects.find((p) => p.id === t.projectId) || {}).name)}</td><td class="n">${r1(t.hours)} h</td><td class="n" style="color:${Number(t.actualHours) > Number(t.hours) ? '#B23A26' : '#1C1D1A'}">${r1(t.actualHours || t.hours)} h</td></tr>`).join('')
-    : people.map((p) => { const pc = Math.round(sumH(p) / capAll * 100); return `<tr><td>${esc(p.name)}</td><td>${p.roles.includes('pm') ? 'Project manager' : 'Coordinator'}</td><td class="n">${sumH(p)} h</td><td class="n" style="color:${c(pc)};font-weight:700">${pc}%</td></tr>`; }).join('');
-  const ecg = ecgPath(40, 30, 3, 266).replace(/(\d+(\.\d+)?)/g, (m) => m);
+  const rs = {}; longer.forEach((t) => { rs[t.reason || 'Other'] = (rs[t.reason || 'Other'] || 0) + 1; });
+  const rsTop = Object.keys(rs).sort((a, b) => rs[b] - rs[a]);
+  const pname = (id) => { const p = data.projects.find((x) => String(x.id) === String(id)); if (!p) return 'Other'; const par = p.parent && data.projects.find((x) => String(x.id) === String(p.parent)); return par ? par.name + ' · ' + p.name : p.name; };
+  const projH = {}; done.forEach((t) => { const k = pname(t.projectId); projH[k] = (projH[k] || 0) + (Number(t.actualHours || t.hours) || 0); });
+  const projList = Object.keys(projH).sort((a, b) => projH[b] - projH[a]).slice(0, 7); const projMax = projList.length ? projH[projList[0]] : 1;
+  const hidden = Math.round(((tot('meetings') + tot('extra')) / (hours || 1)) * 100);
+  const word = (pc) => (pc > 100 ? ['Stretched', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Steady', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8']);
+  const pcOf = (p) => Math.round(sum(p, 'total') / (cap * n) * 100);
+  const weekLoad = weeks.map((w, i) => { const t = people.reduce((a, p) => a + ((span(p)[i] || {}).total || 0), 0); return Math.round(t / (cap * Math.max(people.length, 1)) * 100); });
+  // gentle, neutral observations — never a ranking
+  const notes = [];
+  if (hidden >= 25) notes.push(`<b>${hidden}%</b> of the time went to meetings and outside tasks — work that never appears as a task.`);
+  const twoOver = people.filter((p) => { const w = span(p); return w.length >= 2 && w[w.length - 1].pct > 100 && w[w.length - 2].pct > 100; });
+  if (twoOver.length) notes.push(person ? 'Above capacity two weeks running — a good moment to rebalance.' : `<b>${twoOver.length}</b> ${twoOver.length === 1 ? 'person has' : 'people have'} been above capacity two weeks running — a good moment to rebalance.`);
+  if (rsTop.length && longer.length >= 2) notes.push(`Most delays came from <b>${esc(rsTop[0].toLowerCase())}</b> (${Math.round(rs[rsTop[0]] / longer.length * 100)}% of tasks that ran long).`);
+  const room = people.filter((p) => pcOf(p) < 70).length;
+  if (!person && room) notes.push(`<b>${room}</b> ${room === 1 ? 'person has' : 'people have'} room to take on more.`);
+  if (!notes.length) notes.push('A balanced period — nothing stands out.');
+  const roleOf = (p) => (p.roles.includes('pm') ? (p.roles.includes('coordinator') ? 'Manager + coordinator' : 'Project manager') : 'Coordinator');
+  const sorted = people.slice().sort((a, b) => (a.roles.includes('pm') === b.roles.includes('pm') ? a.name.localeCompare(b.name) : a.roles.includes('pm') ? -1 : 1));
+  const ecg = ecgPath(40, 26, 3, 266);
+  const pw = person ? word(pcOf(person)) : word(used);
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Arial,sans-serif;color:#1C1D1A;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Arial,sans-serif;color:#14201E;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:12px}
+    .num{font-family:Bahnschrift,"Segoe UI",sans-serif}
     .page{width:210mm;min-height:297mm;display:flex;flex-direction:column}
-    .top{background:#111210;color:#ECE9DF;padding:28px 40px 34px;position:relative;overflow:hidden}
-    .top svg.e{position:absolute;left:0;bottom:6px;width:100%;height:48px;opacity:.5}
-    .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.04em;font-size:14px}
-    .meta{font:11px Consolas,monospace;color:#A9A69C}
-    h1{margin:22px 0 2px;font-size:30px}.sub{color:#A9A69C;font-size:13px}
-    .in{padding:22px 40px;display:flex;flex-direction:column;gap:16px;flex:1}
-    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.tile{border-radius:14px;padding:12px 14px;background:#F4F3EF}
-    .tile b{display:block;font:700 22px Consolas,monospace;margin-top:4px}.tile span{font-size:11px;color:#45443F}
-    .short{background:#F4F3EF;border-radius:14px;padding:12px 16px;font-size:13px;line-height:1.5}
-    .two{display:grid;grid-template-columns:200px 1fr;gap:22px}.h{font-size:13px;font-weight:700;margin-bottom:6px}
-    .bars{display:flex;gap:12px;align-items:flex-end;height:110px;border-bottom:1px solid #D9D6CE}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;font:700 11px Consolas,monospace}
-    .bars i{display:block;width:100%;border-radius:6px 6px 0 0}
-    table{width:100%;border-collapse:collapse;font-size:12px}th{text-align:left;font-size:10px;text-transform:uppercase;color:#6B6A63;border-bottom:1px solid #1C1D1A;padding:4px 0}td{padding:5px 0;border-bottom:1px solid #EEECE6}.n{text-align:right;font-family:Consolas,monospace}
-    .foot{padding:12px 40px;border-top:1px solid #E7E5DF;display:flex;justify-content:space-between;font-size:11px;color:#45443F}
+    .top{background:#0E1817;color:#EEF1E9;padding:26px 40px 30px;position:relative;overflow:hidden}
+    .top:before{content:"";position:absolute;right:-120px;top:-140px;width:420px;height:320px;background:radial-gradient(closest-side,rgba(201,242,106,.18),transparent)}
+    .top svg.e{position:absolute;left:0;bottom:4px;width:100%;height:44px;opacity:.35}
+    .brand{display:flex;align-items:center;gap:9px;font:600 13px Bahnschrift,sans-serif;letter-spacing:.16em}
+    .meta{font:11px Bahnschrift,sans-serif;letter-spacing:.12em;color:#93A19C}
+    h1{margin:20px 0 2px;font:600 30px Bahnschrift,sans-serif}.sub{color:#93A19C;font-size:12.5px}
+    .in{padding:20px 40px 10px;display:flex;flex-direction:column;gap:16px;flex:1}
+    .lead{font:400 21px Bahnschrift,sans-serif;line-height:1.3}.lead b{font-weight:600}.lead small{display:block;font:12.5px "Segoe UI",sans-serif;color:#6E7874;margin-top:4px}
+    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    .tile{border:1px solid #E5E3DB;border-radius:12px;padding:10px 12px}.tile span{display:block;font-size:10.5px;color:#6E7874;text-transform:uppercase;letter-spacing:.06em}
+    .tile b{display:block;font:600 22px Bahnschrift,sans-serif;margin:3px 0 1px}.tile i{font-style:normal;font-size:11px;color:#3F4B48}
+    .h{font:600 12px Bahnschrift,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#3F4B48;margin:0 0 8px;display:flex;justify-content:space-between}
+    .stack{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#EEECE4}
+    .legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.legend div{display:flex;gap:6px;align-items:flex-start}.legend s{width:9px;height:9px;border-radius:2px;margin-top:3px;flex:none;text-decoration:none}
+    .legend b{display:block;white-space:nowrap;font:600 14px Bahnschrift,sans-serif}.legend span{color:#6E7874;font-size:10.5px}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+    .row{display:grid;grid-template-columns:150px 1fr 54px 74px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #EFEDE6}
+    .row .nm b{display:block;font-weight:600;font-size:12px}.row .nm span{font-size:10px;color:#6E7874}
+    .track{position:relative;height:8px;border-radius:4px;background:#EEECE4}.track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:#14201E}.track u{position:absolute;top:-3px;bottom:-3px;width:1.5px;background:#D9573F;text-decoration:none}
+    .w{font-size:10px;font-weight:600;border-radius:999px;padding:2px 8px;text-align:center}
+    .bars{display:flex;gap:10px;align-items:flex-end;height:84px;border-bottom:1px solid #D5D3CA}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:100%;font:600 10.5px Bahnschrift,sans-serif}.bars i{display:block;width:100%;border-radius:5px 5px 0 0}
+    .pbar{display:grid;grid-template-columns:1fr 46px;gap:8px;align-items:center;margin:5px 0}.pbar div{display:flex;flex-direction:column;gap:3px}.pbar em{font-style:normal;font-size:11px}.pbar s{display:block;height:6px;border-radius:3px;background:#14201E;text-decoration:none}
+    .notes{background:#F4F2EB;border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;font-size:12px;line-height:1.45}.notes>div:not(.h):before{content:"→ ";color:#7FA02F;font-weight:700}
+    table{width:100%;border-collapse:collapse;font-size:11.5px}th{text-align:left;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#6E7874;border-bottom:1px solid #14201E;padding:4px 0}td{padding:5px 0;border-bottom:1px solid #EFEDE6}.n{text-align:right;font-family:Bahnschrift,sans-serif}
+    .foot{padding:12px 40px;border-top:1px solid #E5E3DB;display:flex;justify-content:space-between;font-size:10.5px;color:#6E7874}
+    section{break-inside:avoid}
   </style></head><body><div class="page">
-    <div class="top"><svg class="e" viewBox="0 0 800 60" preserveAspectRatio="none"><path d="${ecg}" fill="none" stroke="#74E0A6" stroke-width="1.5"/></svg>
-      <div style="display:flex;justify-content:space-between;align-items:center;position:relative"><div class="brand"><svg width="24" height="24" viewBox="0 0 32 32"><rect x="10" y="2.5" width="12" height="27" rx="6" fill="none" stroke="#ECE9DF" stroke-width="1.6"/><path d="M10.8 19 H21.2 V23.5 a5.2 5.2 0 0 1 -10.4 0 Z" fill="#74E0A6"/><path d="M1 18 H10 L12.5 18 L14.5 7 L17.5 27 L19.5 15 L21.5 18 H31" fill="none" stroke="#ECE9DF" stroke-width="1.8"/></svg>GIE PULSE</div><div class="meta">WORKLOAD REPORT · ${esc(period.toUpperCase())}</div></div>
-      <h1 style="position:relative">${esc(title)}</h1><div class="sub" style="position:relative">${person ? esc(person.roles.includes('pm') ? 'Project manager' : 'Coordinator') + ' · ' : people.length + ' people · '}${weeks.length}-week report</div></div>
+    <div class="top"><svg class="e" viewBox="0 0 800 60" preserveAspectRatio="none"><path d="${ecg}" fill="none" stroke="#C9F26A" stroke-width="1.4"/></svg>
+      <div style="display:flex;justify-content:space-between;align-items:center;position:relative"><div class="brand"><svg width="22" height="22" viewBox="0 0 32 32"><rect x="10" y="2.5" width="12" height="27" rx="6" fill="none" stroke="#EEF1E9" stroke-width="1.6"/><path d="M10.8 19 H21.2 V23.5 a5.2 5.2 0 0 1 -10.4 0 Z" fill="#C9F26A"/><path d="M1 18 H10 L12.5 18 L14.5 7 L17.5 27 L19.5 15 L21.5 18 H31" fill="none" stroke="#EEF1E9" stroke-width="1.8"/></svg>GIE PULSE</div><div class="meta">WORKLOAD REPORT · ${esc(period.toUpperCase())}</div></div>
+      <h1 style="position:relative">${esc(title)}</h1><div class="sub" style="position:relative">${person ? esc(roleOf(person)) : people.length + ' people'} · ${n}-week view · prepared ${esc(fmtDate(new Date().toISOString()))}</div></div>
     <div class="in">
-      <div class="tiles">
-        <div class="tile" style="background:${bg(avg)}"><span>Average load</span><b style="color:${c(avg)}">${avg}%</b><span>over ${weeks.length} weeks</span></div>
-        <div class="tile"><span>Hours worked</span><b>${totalH} h</b><span>of ${capAll * people.length} h capacity</span></div>
-        <div class="tile"><span>${person ? 'Tasks finished' : 'Over capacity'}</span><b>${person ? done.length : over + ' / ' + people.length}</b><span>${person ? notDone.length + ' not done' : 'people above 100%'}</span></div>
-        <div class="tile"><span>Took longer</span><b>${done.length ? Math.round(longer.length / done.length * 100) : 0}%</b><span>${longer.length} of ${done.length} tasks</span></div>
-      </div>
-      <div class="short"><b>In short: </b>${summary}</div>
-      <div class="two"><div><div class="h">Load by week</div><div class="bars">${weekPct.map((p) => `<div>${p}%<i style="height:${Math.min(p / 115 * 100, 100)}%;background:${p > 100 ? '#E0533D' : p >= 70 ? '#E3A21A' : '#2F9E6E'}"></i></div>`).join('')}</div>
-        <div style="display:flex;gap:12px;font-size:11px;color:#45443F;margin-top:4px">${weeks.map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w))}</span>`).join('')}</div></div>
-        <div><div class="h">${person ? 'Tasks finished' : 'People'}</div><table><tr>${person ? '<th>Task</th><th>Project</th><th class="n">Planned</th><th class="n">Actual</th>' : '<th>Name</th><th>Role</th><th class="n">Hours</th><th class="n">Load</th>'}</tr>${rows || '<tr><td colspan="4">—</td></tr>'}</table></div></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:22px">
-        <div><div class="h">Why tasks took longer</div>${Object.keys(rs).length ? Object.keys(rs).map((k) => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px solid #EEECE6"><span>${esc(k)}</span><b>${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('') : '<div style="font-size:12px;color:#6B6A63">None</div>'}</div>
-        <div><div class="h">Not done yet</div>${notDone.length ? notDone.slice(0, 6).map((t) => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px solid #EEECE6"><span>${esc(t.title)}</span><span style="color:#B23A26">${esc(t.reason)}</span></div>`).join('') : '<div style="font-size:12px;color:#6B6A63">Nothing open</div>'}</div>
-      </div>
-      <div class="tiles" style="grid-template-columns:repeat(4,1fr)"><div class="tile" style="background:#fff;border:1px solid #E7E5DF"><span>Projects</span><b>${projNames.length}</b></div><div class="tile" style="background:#fff;border:1px solid #E7E5DF"><span>Meetings</span><b>${meet} h</b></div><div class="tile" style="background:#fff;border:1px solid #E7E5DF"><span>Business development</span><b>${bd} h</b></div><div class="tile" style="background:#fff;border:1px solid #E7E5DF"><span>Teams handled</span><b>${esc(projNames.map((n) => (data.projects.find((p) => p.name === n) || {}).teams).filter(Boolean).reduce((a, b) => a + Number(b), 0) || '—')}</b></div></div>
+      <section class="lead">${person ? esc(person.name.split(' ')[0]) + ' put in' : 'The team put in'} <b>${hours} hours</b> of work over ${n} weeks${person ? '' : ` — about <b>${fte} full working weeks</b>`}.
+        <small>${done.length} task${done.length === 1 ? '' : 's'} delivered · ${tot('meetings')} h in meetings · capacity ${capAll} h</small></section>
+      <section class="tiles">
+        <div class="tile"><span>Capacity used</span><b>${used}%</b><i style="color:${pw[1]}">${pw[0]}</i></div>
+        <div class="tile"><span>Delivered on plan</span><b>${done.length ? onPlan + '%' : '—'}</b><i>${longer.length} of ${done.length} ran longer</i></div>
+        <div class="tile"><span>Not done yet</span><b>${notDone.length}</b><i>${notDone.length ? 'with a reason logged' : 'nothing pending'}</i></div>
+        <div class="tile"><span>Unseen work</span><b>${hidden}%</b><i>meetings + outside tasks</i></div>
+      </section>
+      <section><div class="h"><span>Where the time went</span><span class="num" style="letter-spacing:0">${hours} h</span></div>
+        <div class="stack">${parts.map((x) => `<i style="width:${x[1] / partSum * 100}%;background:${x[2]}"></i>`).join('')}</div>
+        <div class="legend">${parts.map((x) => `<div><s style="background:${x[2]}"></s><div><b>${r1(x[1])} h</b><span>${x[0]} · ${Math.round(x[1] / partSum * 100)}%</span></div></div>`).join('')}</div></section>
+      ${person ? `
+      <div class="two"><section><div class="h"><span>Week by week</span></div><div class="bars">${span(person).map((w) => `<div>${r1(w.total)} h<i style="height:${Math.min(w.pct / 120 * 100, 100)}%;background:${w.pct > 100 ? '#D9573F' : w.pct >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
+          <div style="display:flex;gap:10px;font-size:10px;color:#6E7874;margin-top:4px">${span(person).map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w.week))}</span>`).join('')}</div></section>
+        <section><div class="h"><span>Projects</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
+      <section><div class="h"><span>Tasks delivered</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">planned vs actual</span></div><table><tr><th>Task</th><th>Project</th><th class="n">Planned</th><th class="n">Actual</th></tr>${done.slice(0, 14).map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(pname(t.projectId))}</td><td class="n">${r1(t.hours)} h</td><td class="n" style="color:${Number(t.actualHours) > Number(t.hours) ? '#A63A26' : '#14201E'}">${r1(t.actualHours || t.hours)} h</td></tr>`).join('') || '<tr><td colspan="4" style="color:#6E7874">—</td></tr>'}</table></section>` : `
+      <section><div class="h"><span>Capacity map</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">line = full week (${cap * n} h)</span></div>
+        ${sorted.map((p) => { const pc = pcOf(p); const wd = word(pc); return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>${esc(roleOf(p))}</span></div><div class="track"><i style="width:${Math.min(pc / 130 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : '#14201E'}"></i><u style="left:${100 / 1.3}%"></u></div><b class="n">${sum(p, 'total')} h</b><span class="w" style="color:${wd[1]};background:${wd[2]}">${wd[0]}</span></div>`; }).join('')}</section>
+      <div class="two"><section><div class="h"><span>Team load by week</span></div><div class="bars">${weekLoad.map((pc) => `<div>${pc}%<i style="height:${Math.min(pc / 120 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
+          <div style="display:flex;gap:10px;font-size:10px;color:#6E7874;margin-top:4px">${weeks.map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w))}</span>`).join('')}</div></section>
+        <section><div class="h"><span>Hours by project</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>`}
+      <div class="two"><section><div class="h"><span>Why tasks ran long</span></div>${rsTop.length ? rsTop.slice(0, 4).map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${rs[k] / rs[rsTop[0]] * 100}%;background:#D99A26"></s></div><b class="n">${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('') : '<div style="color:#6E7874">Everything finished on plan.</div>'}</section>
+        <section><div class="h"><span>Waiting</span></div>${notDone.length ? notDone.slice(0, 5).map((t) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid #EFEDE6"><span>${esc(t.title)}</span><span style="color:#6E7874">${esc(t.reason || '')}</span></div>`).join('') : '<div style="color:#6E7874">Nothing waiting.</div>'}</section></div>
+      <section class="notes"><div class="h" style="margin:0 0 2px"><span>Worth a look</span></div>${notes.slice(0, 4).map((x) => `<div>${x}</div>`).join('')}</section>
     </div>
-    <div class="foot"><span>Make the invisible work visible. · <span dir="rtl">خلّي الشغل اللي محدش شايفه.. يبان.</span></span><span style="font-family:Consolas,monospace">GIE PULSE</span></div>
+    <div class="foot"><span dir="rtl" style="font-family:'Segoe UI'">${esc(st.tagline || '')}</span><span class="num" style="letter-spacing:.14em">GIE PULSE</span></div>
   </div></body></html>`;
   const fileName = 'GIE-Pulse_' + title.replace(/\s+/g, '-') + '_' + weeks[0] + '.pdf';
   return { html, title: title + ' · ' + period, fileName };

@@ -29,7 +29,8 @@ function has(role) {
   const r = (S.data && S.data.me.roles) || [];
   return r.includes(role) || (role !== 'superadmin' && r.includes('superadmin'));
 }
-function hashtag(pct, twoWeeks, off) {
+// Polite tags: only when there is something worth saying. "back" only after a heavy week.
+function hashtag(pct, twoWeeks, off, prevPct) {
   if (off) return '';
   const h = (S.data && S.data.settings.hashtags) || {};
   const pick = (a) => (a && a.length ? a[(new Date().getDate()) % a.length] : '');
@@ -37,7 +38,7 @@ function hashtag(pct, twoWeeks, off) {
   if (twoWeeks) return pick(h.twoWeeks);
   if (pct > 100) return pick(h.over);
   if (pct >= 90) return pick(h.near);
-  if (pct < 70) return pick(h.back);
+  if (prevPct > 100 && pct <= 85) return pick(h.back);
   return '';
 }
 function avatar(user, cls = '') {
@@ -47,7 +48,9 @@ function avatar(user, cls = '') {
   return `<span class="avatar ${cls}" role="img" aria-label="${esc(name)}">${esc(ini)}</span>`;
 }
 const userBy = (email) => (S.data.users || []).find((u) => String(u.email).toLowerCase() === String(email).toLowerCase()) || { name: email, email };
-const projectBy = (id) => (S.data.projects || []).find((p) => p.id === id) || { name: 'Project' };
+const projectBy = (id) => (S.data.projects || []).find((p) => String(p.id) === String(id)) || { name: 'Project' };
+// "Ground Robotics · Minesweeper" for tracks, plain name otherwise
+const projectLabel = (id) => { const p = projectBy(id); return p.parent ? projectBy(p.parent).name + ' · ' + p.name : p.name; };
 function toast(text, action) {
   const t = $('#toast');
   t.innerHTML = `<span>${esc(text)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ''}`;
@@ -161,7 +164,7 @@ function render() {
   nav.innerHTML = views().map(([k, l]) => `<button type="button" class="${S.view === k ? 'on' : ''}" data-go="${k}">${l}</button>`).join('');
   nav.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
   const p = S.data.mySummary.pct;
-  const col = S.view === 'tasks' ? toneColor[tone(p)] : '#74E0A6';
+  const col = S.view === 'tasks' ? toneColor[tone(p)] : '#C9F26A';
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
   ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports }[S.view] || renderTasks)();
 }
@@ -178,7 +181,7 @@ function renderTasks() {
 
   const hist = d.myHistory || [];
   const two = hist.length >= 2 && hist[hist.length - 1] > 100 && hist[hist.length - 2] > 100;
-  const tag = hashtag(p, two, d.me.hashtagsOff);
+  const tag = hashtag(p, two, d.me.hashtagsOff, hist.length >= 2 ? hist[hist.length - 2] : 0);
   const ring = (251.3 * (1 - Math.min(p, 100) / 100)).toFixed(1);
   const tasks = d.myTasks.slice().sort((a, b) => order(a) - order(b));
   const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
@@ -234,7 +237,7 @@ const sizeColor = { easy: '#7CC6A6', medium: '#7FA6E0', hard: '#E8B04B', veryLar
 const sizeName = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large' };
 
 function taskCard(t) {
-  const d = S.data; const pr = projectBy(t.projectId);
+  const d = S.data; const pr = { name: projectLabel(t.projectId) };
   const pend = (d.myRequests || []).find((r) => r.taskId === t.id);
   const isNew = (d.newTasks || []).some((n) => n.id === t.id);
   const p = S.panel && S.panel.id === t.id ? S.panel : null;
@@ -297,7 +300,7 @@ function showNewTasks(list) {
   modal(`<div class="row" style="gap:12px"><span class="avatar" style="border-radius:14px;width:44px;height:44px;background:var(--ink);font-family:var(--mono)">${list.length}</span>
       <div><h2>New tasks for you</h2><p class="muted" style="margin:2px 0 0;font-size:13px">Assigned since you last opened GIE Pulse</p></div></div>
     ${list.map((x) => `<div class="card" style="padding:0;display:flex;overflow:hidden;border-radius:16px"><span style="width:6px;background:${sizeColor[x.size] || '#B9B6AD'}"></span>
-      <div class="between" style="flex:1;padding:12px 14px"><div><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(projectBy(x.projectId).name)}${x.due ? ' · Due ' + esc(fmtDate(x.due)) : ''} · from ${esc(userBy(x.createdBy).name)}</div></div><b class="mono" style="font-size:18px">${r1(x.hours)} h</b></div></div>`).join('')}
+      <div class="between" style="flex:1;padding:12px 14px"><div><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(projectLabel(x.projectId))}${x.due ? ' · Due ' + esc(fmtDate(x.due)) : ''} · from ${esc(userBy(x.createdBy).name)}</div></div><b class="mono" style="font-size:18px">${r1(x.hours)} h</b></div></div>`).join('')}
     <div class="note ${t} tone-bg" style="font-weight:500;color:var(--ink)">These add <b>${r1(hours)} h</b> to your week · you are at <b>${p}%</b> now</div>
     <button class="btn dark" type="button" data-close style="min-height:48px">See my tasks</button>`);
   modal.onClose = () => call('markSeen').catch(() => {});
@@ -309,7 +312,7 @@ function openLogExtra() {
     dlg.querySelector('#logBody').innerHTML = `
       <span class="label">What was it?</span><div class="chips">${d.settings.extraTypes.map((x) => `<button type="button" class="chip${L.type === x ? ' on' : ''}" data-t="${esc(x)}">${esc(x)}</button>`).join('')}</div>
       <span class="label">How long?</span><div class="chips">${[[0.25, '15 min'], [0.5, '30 min'], [1, '1 h'], [2, '2 h'], [4, 'Half day']].map(([v, l]) => `<button type="button" class="chip${L.hours === v ? ' on' : ''}" data-h="${v}">${l}</button>`).join('')}</div>
-      <label class="stack" style="gap:6px;font-size:13px"><span class="label">Project (optional)</span><select class="field" id="logProj"><option value="">None</option>${d.projects.map((p) => `<option value="${p.id}" ${L.projectId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label class="stack" style="gap:6px;font-size:13px"><span class="label">Project (optional)</span><select class="field" id="logProj"><option value="">None</option>${d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id))).map((p) => `<option value="${esc(p.id)}" ${String(L.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
       <button class="btn dark" type="button" id="logSave" style="min-height:48px">Add to my week</button>`;
     dlg.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { L.type = b.dataset.t; draw(dlg, close); }));
     dlg.querySelectorAll('[data-h]').forEach((b) => (b.onclick = () => { L.hours = Number(b.dataset.h); draw(dlg, close); }));

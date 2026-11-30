@@ -11,7 +11,7 @@ function peopleCards(list, opts = {}) {
     const capN = wk ? cap : cap * w.length;
     const pct = Math.round(hrs / capN * 100); const t = tone(pct);
     const two = w.length >= 2 && w[w.length - 1].pct > 100 && w[w.length - 2].pct > 100;
-    const tag = hashtag(pct, two, p.hashtagsOff);
+    const tag = hashtag(pct, two, p.hashtagsOff, wk && w.length >= 2 ? w[w.length - 2].pct : 0);
     const isPM = p.roles.includes('pm');
     const bdShare = isPM && hrs ? Math.min((wk ? now.bd : w.reduce((a, x) => a + x.bd, 0)) / hrs, 1) : 0;
     const open = S.open === p.email;
@@ -41,18 +41,31 @@ function wirePeople(root) {
 
 /* ---------- MY PROJECT ---------- */
 function renderProject() {
-  const d = S.data; const ids = d.managedProjectIds || [];
-  const mine = d.projects.filter((p) => ids.includes(p.id));
-  if (!mine.length) { $('#titlebar').innerHTML = '<div><h1>My project</h1></div>'; $('#view').innerHTML = '<div class="card empty">You are not managing a project yet.</div>'; return; }
-  if (!S.proj || !ids.includes(S.proj)) S.proj = mine[0].id;
+  const d = S.data; const ids = (d.managedProjectIds || []).map(String);
+  const all = d.projects.filter((p) => ids.includes(String(p.id)));
+  const kids = (id) => all.filter((p) => String(p.parent) === String(id));
+  const top = all.filter((p) => !p.parent || !ids.includes(String(p.parent)));
+  if (!top.length) { $('#titlebar').innerHTML = '<div><h1>My project</h1></div>'; $('#view').innerHTML = '<div class="card empty">You are not managing a project yet.</div>'; return; }
+  if (!S.proj || !ids.includes(String(S.proj))) S.proj = String(top[0].id);
   const pr = projectBy(S.proj);
-  $('#titlebar').innerHTML = `<div><p>${esc(pr.type || 'Project')}${pr.start ? ' · ' + esc(fmtDate(pr.start)) + ' – ' + esc(fmtDate(pr.end)) : ''} · you manage ${mine.length} project${mine.length > 1 ? 's' : ''}</p><h1>${esc(pr.name)}</h1>
-      <div class="seg" style="margin-top:14px;display:inline-flex">${mine.map((p) => `<button type="button" class="${p.id === S.proj ? 'on' : ''}" data-proj="${p.id}">${esc(p.name)}</button>`).join('')}</div></div>
-    <button class="btn light" type="button" id="btnAdd">+ Add task</button>`;
-  $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { S.proj = b.dataset.proj; render(); }));
+  const topId = pr.parent && ids.includes(String(pr.parent)) ? String(pr.parent) : String(pr.id);
+  const tracks = kids(topId);
+  const head = projectBy(topId);
+  const choosing = tracks.length && String(S.proj) === topId; // a project with tracks: pick one first
+  $('#titlebar').innerHTML = `<div><p>${esc(head.type || 'Project')}${head.start ? ' · ' + esc(fmtDate(head.start)) + ' – ' + esc(fmtDate(head.end)) : ''} · you manage ${top.length} project${top.length > 1 ? 's' : ''}</p><h1>${esc(head.name)}${!choosing && tracks.length ? ` <span style="color:var(--accent);font-weight:400">/ ${esc(pr.name)}</span>` : ''}</h1>
+      <div class="seg" style="margin-top:14px;display:inline-flex;flex-wrap:wrap">${top.map((p) => `<button type="button" class="${String(p.id) === topId ? 'on' : ''}" data-proj="${esc(p.id)}">${esc(p.name)}${kids(p.id).length ? ' ▾' : ''}</button>`).join('')}</div>
+      ${tracks.length ? `<div><div class="subseg">${tracks.map((t) => `<button type="button" class="${String(t.id) === String(S.proj) ? 'on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div></div>` : ''}</div>
+    ${choosing ? '' : '<button class="btn light" type="button" id="btnAdd">+ Add task</button>'}`;
+  $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { S.proj = String(b.dataset.proj); render(); }));
+  if (choosing) {
+    $('#view').innerHTML = `<div class="card float stack" style="gap:16px"><div><h3>Choose a track</h3><p class="muted" style="margin:4px 0 0;font-size:14px">${esc(head.name)} runs as ${tracks.length} tracks. Each one has its own tasks and team.</p></div>
+      <div class="tracks">${tracks.map((t) => { const n = d.managedTasks.filter((x) => String(x.projectId) === String(t.id)); const open = n.filter((x) => x.status === 'open').length; return `<button type="button" class="track" data-proj="${esc(t.id)}"><b>${esc(t.name)}</b><span>${n.length} task${n.length === 1 ? '' : 's'} · ${open} open</span></button>`; }).join('')}</div></div>`;
+    $('#view').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { S.proj = String(b.dataset.proj); render(); }));
+    return;
+  }
   $('#btnAdd').onclick = () => openAddTask();
 
-  const tasks = d.managedTasks.filter((t) => t.projectId === S.proj);
+  const tasks = d.managedTasks.filter((t) => String(t.projectId) === String(S.proj));
   const teamEmails = [...new Set(tasks.map((t) => String(t.assignee).toLowerCase()).concat([d.me.email]))];
   const people = S.dash ? S.dash.people.filter((p) => teamEmails.includes(p.email)) : [];
   const reqs = d.pendingRequests.filter((r) => tasks.some((t) => t.id === r.taskId));
@@ -121,13 +134,13 @@ function openAddTask(pre = {}) {
       toast('Task added'); await loadDash(); await refresh();
     };
   };
-  modal(`<h2>New task · ${esc(projectBy(S.proj).name)}</h2><div class="stack" id="addBody"></div>`, draw);
+  modal(`<h2>New task · ${esc(projectLabel(S.proj))}</h2><div class="stack" id="addBody"></div>`, draw);
 }
 
 /* ---------- DEPARTMENT / TEAM LOAD ---------- */
 function renderDepartment() {
   const head = has('head');
-  $('#titlebar').innerHTML = `<div><p>Make the invisible work visible · <span class="ar" dir="rtl">خلّي الشغل اللي محدش شايفه.. يبان.</span></p><h1>${head ? 'PMO department' : 'Team load'}</h1></div>
+  $('#titlebar').innerHTML = `<div><p>${head ? 'Everyone in the PMO' : 'People on your projects'} · week of ${esc(fmtDate(S.data.week))}</p><h1>${head ? 'PMO department' : 'Team load'}</h1></div>
     <div class="seg">${[['week', 'This week'], ['month', 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${S.dashPeriod === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div>`;
   $('#titlebar').querySelectorAll('[data-period]').forEach((b) => (b.onclick = () => { S.dashPeriod = b.dataset.period; render(); }));
   if (!S.dash) { $('#view').innerHTML = '<div class="card empty">Loading…</div>'; loadDash().then(render); return; }
@@ -193,7 +206,7 @@ function managerAlerts() {
   if (!list.length) return;
   modal(`<div class="row" style="gap:12px"><span class="avatar" style="border-radius:14px;width:44px;height:44px;background:var(--over);font-family:var(--mono)">${list.length}</span>
       <div><h2>${list.length === 1 ? esc(list[0].p.name) + ' needs attention' : 'People need your attention'}</h2><p class="muted" style="margin:2px 0 0;font-size:13px">Week of ${esc(fmtDate(S.data.week))}</p></div></div>
-    ${list.map((x) => `<div class="card row" style="border-radius:16px;padding:12px 14px">${avatar(x.p)}<div style="flex:1;min-width:0"><div style="font-weight:700">${esc(x.p.name)} <span class="mono" style="color:var(--over-t)">${x.pct}%</span></div><div style="font-size:12px;color:var(--ink-2)">${esc(x.why)}</div>${hashtag(x.pct, x.two, x.p.hashtagsOff) ? `<div class="ar" dir="rtl" style="font-size:12px;color:var(--over-t);text-align:left">${esc(hashtag(x.pct, x.two, x.p.hashtagsOff))}</div>` : ''}</div><button class="btn small" type="button" data-view="${esc(x.p.email)}">View</button></div>`).join('')}
+    ${list.map((x) => `<div class="card row" style="border-radius:16px;padding:12px 14px">${avatar(x.p)}<div style="flex:1;min-width:0"><div style="font-weight:700">${esc(x.p.name)} <span class="mono" style="color:var(--over-t)">${x.pct}%</span></div><div style="font-size:12px;color:var(--ink-2)">${esc(x.why)}</div>${hashtag(x.pct, x.two, x.p.hashtagsOff, 0) ? `<div class="ar" dir="rtl" style="font-size:12px;color:var(--over-t);text-align:left">${esc(hashtag(x.pct, x.two, x.p.hashtagsOff, 0))}</div>` : ''}</div><button class="btn small" type="button" data-view="${esc(x.p.email)}">View</button></div>`).join('')}
     <button class="btn dark" type="button" data-close style="min-height:48px">Got it</button>`, (dlg, close) => {
     dlg.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => { close(); S.open = b.dataset.view; S.dashGroup = 'all'; go('department'); }));
   });
