@@ -85,3 +85,25 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - **Speed**: Done / Not done / Undo change the card instantly; saves queue in the background.
 - **Splash**: stays at least 2.6 s so it is always seen.
 - Backend deployed as Version 5 (needs Ahmed to approve the new permission once).
+
+## 0.6.0 (30 Nov 2026, evening)
+- **My Extra Hours** tab inside Time off (night-sky + gold theme): log day, hours, reason → `ExtraHours` sheet, approval by head (Requests → Extra hours tab, its own popup/email/notification kind `extra`/`extraDecision`). Balance = approved − overtime-leave days × 8 h.
+- Overtime leave: day of extra hours + reason are required first (also enforced in backend).
+- Dates: type the number of working days → end date filled, Fri/Sat skipped.
+- Titles: `title` column in Users (`setTitles()`): Ahmad Abd El-Kader + Mohammad Essam = Program Manager (same roles).
+- Weekly summary: grouped by project with ✓/○/!; "Send me a test copy" includes the 4 demo people; email "Dear …" from GIE Pulse.
+- All emails rewritten (Dear name, full text, one-page PDF record attached): leave request, decision, HR notice (cc head), extra-hours request/decision, report to management. View-as sends a marked test copy to the super admin instead.
+- Email field suggests Gmail contacts (People API enabled; scopes contacts.readonly, contacts.other.readonly, directory.readonly → users press Connect once).
+- Speed: head's requests come inside `load`; decisions optimistic; quiet refresh every 90 s / on focus; View-as cache cleared after any change; reads retried 3×; Team load keeps last good copy.
+- Splash 5.2 s. PDF note titled "Note". Pulse line has its own lane in the band. Reports preview fills itself.
+- Backend deployed as Version 6. Script property CLIENT_ID now = desktop id + Android web id (comma separated).
+- **Android**: `mobile/` (Capacitor 6, `bridge.js` gives the same `window.pulse`, `mobile.css`). Sign-in via @codetrix-studio/capacitor-google-auth: Web client "GIE Pulse Android (sign-in)" 359356555489-25l1jcrts47dntsp17h2n0ob0261oa3p + Android client (package xyz.gie.pulse, SHA-1 F1:86:23:6A:91:9F:79:9F:8C:49:71:8F:4D:70:A9:81:B8:6E:89:47). Signing key in repo secrets ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD. Workflows: `android.yml` (test build → artifact), Release job attaches GIE-Pulse.apk to the GitHub release.
+- Pushing now works with plain `git push` from the Claude session (repo attached with push access). Apps Script code: copy from the GitHub raw page and paste into the editor; Deploy → New version is pressed by Ahmed.
+
+## 0.7.0 (30 Nov 2026, night)
+- **Assign a task** has two tabs: **Daily task** (one task) and **Weekly package** (one label = a week of work for one project). Labels in `DEFAULT_SETTINGS.packs` (code-managed): Kick-off 14 h, Preparation 16 h, Teams follow-up 10 h, Logistics 14 h, Event week 16 h, Closing 12 h — each with 7 tasks + Arabic descriptions; untick/edit hours/add tasks before sending; this week or next week. About two labels fill a coordinator's week.
+- Packages show in My tasks as one card with a checklist (tick = done), progress, and "Move to this week / Not needed" when left open after their week (`carryPack`). Tasks columns: `priority`, `pack`, `packWeek`.
+- **Priority** on every task: Urgent / Important / Normal (عاجل/مهم/عادي); tasks sort by it.
+- **Load check popup** when the person reaches 85%+ with the new work: now → after bar, people with room to pick instead, "Assign anyway".
+- **Edit a task** (✏️) for its creator or a manager of the project (`updateTask`).
+- Backend code pasted (Version 7 pending Ahmed's Deploy click); `setup()` run for the new columns.
