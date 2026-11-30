@@ -177,7 +177,7 @@ async function calendarEvents(fromIso, toIso) {
 async function sendMail({ to, subject, html, pdfBase64, pdfName }) {
   const t = await freshTokens();
   const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
-  const footer = '<hr><p style="color:#67635B;font-size:12px">GIE Pulse · <span dir="rtl">#كل_جهد_محسوب</span></p>';
+  const footer = '<hr><p style="color:#67635B;font-size:12px">GIE Pulse · Every hour, accounted for.</p>';
   const parts = [
     `From: ${t.email}`, `To: ${to}`, `Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
