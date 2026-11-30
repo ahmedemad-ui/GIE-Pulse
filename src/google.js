@@ -149,7 +149,7 @@ async function calendarEvents(fromIso, toIso) {
   const t = await freshTokens();
   const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
   url.search = new URLSearchParams({ timeMin: fromIso, timeMax: toIso, singleEvents: 'true', orderBy: 'startTime', maxResults: '500',
-    fields: 'items(id,summary,start,end,visibility,eventType,transparency,recurringEventId,organizer/self,attendees(self,responseStatus))' }).toString();
+    fields: 'items(id,summary,start,end,visibility,eventType,transparency,recurringEventId,organizer/self,attendees(self,responseStatus),hangoutLink,htmlLink,location,conferenceData(entryPoints(entryPointType,uri)))' }).toString();
   const res = await fetch(url, { headers: { Authorization: 'Bearer ' + t.access_token } });
   const json = await res.json();
   if (!res.ok) throw new Error(json.error?.message || 'calendar_error');
@@ -159,7 +159,10 @@ async function calendarEvents(fromIso, toIso) {
     const me = (e.attendees || []).find((a) => a.self);
     if (me) return me.responseStatus === 'accepted';
     return !!e.organizer?.self;                                         // created by me, no attendees list
-  }).map((e) => ({ id: e.id, title: e.summary || '', start: e.start.dateTime, end: e.end.dateTime, recurring: !!e.recurringEventId }));
+  }).map((e) => {
+    const video = e.hangoutLink || (e.conferenceData?.entryPoints || []).find((p) => p.entryPointType === 'video')?.uri || (/^https:\/\//.test(e.location || '') ? e.location : '');
+    return { id: e.id, title: e.summary || '', start: e.start.dateTime, end: e.end.dateTime, recurring: !!e.recurringEventId, join: video || '', open: e.htmlLink || '' };
+  });
   // merge overlaps so parallel meetings count once
   const merged = (list) => {
     const spans = list.map((e) => [Date.parse(e.start), Date.parse(e.end)]).sort((a, b) => a[0] - b[0]);
@@ -171,8 +174,8 @@ async function calendarEvents(fromIso, toIso) {
     if (cur) minutes += (cur[1] - cur[0]) / 60000;
     return Math.round(minutes / 6) / 10;
   };
-  // titles stay on this computer; the backend receives time + duration totals only
-  return { events: counted.map(({ title, ...rest }) => rest), totalHours: merged(counted), recurringHours: merged(counted.filter((e) => e.recurring)) };
+  // titles and links are shown only on this computer; the backend receives time + duration totals only
+  return { events: counted, totalHours: merged(counted), recurringHours: merged(counted.filter((e) => e.recurring)) };
 }
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';

@@ -105,10 +105,11 @@ function renderProject() {
 
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
-  const f = { title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'edit' };
+  const f = { title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const draw = (dlg, close) => {
-    const hrs = Number(f.hours) || s.sizes[f.size];
+    const isEv = f.size === 'event';
+    const hrs = isEv ? workDays(f.ev.start, f.ev.end || f.ev.start) * (s.eventHoursPerDay || 10) : Number(f.hours) || s.sizes[f.size];
     const now = f.assignee ? loadOf(f.assignee) : 0;
     const after = Math.round((now + hrs) / cap * 100);
     const name = f.assignee ? userBy(f.assignee).name : '';
@@ -124,16 +125,17 @@ function openAddTask(pre = {}) {
             <div class="seg mini">${[['view', 'View'], ['edit', 'Edit']].map(([k, l]) => `<button type="button" class="${f.access === k ? 'on' : ''}" data-acc="${k}">${l}</button>`).join('')}</div></div>
           <span class="muted" style="font-size:11.5px" dir="rtl">الملف بيتحفظ على الدرايف بتاعك إنت وبيتشير تلقائي. اللينكات اتأكد إن الشير بتاعها مفتوح ${f.access === 'edit' ? 'Edit' : 'View'} لناس GIE.</span>
         </div></div>
-      <span class="label">Size</span><div class="chips">${Object.keys(s.sizes).map((k) => `<button type="button" class="chip${f.size === k ? ' on' : ''}" data-size="${k}">${sizeName[k]} · ${s.sizes[k]} h</button>`).join('')}</div>
-      <div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+      <span class="label">Size</span><div class="chips">${Object.keys(s.sizes).map((k) => `<button type="button" class="chip${f.size === k ? ' on' : ''}" data-size="${k}">${sizeName[k]} · ${s.sizes[k]} h</button>`).join('')}<button type="button" class="chip firechip-btn${isEv ? ' on' : ''}" data-size="event">🔥 Event final days</button></div>
+      ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="fDue" type="date" value="${esc(f.due)}"></label></div>
-      ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}
+      ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}`}
       <label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r))).map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%</option>`; }).join('')}</select></label>
       ${f.assignee && after > 100 ? `<div class="note" style="background:var(--over-bg);color:#5C1F14;font-weight:500"><b>${esc(name)} is at ${Math.round(now / cap * 100)}%.</b> This task takes them to ${after}%. Sure?</div>` : ''}
       <button class="btn dark" type="button" id="fSave" style="min-height:48px">${f.assignee && after > 100 ? 'Assign anyway' : 'Add task'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours') draw(dlg, close); }; };
     bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
     bind('#fDesc', 'desc'); bind('#fLink', 'link');
+    bindEventFields(dlg, f.ev, () => draw(dlg, close));
     dlg.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { f.att.splice(Number(b.dataset.rm), 1); draw(dlg, close); }));
     dlg.querySelector('#fAddLink').onclick = () => {
       const url = f.link.trim(); if (!/^https:\/\//.test(url)) return toast('Paste a full link that starts with https://');
@@ -160,7 +162,12 @@ function openAddTask(pre = {}) {
     dlg.querySelector('#fSave').onclick = async () => {
       if (!f.title || !f.assignee) return toast('Add a task name and choose who does it');
       if (f.uploading) return toast('Wait for the upload to finish');
+      if (f.size === 'event' && !f.ev.start) return toast('Pick the event dates');
       close();
+      if (f.size === 'event') {
+        await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: S.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
+        toast('🔥 Event days added for ' + userBy(f.assignee).name); await loadDash(); return refresh();
+      }
       await ensureEditors(f.att, f.assignee);
       await call('createTask', { projectId: S.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att });
       toast('Task added'); await loadDash(); await refresh();

@@ -273,3 +273,23 @@ body.mode-leave .band .ecg{opacity:.5}
 .va select{max-width:130px}
 .brand{flex:none}
 @media (max-width:1180px){.who .dev{display:none}.brand span{display:none}}
+/* my task / outside work buttons */
+.btn.ghostlight{background:transparent;color:var(--night-txt);border:1px solid rgba(238,241,233,.25)}
+.btn.ghostlight:hover{border-color:var(--accent);color:var(--accent)}
+/* event final days: fire */
+.chip.firechip-btn{border-color:#FFC9A8;background:#FFF4EC;color:#B23A1E}
+.chip.firechip-btn.on{background:linear-gradient(90deg,#E8452C,#FF8A1F);border-color:transparent;color:#fff}
+.firebox{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:linear-gradient(180deg,#FFF8F2,#FFF1E6);border:1px solid #FFD5BC}
+.firetxt{background:linear-gradient(90deg,#E8452C,#FF8A1F,#FFB020);-webkit-background-clip:text;background-clip:text;color:transparent}
+.evcard{display:flex;align-items:center;gap:14px;padding:14px 18px;border-color:#FFC9A8;background:linear-gradient(100deg,#fff 55%,#FFF1E6)}
+.evcard .ico{font-size:24px;animation:flick 1.6s ease-in-out infinite;display:inline-block;transform-origin:50% 90%}
+/* meetings list inside the calendar card */
+.meetlist{display:flex;flex-direction:column;gap:2px;max-height:200px;overflow:auto;margin:2px -6px 0;padding:0 6px}
+.mrow{display:grid;grid-template-columns:92px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #F0EEE8;font-size:12.5px}
+.mrow.past{opacity:.5}
+.mrow.live{background:linear-gradient(90deg,rgba(201,242,106,.25),transparent);border-radius:8px;padding-left:6px}
+.mwhen{display:flex;flex-direction:column;line-height:1.25}.mwhen b{font:600 12px var(--num)}.mwhen span{color:var(--muted);font:11.5px var(--num)}
+.mtitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}.mtitle .rec{font-style:normal;color:var(--muted)}
+.join{font-size:12px;font-weight:600;text-decoration:none;color:#fff;background:#1A73E8;border-radius:8px;padding:5px 10px;white-space:nowrap}
+.mrow.live .join{background:var(--ink);color:var(--accent)}
+.openev{color:var(--muted);text-decoration:none;font-size:14px;padding:0 4px}

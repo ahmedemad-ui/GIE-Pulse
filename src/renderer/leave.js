@@ -5,7 +5,7 @@ const LEAVE_TYPES = {
   ot: { en: 'Overtime leave', ar: 'إجازة بدل أوفر تايم / إكسترا أورز', icon: '⏱', note: 'Time back for extra hours you already worked.' },
   annual: { en: 'Annual leave', ar: 'إجازة سنوية', icon: '🌴', note: 'Planned days off. Submit at least 3 days ahead.' },
   casual: { en: 'Casual leave', ar: 'إجازة عارضة', icon: '☕', note: 'Short notice. 7 days a year.' },
-  event: { en: 'Event final days', ar: 'أيام الإيفنت الأخيرة', icon: '🔥', note: 'The rush days before and during an event. Counted as long days.' }
+  event: { en: 'Event final days', ar: 'أيام الإيفنت الأخيرة', icon: '🔥', note: 'The rush days before and during an event. Counted as long days.' } // work, added from tasks — not a leave type
 };
 const STATUS = {
   pending: ['Waiting for approval', 'var(--work-t)', 'var(--work-bg)'], approved: ['Approved · confirm to notify HR', 'var(--calm-t)', 'var(--calm-bg)'],
@@ -47,7 +47,7 @@ function renderLeave() {
       <div class="row" style="justify-content:space-between;align-items:center"><span class="muted" style="font-size:12.5px">${L.type === 'event' ? 'Each event day counts as a long day (' + (st.eventHoursPerDay || 10) + ' h). No approval needed.' : 'Goes to the head of PMO for approval. You\'ll get a notification and an email.'}</span>
         <button class="btn dark" type="button" id="lvSubmit">${L.type === 'event' ? 'Add event days' : 'Send request'}</button></div>
     </section>`;
-  const pick = L.type ? '' : `<div class="leavegrid">${Object.keys(LEAVE_TYPES).map((k) => { const x = LEAVE_TYPES[k]; return `<button type="button" class="leavecard ${k === 'event' ? 'fire' : ''}" data-lt="${k}"><span class="ico" aria-hidden="true">${x.icon}</span><b>${esc(x.en)}</b><span class="ar" dir="rtl">${esc(x.ar)}</span><small>${k === 'casual' ? casualLeft + ' of ' + (st.casualPerYear || 7) + ' days left' : esc(x.note)}</small></button>`; }).join('')}</div>`;
+  const pick = L.type ? '' : `<div class="leavegrid">${['ot', 'annual', 'casual'].map((k) => { const x = LEAVE_TYPES[k]; return `<button type="button" class="leavecard ${k === 'event' ? 'fire' : ''}" data-lt="${k}"><span class="ico" aria-hidden="true">${x.icon}</span><b>${esc(x.en)}</b><span class="ar" dir="rtl">${esc(x.ar)}</span><small>${k === 'casual' ? casualLeft + ' of ' + (st.casualPerYear || 7) + ' days left' : esc(x.note)}</small></button>`; }).join('')}</div>`;
   const mine = (d.myLeaves || []).filter((l) => l.status !== 'cancelled');
   const list = `<section class="stack" style="gap:10px"><h3 class="sec">My requests</h3>${mine.length ? mine.map((l) => { const s = STATUS[l.status] || STATUS.pending; const x = LEAVE_TYPES[l.type] || {}; return `<div class="card leaverow ${l.type === 'event' ? 'fire' : ''}"><span class="ico" aria-hidden="true">${x.icon || ''}</span><div style="flex:1;min-width:0"><b>${esc(x.en || l.type)}</b>${String(l.late).toUpperCase() === 'TRUE' ? ' <span class="muted" style="font-size:12px">· late notice</span>' : ''}<div class="muted" style="font-size:13px">${esc(dRange(l))} · ${esc(l.days)} day${Number(l.days) === 1 ? '' : 's'}${l.reason ? ' · <span dir="auto">' + esc(l.reason) + '</span>' : ''}</div>${l.note ? `<div class="muted" style="font-size:12.5px" dir="auto">“${esc(l.note)}”</div>` : ''}</div>
       <span class="chipst" style="color:${s[1]};background:${s[2]}">${esc(s[0])}</span>
@@ -185,4 +185,26 @@ function leavePopups() {
       <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn link" type="button" data-close>Close</button><button class="btn dark" type="button" id="goLv">Open time off</button></div>`, (dlg, close) => { dlg.querySelector('#goLv').onclick = () => { close(); go('leave'); }; });
     d.notifications.forEach((n) => { if (n.kind === 'decision') n.read = true; }); call('markNotificationsRead').catch(() => {});
   }
+}
+
+/* ---------- event final days (work, added from tasks) ---------- */
+// Small shared form piece: from / to + live "N long days · H h" counter.
+function eventFields(E) {
+  const st = S.data.settings; const n = workDays(E.start, E.end || E.start); const per = st.eventHoursPerDay || 10;
+  return `<div class="firebox"><div class="row" style="gap:10px;flex-wrap:wrap">
+      <label class="stack" style="gap:6px;flex:1;min-width:140px"><span class="label">From</span><input class="field" type="date" id="evStart" value="${esc(E.start)}"></label>
+      <label class="stack" style="gap:6px;flex:1;min-width:140px"><span class="label">To</span><input class="field" type="date" id="evEnd" value="${esc(E.end || E.start)}" min="${esc(E.start)}"></label>
+      <div class="daysbox"><b>${n * per} h</b><span>${n} long day${n === 1 ? '' : 's'}</span></div></div>
+    <span class="muted" style="font-size:12px">Each event day counts ${per} h — the rush is real. <span dir="rtl">كل يوم إيفنت بيتحسب ${per} ساعات.</span></span></div>`;
+}
+function bindEventFields(root, E, redraw) {
+  const a = root.querySelector('#evStart'); const b = root.querySelector('#evEnd');
+  if (a) a.onchange = () => { E.start = a.value; if (!E.end || E.end < E.start) E.end = E.start; redraw(); };
+  if (b) b.onchange = () => { E.end = b.value; redraw(); };
+}
+function eventCard(l) {
+  const per = (S.data.settings.eventHoursPerDay || 10);
+  return `<article class="card evcard"><span class="ico" aria-hidden="true">🔥</span><div style="flex:1;min-width:0"><b class="firetxt">Event final days</b>${l.projectId ? ` <span class="pill" style="margin-left:6px">${esc(projectLabel(l.projectId))}</span>` : ''}
+    <div class="muted" style="font-size:13px">${esc(dRange(l))} · ${esc(l.days)} long day${Number(l.days) === 1 ? '' : 's'} · <b>${Number(l.days) * per} h</b> on your load</div>${l.reason ? `<div class="muted" style="font-size:12.5px" dir="auto">${esc(l.reason)}</div>` : ''}</div>
+    <button class="btn link" type="button" data-evcancel="${esc(l.id)}">Remove</button></article>`;
 }

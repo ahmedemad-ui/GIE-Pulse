@@ -45,7 +45,12 @@ Head gets a popup when someone is > 120%, > 100% two weeks in a row, or a PM is 
 - **0.4.0**:
   - Ground Robotics: click it → Minesweeper / Metal Monster open in a row right under the project list.
   - Attachments: uploads go to the **uploader's own Drive** (My Drive, no forced folder — they can move files anywhere; scope `drive.file`), auto-shared View/Edit (chosen in the task form) with the assignee + the uploader's domain. Pasted links show a reminder popup to set sharing. Nothing lands on Ahmed's Drive.
-  - **Time off** tab (everyone), calm "holiday" theme: Overtime leave (reason + date worked + who approved, Katatny selectable), Annual, Casual (7/year, balance shown), and **Event final days** 🔥 (fire label; each event day counts 10 h — setting `eventHoursPerDay`; no approval). Rule: annual/overtime need ≥ 3 days' notice, otherwise counted as casual (popup with X at date pick).
+  - **Time off** tab (everyone), calm "holiday" theme: Overtime leave (reason + date worked + who approved, Katatny selectable), Annual, Casual (7/year, balance shown).
+  - **Event final days** 🔥 are WORK, not leave (0.4.2): a size option when a PM adds a task (for someone on their project) and in **+ Add my task** (anyone, for themselves). From/To dates; each working day counts 10 h (`eventHoursPerDay`). Shown as a fire card in My tasks. Stored in the `Leaves` sheet as type `event` (shares the date logic).
+  - **+ Add my task** (0.4.2): anyone adds a task for themselves — project, size or event days, optional note.
+  - **Meetings card** (0.4.2): lists this week's meetings (day, time, title) with **Join** for Meet/Zoom links; titles stay on the computer, only totals go to the backend.
+  - **Drive editor check** (0.4.2): linked Docs/Sheets/Slides are checked for the assignee; if not Editor, a popup fixes it in one click (scope `drive`, internal app).
+  - **Mac** (0.4.1+): built as universal .dmg; update bar with "Download update" (same as Wasel — no Apple certificate, so no silent self-update). Rule: annual/overtime need ≥ 3 days' notice, otherwise counted as casual (popup with X at date pick).
   - **Requests** tab (head of PMO): approve/decline with a note → in-app notification + email to the person (from the head's Gmail). Person then presses **✓ Confirm** → formal Arabic email from their Gmail to HR (hasnaa.salah@gie.xyz) + the head (mkatatny@gie.xyz).
   - Leave submit also emails the head (from the requester's Gmail). Bell with notifications in the header; popups on open.
   - Approved leave lowers that week's capacity (8 h/day, Sun–Thu); event days add hours. Reports include "Event final days" in where-the-time-went.

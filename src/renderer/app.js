@@ -225,8 +225,9 @@ function renderTasks() {
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const first = (d.me.name || '').split(' ')[0];
   $('#titlebar').innerHTML = `<div><p>${greet}, ${esc(first)} · Week of ${esc(fmtDate(d.week))}</p><h1>Your week at a glance</h1></div>
-    <button class="btn light" type="button" id="btnLog">+ Log work outside tasks</button>`;
+    <div class="row" style="gap:8px"><button class="btn light" type="button" id="btnMine">+ Add my task</button><button class="btn ghostlight" type="button" id="btnLog">+ Outside work</button></div>`;
   $('#btnLog').onclick = openLogExtra;
+  $('#btnMine').onclick = () => openMyTask();
 
   const hist = d.myHistory || [];
   const two = hist.length >= 2 && hist[hist.length - 1] > 100 && hist[hist.length - 2] > 100;
@@ -268,9 +269,11 @@ function renderTasks() {
         <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Recurring (same time every day/week)</span><b class="mono">${r1(m.recurring)} h</b></div>
         <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Added during the week</span><b class="mono">${r1(m.added)} h</b></div>
         ${m.newText ? `<div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12px;padding:8px 10px">${esc(m.newText)}</div>` : ''}
+        ${meetingList(m.events)}
         <span class="muted" style="font-size:11px">${m.syncing ? 'Checking your calendar…' : m.syncedAt ? 'Synced ' + timeAgo(m.syncedAt) + ' · checks every 30 min' : 'Connect happens on first sync'}</span>
       </div>
     </div>
+    ${(d.myEvents || []).length ? `<div class="stack" style="gap:10px">${d.myEvents.map(eventCard).join('')}</div>` : ''}
     <h2 style="margin:8px 0 0;font-size:20px">To do this week</h2>
     ${tasks.length ? `<div class="grid g2">${tasks.map(taskCard).join('')}</div>` :
       `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
@@ -278,6 +281,7 @@ function renderTasks() {
   $('#btnSync').onclick = () => syncCalendar(false, true);
   $('#view').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => taskAction(b.dataset.id, b.dataset.act, b)));
   $('#view').querySelectorAll('.desc').forEach((p) => (p.onclick = () => p.classList.toggle('open')));
+  $('#view').querySelectorAll('[data-evcancel]').forEach((b) => (b.onclick = async () => { await call('cancelLeave', { id: b.dataset.evcancel }); toast('Event days removed'); await refresh(); }));
   $('#view').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { S.panel.opt = Number(b.dataset.opt); render(); }));
   $('#view').querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => { S.panel.why = b.dataset.why; render(); }));
   const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
@@ -425,6 +429,50 @@ function showNewTasks(list) {
   modal.onClose = () => call('markSeen').catch(() => {});
 }
 
+// This week's meetings from Google Calendar: day, time, title, and a Join button for Meet/Zoom links.
+function meetingList(events) {
+  if (!events || !events.length) return '';
+  const now = Date.now();
+  const list = events.slice().sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const tm = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `<div class="meetlist" role="list">${list.map((e) => { const past = Date.parse(e.end) < now; const live = Date.parse(e.start) <= now + 10 * 60000 && Date.parse(e.end) >= now;
+    return `<div class="mrow ${past ? 'past' : ''} ${live ? 'live' : ''}" role="listitem"><div class="mwhen"><b>${esc(day(e.start))}</b><span>${esc(tm(e.start))}–${esc(tm(e.end))}</span></div>
+      <div class="mtitle" dir="auto" title="${esc(e.title)}">${esc(e.title || 'Meeting')}${e.recurring ? ' <i class="rec" title="Recurring">↻</i>' : ''}</div>
+      ${e.join && !past ? `<a class="join" href="${esc(e.join)}" target="_blank" rel="noopener">${live ? 'Join now' : 'Join'}</a>` : e.open ? `<a class="openev" href="${esc(e.open)}" target="_blank" rel="noopener" aria-label="Open in Google Calendar">↗</a>` : ''}</div>`; }).join('')}</div>`;
+}
+
+// A task for yourself (coordinators too): title, project, size or event days, optional note.
+function openMyTask() {
+  const d = S.data; const st = d.settings;
+  const leaf = d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id)));
+  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', due: '', note: '', ev: { start: '', end: '' } };
+  const draw = (dlg, close) => {
+    const isEv = f.size === 'event';
+    dlg.querySelector('#myBody').innerHTML = `
+      <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="mTitle" value="${esc(f.title)}" placeholder="${isEv ? 'e.g. SeaPerch finals' : 'e.g. Prepare certificates'}"></label>
+      <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="mProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${String(f.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
+      <span class="label">Size</span><div class="chips">${Object.keys(st.sizes).map((k) => `<button type="button" class="chip${f.size === k ? ' on' : ''}" data-size="${k}">${sizeName[k]} · ${st.sizes[k]} h</button>`).join('')}<button type="button" class="chip firechip-btn${isEv ? ' on' : ''}" data-size="event">🔥 Event final days</button></div>
+      ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+        <label class="stack" style="gap:6px"><span class="label">Due <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mDue" type="date" value="${esc(f.due)}"></label></div>`}
+      <label class="stack" style="gap:6px"><span class="label">Note <span class="muted" style="font-weight:400">· optional</span></span><textarea class="field" id="mNote" dir="auto" rows="2" placeholder="أي ملاحظة لنفسك… (مش إجباري)">${esc(f.note)}</textarea></label>
+      <button class="btn dark" type="button" id="mSave" style="min-height:48px">${isEv ? 'Add event days' : 'Add to my tasks'}</button>`;
+    const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; }; };
+    bind('#mTitle', 'title'); bind('#mProj', 'projectId'); bind('#mHours', 'hours'); bind('#mDue', 'due'); bind('#mNote', 'note');
+    dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
+    bindEventFields(dlg, f.ev, () => draw(dlg, close));
+    dlg.querySelector('#mSave').onclick = async () => {
+      if (!f.title.trim() && !isEv) return toast('Give the task a name');
+      if (isEv && !f.ev.start) return toast('Pick the event dates');
+      close();
+      if (isEv) await call('addEventDays', { start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.projectId, note: [f.title.trim(), f.note.trim()].filter(Boolean).join(' — ') });
+      else await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [] });
+      toast(isEv ? '🔥 Event days added' : 'Added to your tasks'); await refresh();
+    };
+  };
+  modal(`<h2>My task</h2><p class="muted" style="margin:0;font-size:13px">Something you'll do yourself — it counts in your load.</p><div class="stack" id="myBody"></div>`, draw);
+}
+
 function openLogExtra() {
   const d = S.data; const L = S.log;
   const draw = (dlg, close) => {
@@ -461,7 +509,7 @@ async function syncCalendar(first, manual) {
       } else if (manual) toast('No new meetings');
     }
     localStorage.setItem(key, JSON.stringify(ids));
-    S.meet = { hours: res.totalHours, count: res.events.length, recurring: res.recurringHours, added: r1(res.totalHours - res.recurringHours), syncedAt: Date.now(), syncing: false, newText: text || S.meet.newText };
+    S.meet = { events: res.events, hours: res.totalHours, count: res.events.length, recurring: res.recurringHours, added: r1(res.totalHours - res.recurringHours), syncedAt: Date.now(), syncing: false, newText: text || S.meet.newText };
     if (!S.viewAs) { // your calendar never overwrites someone else's numbers
       await api('syncMeetings', { week: S.data.week, hours: res.totalHours, count: res.events.length, recurringHours: res.recurringHours });
       S.data = await api('load'); await saveCache(S.data);

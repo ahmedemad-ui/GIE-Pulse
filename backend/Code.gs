@@ -283,7 +283,8 @@ const ACTIONS = {
       mySummary: summary_(user.email, week, ctx),
       myHistory: lastWeeks_(4, s).map((w) => summary_(user.email, w, ctx).pct),
       newTasks,
-      myLeaves: ctx.leaves.filter((l) => String(l.email).toLowerCase() === user.email).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 30),
+      myEvents: ctx.leaves.filter((l) => String(l.email).toLowerCase() === user.email && l.type === 'event' && l.status === 'recorded' && String(l.end || l.start) >= week).sort((a, b) => String(a.start).localeCompare(String(b.start))),
+      myLeaves: ctx.leaves.filter((l) => String(l.email).toLowerCase() === user.email && l.type !== 'event').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 30),
       casualUsed: casualUsed_(user.email, ctx.leaves),
       notifications: rows_('Notifications').filter((n) => String(n.email).toLowerCase() === user.email).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 25)
         .map((n) => ({ id: n.id, title: n.title, body: n.body, kind: n.kind, refId: n.refId, createdAt: n.createdAt, read: n.read === true || String(n.read).toUpperCase() === 'TRUE' })),
@@ -300,7 +301,9 @@ const ACTIONS = {
   },
 
   createTask(user, t) {
-    if (!canManageProject_(user, t.projectId)) throw new Error('not_your_project');
+    // PMs assign on their projects; anyone can add a task for themselves (with an optional note)
+    const self = String(t.assignee || '').toLowerCase() === user.email;
+    if (!self && !canManageProject_(user, t.projectId)) throw new Error('not_your_project');
     const s = settings_();
     const hours = Number(t.hours) || s.sizes[t.size] || 3;
     const att = cleanAttachments_(t.attachments);
@@ -420,7 +423,7 @@ const ACTIONS = {
   // ---------- time off & event days ----------
   submitLeave(user, p) {
     const s = settings_();
-    const types = ['annual', 'casual', 'ot', 'event'];
+    const types = ['annual', 'casual', 'ot'];
     if (types.indexOf(p.type) < 0) throw new Error('bad_type');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.start)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.end || p.start))) throw new Error('bad_dates');
     const end = p.end || p.start; if (end < p.start) throw new Error('bad_dates');
@@ -437,9 +440,24 @@ const ACTIONS = {
     return { leave: rec, late, heads: heads_() };
   },
 
+  // Event final days are WORK, not leave: a PM adds them for someone on their project, or anyone adds them for themselves.
+  // Stored with the time-off rows only because they share dates; each working day counts eventHoursPerDay (10 h).
+  addEventDays(user, p) {
+    const email = String(p.email || user.email).toLowerCase();
+    if (email !== user.email && !canManageProject_(user, p.projectId)) throw new Error('not_your_project');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.start))) throw new Error('bad_dates');
+    const end = p.end || p.start; if (end < p.start) throw new Error('bad_dates');
+    const days = countWorkDays_(p.start, end); if (!days) throw new Error('no_work_days');
+    const rec = append_('Leaves', { id: uid_(), email, type: 'event', start: p.start, end, days, reason: String(p.note || '').slice(0, 600), otDate: '', otApprover: '', projectId: p.projectId || '', late: false, status: 'recorded', decidedBy: user.email, decidedAt: new Date().toISOString(), note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
+    if (email !== user.email) notify_(email, '🔥 Event final days · ' + p.start + (end !== p.start ? ' → ' + end : ''), 'Added by ' + user.name + ' · ' + days + ' long day' + (days > 1 ? 's' : ''), 'event', rec.id);
+    return rec;
+  },
+
   cancelLeave(user, p) {
     const l = rows_('Leaves').find((x) => x.id === p.id);
-    if (!l || String(l.email).toLowerCase() !== user.email || (l.status !== 'pending' && l.status !== 'recorded')) throw new Error('not_allowed');
+    const mine = l && String(l.email).toLowerCase() === user.email;
+    if (l && l.type === 'event' && l.status === 'recorded' && (mine || String(l.decidedBy).toLowerCase() === user.email)) { update_('Leaves', l._row, { status: 'cancelled' }); return true; }
+    if (!l || !mine || l.status !== 'pending') throw new Error('not_allowed');
     update_('Leaves', l._row, { status: 'cancelled' });
     return true;
   },
