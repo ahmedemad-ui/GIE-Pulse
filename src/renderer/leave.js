@@ -100,20 +100,20 @@ async function submitLeave(L) {
 async function confirmLeave(id) {
   const res = await call('confirmLeave', { id });
   const l = res.leave; const me = S.data.me; const x = LEAVE_TYPES[l.type];
-  const arType = { annual: 'إجازة سنوية', casual: 'إجازة عارضة', ot: 'إجازة بدل ساعات عمل إضافية (أوفر تايم)' }[l.type] || x.ar;
-  const daysAr = Number(l.days) === 1 ? 'يوم واحد' : Number(l.days) === 2 ? 'يومين' : l.days + ' أيام';
-  const html = `<div dir="rtl" style="font-family:'Segoe UI',Tahoma,Arial,sans-serif;color:#14201E;line-height:1.9;font-size:15px">
-    <p>الأستاذة/ حسناء صلاح — الموارد البشرية،<br>الأستاذ/ ${esc(res.decidedByName)} — مدير إدارة المشروعات،</p>
-    <p>تحية طيبة وبعد،</p>
-    <p>أتشرف بإحاطة سيادتكم علمًا بأنني سأحصل على <b>${esc(arType)}</b> لمدة <b>${esc(daysAr)}</b>، ${l.end && l.end !== l.start ? `من يوم <b>${esc(fmtDate(l.start))}</b> حتى يوم <b>${esc(fmtDate(l.end))}</b>` : `يوم <b>${esc(fmtDate(l.start))}</b>`}.</p>
-    ${l.type === 'ot' ? `<p>وذلك بدلًا عن ساعات عمل إضافية تمت بتاريخ <b>${esc(fmtDate(l.otDate))}</b>${res.approverName ? ` بموافقة أ/ ${esc(res.approverName)}` : ''}${l.reason ? `، وكانت لـ: ${esc(l.reason)}` : ''}.</p>` : l.reason ? `<p>السبب: ${esc(l.reason)}.</p>` : ''}
-    <p>وقد تمت الموافقة على الإجازة من أ/ <b>${esc(res.decidedByName)}</b>.</p>
-    <p>يرجى التفضل بالعلم والقبول،<br>وتفضلوا بقبول فائق الاحترام والتقدير.</p>
-    <p><b>${esc(me.name)}</b><br><span style="color:#6E7874">${esc(me.email)}</span></p>
-    <table dir="ltr" style="border-collapse:collapse;font-size:13px;margin-top:10px;color:#3F4B48">${[['Type', x.en], ['Dates', dRange(l)], ['Working days', l.days], l.otDate ? ['Overtime worked on', fmtDate(l.otDate)] : null, ['Approved by', res.decidedByName]].filter(Boolean).map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;color:#6E7874">${esc(k)}</td><td>${esc(String(v))}</td></tr>`).join('')}</table></div>`;
+  const enType = { annual: 'annual leave', casual: 'casual leave', ot: 'overtime compensation leave' }[l.type] || x.en.toLowerCase();
+  const n = Number(l.days); const daysEn = n === 1 ? 'one working day' : n + ' working days';
+  const when = l.end && l.end !== l.start ? `from <b>${esc(fmtDate(l.start))}</b> to <b>${esc(fmtDate(l.end))}</b>` : `on <b>${esc(fmtDate(l.start))}</b>`;
+  const html = `<div style="font-family:'Segoe UI',Arial,sans-serif;color:#14201E;line-height:1.7;font-size:15px">
+    <p>Dear Ms. Hasnaa Salah and Mr. ${esc(res.decidedByName)},</p>
+    <p>I would like to inform you that I will be taking <b>${esc(enType)}</b> for ${esc(daysEn)}, ${when}.</p>
+    ${l.type === 'ot' ? `<p>This leave is in compensation for extra working hours completed on <b>${esc(fmtDate(l.otDate))}</b>${res.approverName ? `, approved by ${esc(res.approverName)}` : ''}${l.reason ? ` — ${esc(l.reason)}` : ''}.</p>` : l.reason ? `<p>Reason: ${esc(l.reason)}.</p>` : ''}
+    <p>This leave has been approved by <b>${esc(res.decidedByName)}</b>, Head of the PMO.</p>
+    <p>Kindly note this in my records. Thank you for your kind understanding.</p>
+    <p>Best regards,<br><b>${esc(me.name)}</b><br><span style="color:#6E7874">${esc(me.email)}</span></p>
+    <table style="border-collapse:collapse;font-size:13px;margin-top:10px;color:#3F4B48">${[['Type', x.en], ['Dates', dRange(l)], ['Working days', l.days], l.otDate ? ['Overtime worked on', fmtDate(l.otDate)] : null, l.otDate && res.approverName ? ['Overtime approved by', res.approverName] : null, ['Leave approved by', res.decidedByName]].filter(Boolean).map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;color:#6E7874">${esc(k)}</td><td>${esc(String(v))}</td></tr>`).join('')}</table></div>`;
   if (S.viewAs) toast('Demo view — email not sent');
   else {
-    try { await window.pulse.sendReport({ to: [res.hr, res.decidedBy].filter(Boolean).join(','), subject: 'إخطار إجازة · ' + me.name + ' · ' + dRange(l), html }); toast('✓ HR and the head of PMO were notified'); }
+    try { await window.pulse.sendReport({ to: [res.hr, res.decidedBy].filter(Boolean).join(','), subject: 'Leave notice · ' + me.name + ' · ' + dRange(l), html }); toast('✓ HR and the head of PMO were notified'); }
     catch (e) { toast('Confirmed, but the email did not send: ' + (e.message || e)); }
   }
   await refresh();
