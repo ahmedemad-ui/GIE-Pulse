@@ -1,0 +1,15 @@
+{
+  "appId": "xyz.gie.pulse",
+  "appName": "GIE Pulse",
+  "webDir": "www",
+  "backgroundColor": "#0E1817",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#0E1817", "showSpinner": false, "launchAutoHide": true },
+    "GoogleAuth": {
+      "scopes": ["profile", "email", "https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/contacts.readonly", "https://www.googleapis.com/auth/contacts.other.readonly", "https://www.googleapis.com/auth/directory.readonly"],
+      "serverClientId": "__WEB_CLIENT_ID__",
+      "forceCodeForRefreshToken": false
+    }
+  }
+}

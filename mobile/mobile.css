@@ -1,0 +1,70 @@
+/* GIE Pulse — phone layout (Android). Same look as the desktop, arranged for one hand. */
+html.mobile, html.mobile body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+html.mobile body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+@media (max-width:760px){
+  .topbar{flex-wrap:wrap!important;padding:12px 16px!important;gap:10px!important}
+  .brand span{display:inline!important;font-size:13px}
+  .me{order:2;margin-left:auto}
+  .me .who{display:none}
+  #btnSignOut{display:none}
+  .nav{order:3;width:100%;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+  .nav::-webkit-scrollbar{display:none}
+  .nav button{flex:none;padding:9px 14px!important}
+  .va select{max-width:110px}
+  .backbtn{margin-left:16px}
+  .titlebar{padding:14px 16px 0!important;align-items:flex-start}
+  .titlebar h1{font-size:28px!important}
+  .titlebar .row{flex-wrap:wrap}
+  .content{padding:0 14px 40px!important;gap:16px}
+  .band{padding-bottom:118px}
+  .band .ecg{bottom:44px;height:64px}
+  .card{padding:16px 16px;border-radius:16px}
+  .big{font-size:28px}
+  .ring svg{width:80px;height:80px}
+  .task .actions{flex-wrap:wrap}
+  .modal{padding-top:calc(24px + env(safe-area-inset-top));align-items:flex-start}
+  .dialog{margin:0 10px;padding:20px;max-height:calc(100vh - 60px);border-radius:20px}
+  .dialog h2{font-size:19px;padding-right:44px}
+  .xpop{margin:-20px -20px 0;padding:20px}
+  .toast{left:12px;right:12px;transform:none;bottom:calc(16px + env(safe-area-inset-bottom))}
+  .bellpop{position:fixed;left:10px;right:10px;top:calc(64px + env(safe-area-inset-top));width:auto}
+  .leavebal{display:none}
+  .lvtabs{display:flex;width:100%}.lvtabs button{flex:1;justify-content:center;padding:0 8px}
+  .xhero{grid-template-columns:1fr;gap:14px;padding:20px;text-align:left}
+  .globe{width:92px;height:92px;position:absolute;right:14px;top:14px;opacity:.85}
+  .xbig{font-size:52px}
+  .xstats{min-width:0}
+  .reqgrid{grid-template-columns:1fr}
+  .dates .daysbox{width:100%}
+  .row.dates label{min-width:0!important;flex:1 1 45%!important}
+  .pvframe{height:430px}
+  .pvframe iframe{transform:scale(.42)}
+  .mrow{grid-template-columns:78px 1fr auto}
+  .prow{flex-wrap:wrap}
+  .seg{flex-wrap:wrap}
+  .between{flex-wrap:wrap}
+  .updatebar{flex-wrap:wrap;padding-top:calc(9px + env(safe-area-inset-top))}
+  .signin{padding:24px 20px calc(20px + env(safe-area-inset-bottom))!important;overflow:auto}
+  .signin header .mono{display:none!important}
+  .hero h1{font-size:44px!important}
+  .access{width:100%;padding:22px}
+  .signin main{gap:28px;align-content:center}
+  .signin footer{flex-direction:column;gap:4px}
+}
+/* opening screen: the floating pulse */
+#mSplash{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#0E1817;
+  background-image:radial-gradient(600px 300px at 50% 35%,rgba(201,242,106,.10),transparent 70%);transition:opacity .5s;font-family:"Segoe UI",system-ui,sans-serif}
+#mSplash.out{opacity:0;pointer-events:none}
+#mSplash .orb{position:relative;width:132px;height:132px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,rgba(20,32,30,.95),rgba(14,24,23,.6) 70%);animation:mbreathe 2.2s ease-in-out infinite}
+#mSplash .orb:before{content:"";position:absolute;inset:6px;border-radius:50%;border:1.5px solid rgba(201,242,106,.55);animation:mring 2.2s ease-out infinite}
+#mSplash svg{width:96px;height:56px;overflow:visible}
+#mSplash .line{fill:none;stroke:#C9F26A;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:220;stroke-dashoffset:220;animation:mdraw 1.6s ease-in-out infinite;filter:drop-shadow(0 0 6px rgba(201,242,106,.7))}
+#mSplash .msg{min-height:52px;text-align:center;padding:10px 18px;border-radius:14px;background:rgba(238,241,233,.06);color:#EEF1E9;transition:opacity .35s;max-width:86vw}
+#mSplash .msg b{display:block;font-weight:600;font-size:16px}#mSplash .msg span{display:block;font-size:14px;color:#C9F26A;margin-top:2px}
+#mSplash .by{font-size:11px;letter-spacing:.16em;color:#EEF1E9;opacity:.9}#mSplash .by em{font-style:normal;color:#C9F26A;font-weight:600}
+#mSplashStatus{font-size:11px;color:#93A19C}
+@keyframes mdraw{0%{stroke-dashoffset:220}60%{stroke-dashoffset:0}100%{stroke-dashoffset:-220}}
+@keyframes mbreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes mring{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.25);opacity:0}}
+/* developer credit stays visible on the phone, next to the avatar */
+@media (max-width:760px){ .me:after{content:"";} }

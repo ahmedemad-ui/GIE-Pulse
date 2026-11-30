@@ -1,0 +1,161 @@
+'use strict';
+/* GIE Pulse — Android bridge. Gives the same window.pulse the desktop app has, using
+   native Google sign-in (Capacitor) + direct Google API calls. The rest of the app is identical. */
+(function () {
+  const CFG = window.PULSE_MOBILE || {};
+  const Cap = window.Capacitor; const P = (Cap && Cap.Plugins) || {};
+  const GA = P.GoogleAuth;
+  const ALLOWED = ['gie.xyz', 'gie.ae', 'dsqr.xyz'];
+  document.documentElement.classList.add('mobile');
+
+  let T = null; // { accessToken, idToken, email, name, picture, at }
+  try { T = JSON.parse(localStorage.getItem('gp_m_tokens') || 'null'); } catch (e) { T = null; }
+  const save = () => { try { localStorage.setItem('gp_m_tokens', JSON.stringify(T)); } catch (e) { /* ignore */ } };
+  const jwt = (t) => { try { return JSON.parse(decodeURIComponent(escape(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return {}; } };
+  let ready = null;
+  const init = () => ready || (ready = GA ? GA.initialize({ clientId: CFG.web_client_id, scopes: CFG.scopes, grantOfflineAccess: false }).catch(() => {}) : Promise.resolve());
+
+  function take(r) {
+    const a = r.authentication || r;
+    const c = jwt(a.idToken || '');
+    T = { accessToken: a.accessToken, idToken: a.idToken, email: (r.email || c.email || (T && T.email) || '').toLowerCase(), name: r.name || r.displayName || c.name || (T && T.name), picture: r.imageUrl || c.picture || (T && T.picture), at: Date.now() };
+    save();
+  }
+  let refreshing = null;
+  async function fresh() {
+    if (!T) throw new Error('not_signed_in');
+    const exp = (jwt(T.idToken).exp || 0) * 1000;
+    if (exp - Date.now() > 120000 && Date.now() - T.at < 45 * 60000) return T;
+    await init();
+    if (!refreshing) refreshing = GA.refresh().then((r) => { T.accessToken = r.accessToken || T.accessToken; T.idToken = r.idToken || T.idToken; T.at = Date.now(); save(); })
+      .catch(async () => { const r = await GA.signIn(); take(r); }).finally(() => { refreshing = null; });
+    await refreshing; return T;
+  }
+  const auth = async () => ({ Authorization: 'Bearer ' + (await fresh()).accessToken });
+
+  async function backend(action, payload) {
+    const t = await fresh();
+    const safe = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll'].includes(action);
+    for (let i = 0; i < (safe ? 3 : 1); i++) {
+      try {
+        const res = await fetch(CFG.backend_url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ idToken: t.idToken, action, payload }) });
+        const txt = await res.text(); let j; try { j = JSON.parse(txt); } catch (e) { throw Object.assign(new Error('busy'), { retry: true }); }
+        if (!j.ok) throw Object.assign(new Error(j.error || 'backend_error'), { retry: /timed out|Service|busy|Exceeded/i.test(j.error || '') });
+        return j.data;
+      } catch (e) { if (safe && i < 2 && (e.retry || e.name === 'TypeError')) { await new Promise((r) => setTimeout(r, 700 * (i + 1) * (i + 1))); continue; } throw e; }
+    }
+  }
+  const b64 = (str) => btoa(unescape(encodeURIComponent(str)));
+  const b64url = (str) => b64(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  async function calendar(fromIso, toIso) {
+    const u = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+    u.search = new URLSearchParams({ timeMin: fromIso, timeMax: toIso, singleEvents: 'true', orderBy: 'startTime', maxResults: '500' }).toString();
+    const r = await fetch(u, { headers: await auth() }); const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || 'calendar_error');
+    const list = (j.items || []).filter((e) => { if (!e.start || !e.start.dateTime || !e.end || !e.end.dateTime) return false; if (e.visibility === 'private' || e.eventType === 'outOfOffice' || e.eventType === 'focusTime') return false; const me = (e.attendees || []).find((a) => a.self); if (me) return me.responseStatus === 'accepted'; return !!(e.organizer && e.organizer.self); })
+      .map((e) => { const v = e.hangoutLink || ((e.conferenceData && e.conferenceData.entryPoints) || []).filter((p) => p.entryPointType === 'video').map((p) => p.uri)[0] || (/^https:\/\//.test(e.location || '') ? e.location : ''); return { id: e.id, title: e.summary || '', start: e.start.dateTime, end: e.end.dateTime, recurring: !!e.recurringEventId, join: v || '', open: e.htmlLink || '' }; });
+    const merged = (l) => { const s = l.map((e) => [Date.parse(e.start), Date.parse(e.end)]).sort((a, b) => a[0] - b[0]); let m = 0, c = null; for (const x of s) { if (!c || x[0] > c[1]) { if (c) m += (c[1] - c[0]) / 60000; c = x.slice(); } else c[1] = Math.max(c[1], x[1]); } if (c) m += (c[1] - c[0]) / 60000; return Math.round(m / 6) / 10; };
+    return { events: list, totalHours: merged(list), recurringHours: merged(list.filter((e) => e.recurring)) };
+  }
+  async function sendMail({ to, cc, subject, html, pdfBase64, pdfName }) {
+    const t = await fresh(); const bd = 'gp_' + Math.random().toString(36).slice(2);
+    const lines = ['From: =?UTF-8?B?' + b64(t.name || t.email) + '?= <' + t.email + '>', 'To: ' + to].concat(cc ? ['Cc: ' + cc] : []).concat(['Subject: =?UTF-8?B?' + b64(subject) + '?=', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + bd + '"', '', '--' + bd, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', b64(html)]);
+    if (pdfBase64) lines.push('--' + bd, 'Content-Type: application/pdf; name="' + (pdfName || 'report.pdf') + '"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + (pdfName || 'report.pdf') + '"', '', pdfBase64);
+    lines.push('--' + bd + '--');
+    const raw = btoa(lines.join('\r\n').split('').map((c) => (c.charCodeAt(0) > 255 ? '?' : c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify({ raw }) });
+    if (!r.ok) throw new Error(((await r.json()).error || {}).message || 'gmail_error');
+    return true;
+  }
+  const driveId = (u) => { const m = String(u).match(/\/d\/([a-zA-Z0-9_-]{20,})/) || String(u).match(/[?&]id=([a-zA-Z0-9_-]{20,})/); return m ? m[1] : null; };
+  async function dapi(url, opts = {}) { const r = await fetch(url, Object.assign({}, opts, { headers: Object.assign({}, await auth(), opts.headers || {}) })); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.error && j.error.message) || 'drive_error'); return j; }
+  async function driveUpload({ name, mime, base64, access, shareWith }) {
+    const bd = 'gp_' + Math.random().toString(36).slice(2);
+    const bin = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const body = new Blob(['--' + bd + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify({ name }) + '\r\n--' + bd + '\r\nContent-Type: ' + (mime || 'application/octet-stream') + '\r\n\r\n', bin, '\r\n--' + bd + '--']);
+    const f = await dapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bd }, body });
+    const role = access === 'edit' ? 'writer' : 'reader';
+    const share = (perm) => dapi('https://www.googleapis.com/drive/v3/files/' + f.id + '/permissions?sendNotificationEmail=false', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(perm) }).then(() => true).catch(() => false);
+    const okD = await share({ type: 'domain', role, domain: T.email.split('@')[1], allowFileDiscovery: false });
+    let okU = 0; for (const e of (shareWith || []).filter(Boolean)) if (await share({ type: 'user', role, emailAddress: e })) okU++;
+    return { type: 'file', name: f.name, url: f.webViewLink, access: access === 'edit' ? 'edit' : 'view', shared: okD || okU > 0 };
+  }
+  async function driveCheck({ url, email }) {
+    const id = driveId(url); if (!id) return { id: null };
+    const f = await dapi('https://www.googleapis.com/drive/v3/files/' + id + '?supportsAllDrives=true&fields=name,capabilities(canShare)');
+    let perms = []; try { perms = (await dapi('https://www.googleapis.com/drive/v3/files/' + id + '/permissions?supportsAllDrives=true&fields=permissions(type,role,emailAddress,domain)')).permissions || []; } catch (e) { /* no rights */ }
+    const e = String(email || '').toLowerCase(); const dom = e.split('@')[1];
+    const m = perms.filter((p) => (p.type === 'user' && String(p.emailAddress).toLowerCase() === e) || (p.type === 'domain' && p.domain === dom) || p.type === 'anyone');
+    const best = m.some((p) => ['writer', 'fileOrganizer', 'organizer', 'owner'].includes(p.role)) ? 'editor' : m.some((p) => p.role === 'commenter') ? 'commenter' : m.length ? 'viewer' : 'none';
+    return { id, name: f.name, canEdit: best === 'editor', currentRole: best, canShare: !!(f.capabilities && f.capabilities.canShare) };
+  }
+  async function driveGrant({ url, email, role }) { const id = driveId(url); await dapi('https://www.googleapis.com/drive/v3/files/' + id + '/permissions?supportsAllDrives=true&sendNotificationEmail=false', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'user', role: role === 'reader' ? 'reader' : 'writer', emailAddress: email }) }); return true; }
+  let warmed = false;
+  async function contacts(q) {
+    const h = await auth(); const get = (u) => fetch(u, { headers: h }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+    if (!warmed) { warmed = true; await Promise.all([get('https://people.googleapis.com/v1/otherContacts:search?query=&readMask=names,emailAddresses'), get('https://people.googleapis.com/v1/people:searchContacts?query=&readMask=names,emailAddresses')]); }
+    q = encodeURIComponent(String(q || '').trim()); if (!q) return [];
+    const [o, m, d] = await Promise.all([get('https://people.googleapis.com/v1/otherContacts:search?pageSize=15&readMask=names,emailAddresses&query=' + q), get('https://people.googleapis.com/v1/people:searchContacts?pageSize=15&readMask=names,emailAddresses&query=' + q), get('https://people.googleapis.com/v1/people:searchDirectoryPeople?pageSize=15&readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&query=' + q)]);
+    const out = []; const seen = new Set();
+    const add = (p) => { const n = (p.names && p.names[0] && p.names[0].displayName) || ''; (p.emailAddresses || []).forEach((e) => { const x = String(e.value || '').toLowerCase(); if (x && !seen.has(x)) { seen.add(x); out.push({ name: n, email: x }); } }); };
+    [m.results, (d.people || []).map((p) => ({ person: p })), o.results].forEach((l) => (l || []).forEach((r) => add(r.person || {})));
+    return out.slice(0, 12);
+  }
+  // PDFs: made by the backend (no print-to-PDF on the phone); "save" opens the share sheet
+  async function reportPdf({ html, fileName, action }) {
+    const r = await backend('pdf', { html });
+    if (action === 'base64') return { base64: r.base64 };
+    const FS = P.Filesystem; const SH = P.Share;
+    const w = await FS.writeFile({ path: fileName || 'GIE-Pulse-report.pdf', data: r.base64, directory: 'CACHE' });
+    if (SH) await SH.share({ title: fileName, url: w.uri, dialogTitle: 'Save or send the PDF' }).catch(() => {});
+    return { saved: fileName };
+  }
+  // open links outside the app (Drive, Meet, …)
+  document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href^="http"]'); if (!a) return; e.preventDefault(); (P.Browser ? P.Browser.open({ url: a.href }) : window.open(a.href, '_system')); }, true);
+
+  // updates: a newer APK on GitHub -> the top bar offers it
+  const cbs = {};
+  async function checkUpdate() {
+    try {
+      const r = await fetch('https://api.github.com/repos/ahmedemad-ui/GIE-Pulse-downloads/releases/latest'); if (!r.ok) return; const rel = await r.json();
+      const latest = String(rel.tag_name || '').replace(/^v/, ''); const a = latest.split('.').map(Number); const c = String(CFG.version).split('.').map(Number);
+      let newer = false; for (let k = 0; k < 3; k++) { if ((a[k] || 0) !== (c[k] || 0)) { newer = (a[k] || 0) > (c[k] || 0); break; } }
+      const apk = (rel.assets || []).find((x) => /\.apk$/.test(x.name));
+      if (newer && apk && cbs.manual) cbs.manual({ version: latest, url: apk.browser_download_url });
+    } catch (e) { /* offline */ }
+  }
+  setTimeout(checkUpdate, 6000);
+
+  window.pulse = {
+    auth: {
+      status: async () => (T && T.idToken ? { signedIn: true, email: T.email, name: T.name, picture: T.picture } : { signedIn: false }),
+      signIn: async () => {
+        await init(); const r = await GA.signIn(); take(r);
+        if (!ALLOWED.includes(String(T.email).split('@')[1])) { T = null; save(); try { await GA.signOut(); } catch (e) { /* ignore */ } throw new Error('domain_not_allowed'); }
+        return { signedIn: true, email: T.email };
+      },
+      signOut: async () => { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } T = null; save(); return { signedIn: false }; }
+    },
+    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, contacts, reportPdf,
+    cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
+    splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },
+    version: async () => CFG.version,
+    onUpdateReady() {}, onUpdateAvailable() {}, onManualUpdate: (cb) => { cbs.manual = cb; },
+    downloadUpdate: (url) => (P.Browser ? P.Browser.open({ url }) : window.open(url, '_system')),
+    installUpdate() {}
+  };
+
+  // opening screen: the floating pulse + encouraging lines + DEVELOPED BY AHMED EMAD (same as desktop)
+  const lines = [['You\'ve got this.', 'إنت قدّها.'], ['Small steps, big weeks.', 'خطوة صغيرة كل يوم.. تعمل أسبوع كبير.'], ['Your effort counts.', 'تعبك محسوب ومتشاف.'], ['One task at a time.', 'تاسك ورا تاسك.. وهتخلص.'], ['Good things are on the way.', 'الحلو جاي.']];
+  const sp = document.createElement('div'); sp.id = 'mSplash';
+  sp.innerHTML = '<div class="orb"><svg viewBox="0 0 96 56"><path class="line" d="M2 30 H28 L34 30 L40 8 L50 50 L56 22 L62 30 H94"/></svg></div><div class="msg" id="mSplashMsg"></div><div class="by">DEVELOPED BY <em>AHMED EMAD</em></div><div id="mSplashStatus">Opening GIE Pulse…</div>';
+  const mount = () => {
+    document.body.appendChild(sp);
+    let i = Math.floor(Math.random() * lines.length); const el = document.getElementById('mSplashMsg');
+    const show = () => { el.innerHTML = '<b>' + lines[i][0] + '</b><span dir="rtl">' + lines[i][1] + '</span>'; }; show();
+    const t = setInterval(() => { el.style.opacity = 0; setTimeout(() => { i = (i + 1) % lines.length; show(); el.style.opacity = 1; }, 350); }, 2000);
+    setTimeout(() => { sp.classList.add('out'); setTimeout(() => { clearInterval(t); sp.remove(); }, 500); }, 5200);
+    if (P.SplashScreen) P.SplashScreen.hide().catch(() => {});
+  };
+  if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
+})();
