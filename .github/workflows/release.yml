@@ -69,6 +69,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
+          if [ -z "$WEB_CLIENT_ID" ] || [ -z "$KEYSTORE_B64" ]; then echo "::notice::Android sign-in client or signing key not set yet - skipping the APK"; exit 0; fi
           echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/release.keystore
           export KEYSTORE_FILE=$RUNNER_TEMP/release.keystore
           export VERSION=$(node -p "require('../package.json').version")
@@ -83,6 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
+          [ -f mobile/GIE-Pulse.apk ] || exit 0
           V=$(node -p "require('./package.json').version")
           for i in 1 2 3 4 5 6 7 8 9 10; do gh release view v$V --repo ahmedemad-ui/GIE-Pulse-downloads >/dev/null 2>&1 && break; sleep 30; done
           gh release view v$V --repo ahmedemad-ui/GIE-Pulse-downloads >/dev/null 2>&1 || gh release create v$V --repo ahmedemad-ui/GIE-Pulse-downloads --title "GIE Pulse $V" --notes "GIE Pulse $V"
