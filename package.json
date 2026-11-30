@@ -1,7 +1,7 @@
 {
   "name": "gie-pulse",
   "productName": "GIE Pulse",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "GIE Pulse — Make the invisible work visible.",
   "main": "src/main.js",
   "author": "Ahmed Emad <ahmed.emad@gie.xyz>",
@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/google.js && node --check src/renderer/app.js && node --check src/renderer/views.js && node --check src/renderer/reports.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/google.js && node --check src/renderer/app.js && node --check src/renderer/views.js && node --check src/renderer/leave.js && node --check src/renderer/reports.js",
     "dist": "electron-builder"
   },
   "dependencies": {
@@ -43,8 +43,10 @@
     },
     "mac": {
       "target": [{ "target": "dmg", "arch": ["universal"] }, { "target": "zip", "arch": ["universal"] }],
-      "icon": "build/icon.png",
-      "category": "public.app-category.productivity"
+      "icon": "build/icon-1024.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "GIE-Pulse-mac.${ext}",
+      "identity": null
     },
     "publish": [
       { "provider": "github", "owner": "ahmedemad-ui", "repo": "GIE-Pulse-downloads", "releaseType": "release" }
