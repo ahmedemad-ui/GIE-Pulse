@@ -59,7 +59,7 @@ function renderProject() {
       <div class="projnav"><div class="seg" style="display:inline-flex;flex-wrap:wrap">${top.map((p) => `<button type="button" class="${String(p.id) === activeTop ? 'on' : ''}" data-proj="${esc(p.id)}">${esc(p.name)}${kids(p.id).length ? ' <span aria-hidden="true" style="font-size:10px">▾</span>' : ''}</button>`).join('')}</div>
       ${tracks.length ? `<div class="subseg" role="group" aria-label="${esc(parent.name)} tracks"><span class="subhead">${esc(parent.name)}</span>${tracks.map((t) => `<button type="button" class="${String(t.id) === String(S.proj) ? 'on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>` : ''}</div></div>
     <button class="btn light" type="button" id="btnAdd">+ Add task</button>`;
-  $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { S.proj = leafOf(b.dataset.proj); render(); }));
+  $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { const to = leafOf(b.dataset.proj); if (to !== String(S.proj)) pushNav(); S.proj = to; render(); }));
   $('#btnAdd').onclick = () => openAddTask();
 
   const tasks = d.managedTasks.filter((t) => String(t.projectId) === String(S.proj));
@@ -166,11 +166,11 @@ function openAddTask(pre = {}) {
       close();
       if (f.size === 'event') {
         await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: S.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
-        toast('🔥 Event days added for ' + userBy(f.assignee).name); await loadDash(); return refresh();
+        toast('🔥 Event days added for ' + userBy(f.assignee).name); return refresh();
       }
       await ensureEditors(f.att, f.assignee);
       await call('createTask', { projectId: S.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att });
-      toast('Task added'); await loadDash(); await refresh();
+      toast('Task added'); await refresh();
     };
   };
   modal(`<h2>New task · ${esc(projectLabel(S.proj))}</h2><div class="stack" id="addBody"></div>`, draw);
@@ -182,7 +182,7 @@ function renderDepartment() {
   $('#titlebar').innerHTML = `<div><p>${head ? 'Everyone in the PMO' : 'People on your projects'} · week of ${esc(fmtDate(S.data.week))}</p><h1>${head ? 'PMO department' : 'Team load'}</h1></div>
     <div class="seg">${[['week', 'This week'], ['month', 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${S.dashPeriod === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div>`;
   $('#titlebar').querySelectorAll('[data-period]').forEach((b) => (b.onclick = () => { S.dashPeriod = b.dataset.period; render(); }));
-  if (!S.dash) { $('#view').innerHTML = '<div class="card empty">Loading…</div>'; loadDash().then(render); return; }
+  if (!S.dash) { $('#view').innerHTML = `<div class="card empty">${S.dashFailed ? 'Could not load the team right now. <button class="btn small" type="button" id="dashRetry">Try again</button>' : 'Loading…'}</div>`; const r = $('#dashRetry'); if (r) r.onclick = () => { S.dashFailed = false; loadDash().then(render); }; else loadDash().then(render); return; }
 
   const all = S.dash.people;
   const pms = all.filter((p) => p.roles.includes('pm'));

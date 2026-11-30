@@ -32,7 +32,7 @@ function renderLeave() {
   const late = (L.type === 'annual' || L.type === 'ot') && L.start && leadDays(L.start) < (st.leaveNoticeDays || 3);
   const t = LEAVE_TYPES[L.type];
   const form = !L.type ? '' : `<section class="card float stack leaveform ${L.type === 'event' ? 'fire' : ''}" style="gap:14px">
-      <div class="between"><div><span class="label">${t.icon} ${esc(t.en)}</span><div class="ar muted" dir="rtl" style="font-size:13px">${esc(t.ar)}</div></div><button class="btn link" type="button" id="lvClose">Change type</button></div>
+      <div class="between"><div><span class="label">${t.icon} ${esc(t.en)}</span><div class="ar muted" dir="rtl" style="font-size:13px">${esc(t.ar)}</div></div><button class="btn small" type="button" id="lvClose">← Change type</button></div>
       <div class="row" style="gap:12px;flex-wrap:wrap">
         <label class="stack" style="gap:6px;flex:1;min-width:160px"><span class="label">From</span><input class="field" type="date" id="lvStart" value="${esc(L.start)}" min="${L.type === 'event' ? '' : todayYmd()}"></label>
         <label class="stack" style="gap:6px;flex:1;min-width:160px"><span class="label">To</span><input class="field" type="date" id="lvEnd" value="${esc(L.end || L.start)}" min="${esc(L.start || todayYmd())}"></label>
@@ -55,10 +55,10 @@ function renderLeave() {
       ${l.status === 'pending' || l.status === 'recorded' ? `<button class="btn link" type="button" data-cancel="${esc(l.id)}">Cancel</button>` : ''}</div>`; }).join('') : '<div class="card empty">No requests yet.</div>'}</section>`;
   $('#view').innerHTML = `<div class="stack" style="gap:22px">${pick}${form}${list}</div>`;
 
-  $('#view').querySelectorAll('[data-lt]').forEach((b) => (b.onclick = () => { S.lv = { type: b.dataset.lt, start: '', end: '', reason: '', otDate: '', otApprover: '', projectId: '' }; render(); }));
+  $('#view').querySelectorAll('[data-lt]').forEach((b) => (b.onclick = () => { pushNav(); S.lv = { type: b.dataset.lt, start: '', end: '', reason: '', otDate: '', otApprover: '', projectId: '' }; render(); }));
   const on = (id, k, rerender) => { const el = $(id); if (el) el.oninput = el.onchange = () => { L[k] = el.value; if (k === 'start' && (!L.end || L.end < L.start)) L.end = L.start; if (rerender) { renderLeave(); if (k === 'start') lateNotice(L); } }; };
   on('#lvStart', 'start', true); on('#lvEnd', 'end', true); on('#lvOtDate', 'otDate'); on('#lvAppr', 'otApprover'); on('#lvProj', 'projectId'); on('#lvReason', 'reason');
-  const close = $('#lvClose'); if (close) close.onclick = () => { S.lv = null; render(); };
+  const close = $('#lvClose'); if (close) close.onclick = () => goBack();
   const sub = $('#lvSubmit'); if (sub) sub.onclick = () => submitLeave(L);
   $('#view').querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = async () => { await call('cancelLeave', { id: b.dataset.cancel }); await refresh(); }));
   $('#view').querySelectorAll('[data-confirm]').forEach((b) => (b.onclick = () => confirmLeave(b.dataset.confirm)));
@@ -154,7 +154,7 @@ async function decide(id, decision) {
     window.pulse.sendReport({ to: res.email, subject: (ok ? 'Leave approved' : 'Leave not approved') + ' · ' + dRange(l), html }).catch(() => {});
   }
   toast(ok ? 'Approved — they were notified' : 'Declined — they were notified');
-  S.req = null; await refresh();
+  await refresh();
 }
 
 /* ---------- notifications bell ---------- */

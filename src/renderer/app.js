@@ -67,10 +67,24 @@ function modal(html, onMount) {
   return close;
 }
 // Every backend call goes through here, so "View as" (super admin, for demos) applies everywhere.
-function api(action, payload = {}) { return window.pulse.api(action, S.viewAs ? Object.assign({}, payload, { _viewAs: S.viewAs }) : payload); }
+function api(action, payload = {}) {
+  // thin progress line at the top while the backend works, so every click shows it was heard
+  S.busy = (S.busy || 0) + 1; document.body.classList.add('busy');
+  const done = () => { S.busy = Math.max((S.busy || 1) - 1, 0); if (!S.busy) document.body.classList.remove('busy'); };
+  const p = window.pulse.api(action, S.viewAs ? Object.assign({}, payload, { _viewAs: S.viewAs }) : payload);
+  p.then(done, done);
+  return p;
+}
 const saveCache = (data) => (S.viewAs ? Promise.resolve() : window.pulse.cache.set(data));
-async function call(action, payload) {
-  try { return await api(action, payload); }
+// Changes come back WITH the fresh page data in the same request — one round trip instead of two.
+const READ_ONLY = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll', 'markNotificationsRead', 'markSeen'];
+async function call(action, payload = {}) {
+  try {
+    if (READ_ONLY.includes(action)) return await api(action, payload);
+    const r = await api(action, Object.assign({}, payload, { _withLoad: true }));
+    if (r && r.load) { S.data = r.load; S._fresh = Date.now(); saveCache(S.data); if (S.viewAs && S.allLoads) S.allLoads[S.viewAs] = r.load; return r.result; }
+    return r;
+  }
   catch (e) { toast('Something went wrong: ' + (e.message || e)); throw e; }
 }
 function weekRange() {
@@ -121,18 +135,27 @@ async function startApp() {
 }
 
 async function refresh() {
-  S.data = await call('load'); await saveCache(S.data);
-  if (S.view !== 'tasks' && S.view !== 'reports') await loadDash();
+  // after a change, call() already brought the new data back; only fetch if it didn't
+  if (!(S._fresh && Date.now() - S._fresh < 2000)) { S.data = await call('load'); await saveCache(S.data); }
+  S._fresh = 0;
   render();
+  // team numbers refresh quietly in the background; the page never waits for them
+  if ((has('pm') || has('head')) && (S.view === 'project' || S.view === 'department' || S.dash)) loadDash().then(() => { if (S.view === 'project' || S.view === 'department') render(); });
+  if (S.view === 'requests') { S.req = null; render(); }
 }
 
 async function loadDash() {
   if (!(has('pm') || has('head'))) return;
-  try { S.dash = await api('getDashboard', { weeks: 4 }); } catch (e) { S.dash = null; }
+  if (S.dashP) return S.dashP; // already loading: share it
+  const who = S.viewAs; // ignore an answer that arrives after switching "View as"
+  const p = (async () => { try { const d = await api('getDashboard', { weeks: 4 }); if (S.viewAs === who) { S.dash = d; S.dashFailed = false; } } catch (e) { if (S.viewAs === who) { S.dash = null; S.dashFailed = true; } } finally { if (S.dashP === p) S.dashP = null; } })();
+  S.dashP = p;
+  return S.dashP;
 }
 
 function showApp() {
   $('#signin').hidden = true; $('#app').hidden = false;
+  if (!views().some(([k]) => k === S.view)) S.view = views()[0][0];
   const me = S.data.me;
   $('#meName').textContent = me.name || me.email;
   $('#meRole').textContent = me.roles.includes('superadmin') ? 'Super admin' : me.roles.includes('head') ? 'Head of PMO' : me.roles.includes('pm') ? 'Project manager' : 'Coordinator';
@@ -167,42 +190,78 @@ function viewAsBar() {
   const users = (S.data.users || []).filter((u) => String(u.email).toLowerCase() !== S.realMe.email);
   box.innerHTML = `<label class="va"><span>View as</span><select id="vaSel" aria-label="View the app as"><option value="">Me</option>${users.map((u) => `<option value="${esc(String(u.email).toLowerCase())}" ${S.viewAs === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>`;
   $('#vaSel').onchange = async (e) => {
-    S.viewAs = e.target.value || null; S.dash = null; S.proj = null; S.open = null; S.panel = null;
+    if (!S.viewAs) S.ownData = S.data; // remember your own view for an instant way back
+    S.viewAs = e.target.value || null; S.nav = []; S.dash = null; S.proj = null; S.open = null; S.panel = null;
     document.body.classList.toggle('viewing-as', !!S.viewAs);
     toast(S.viewAs ? 'Viewing as ' + userBy(S.viewAs).name : 'Back to your own view');
-    S.data = await call('load'); if (!S.viewAs) await saveCache(S.data);
-    if (has('pm') || has('head')) await loadDash();
-    if (!views().some(([k]) => k === S.view)) S.view = 'tasks';
+    // instant: use the prefetched view, then refresh it quietly
+    const cached = S.viewAs ? (S.allLoads || {})[S.viewAs] : S.ownData;
+    if (cached) { S.data = cached; } else { S.data = await call('load'); }
+    if (!views().some(([k]) => k === S.view)) S.view = views()[0][0];
     showApp();
+    const who = S.viewAs; S.req = null; S.dashP = null;
+    call('load').then((fresh) => { if (S.viewAs !== who) return; S.data = fresh; if (S.viewAs) (S.allLoads = S.allLoads || {})[S.viewAs] = fresh; else saveCache(fresh); render(); }).catch(() => {});
+    if (has('pm') || has('head')) loadDash().then(() => { if (S.view === 'project' || S.view === 'department') render(); });
   };
 }
 
 async function afterVisible() {
-  await syncCalendar(true);
-  setInterval(() => syncCalendar(false), 30 * 60 * 1000);
   const d = S.data;
   if (d.newTasks && d.newTasks.length) showNewTasks(d.newTasks);
   else call('markSeen').catch(() => {});
-  if (has('pm') || has('head')) { await loadDash(); managerAlerts(); }
   setTimeout(leavePopups, 900);
+  // everything else warms up in the background so clicks later are instant
+  if (role() !== 'head') { syncCalendar(true); setInterval(() => syncCalendar(false), 30 * 60 * 1000); }
+  if (has('pm') || has('head')) loadDash().then(() => { managerAlerts(); if (S.view === 'department' || S.view === 'project') render(); });
+  if (has('head')) api('leaveRequests').then((r) => { S.req = r; }).catch(() => {});
+  if ((S.realMe || d.me).roles.includes('superadmin')) prefetchAll();
 }
+function prefetchAll() { return api('loadAll').then((m) => { S.allLoads = m; }).catch(() => {}); }
 
 /* ---------- navigation ---------- */
-function views() {
-  const v = [['tasks', 'My tasks']];
-  if (has('pm')) v.push(['project', 'My project']);
-  if (has('head')) v.push(['department', 'Department']);
-  else if (has('pm')) v.push(['department', 'Team load']);
-  if (has('pm') || has('head')) v.push(['reports', 'Reports']);
-  v.push(['leave', 'Time off']);
-  if (has('head')) v.push(['requests', 'Requests' + (S.data && S.data.pendingLeaves ? ` <span class="navbadge">${S.data.pendingLeaves}</span>` : '')]);
-  return v;
+// Tabs follow each person's position:
+//   Head of PMO   → Department · Requests · Reports (he approves; he has no tasks or time off here)
+//   Project mgr   → My tasks · My project · Team load · Reports · Time off
+//   Coordinator   → My tasks · Time off
+//   Super admin   → everything
+function role() {
+  const r = (S.data && S.data.me.roles) || [];
+  if (r.includes('superadmin')) return 'admin';
+  if (r.includes('head') && !r.includes('pm') && !r.includes('coordinator')) return 'head';
+  if (r.includes('pm')) return 'pm';
+  return 'coordinator';
 }
-async function go(view) {
-  S.view = view; S.panel = null;
-  if ((view === 'project' || view === 'department') && !S.dash) await loadDash();
+function views() {
+  const badge = S.data && S.data.pendingLeaves ? ` <span class="navbadge">${S.data.pendingLeaves}</span>` : '';
+  return {
+    head: [['department', 'Department'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
+    pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['reports', 'Reports'], ['leave', 'Time off']],
+    coordinator: [['tasks', 'My tasks'], ['leave', 'Time off']],
+    admin: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Department'], ['reports', 'Reports'], ['leave', 'Time off'], ['requests', 'Requests' + badge]]
+  }[role()];
+}
+/* ---------- navigation with Back ---------- */
+// Every move (tab, project, leave type…) remembers where you were, so "← Back" (or Esc / Alt+← / mouse back) returns there.
+function snapshot() { return { view: S.view, lv: S.lv ? JSON.parse(JSON.stringify(S.lv)) : null, proj: S.proj, report: S.report ? Object.assign({}, S.report, { preview: null }) : S.report }; }
+function pushNav() { S.nav = S.nav || []; S.nav.push(snapshot()); if (S.nav.length > 30) S.nav.shift(); }
+function goBack() {
+  if (S.bellOpen) { S.bellOpen = false; return bell(); }
+  if ($('#modalRoot').innerHTML) { const x = $('#modalRoot').querySelector('[data-close]'); if (x) x.click(); return; }
+  const prev = (S.nav || []).pop(); if (!prev) return;
+  S.view = prev.view; S.lv = prev.lv; S.proj = prev.proj; if (prev.report) S.report = prev.report; S.panel = null;
   render();
 }
+function go(view) {
+  if (view !== S.view) pushNav();
+  S.view = view; S.panel = null;
+  render(); // show the page right away; data fills in when it arrives
+  if ((view === 'project' || view === 'department') && !S.dash) loadDash().then(() => { if (S.view === view) render(); });
+}
+document.addEventListener('keydown', (e) => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '');
+  if (e.key === 'Escape' || (e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !typing)) { if (e.key !== 'Escape' || !$('#modalRoot').innerHTML || true) { goBack(); e.preventDefault(); } }
+});
+window.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); goBack(); } });
 function render() {
   if (!S.data) return;
   const nav = $('#nav');
@@ -215,6 +274,7 @@ function render() {
   $('#bandEcg').setAttribute('d', leaveMode ? waveD(9, 6) : ecgPath(50, 38, 8, 300));
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
   bell();
+  const bb = $('#backBtn'); if (bb) { bb.hidden = !(S.nav && S.nav.length); bb.onclick = goBack; }
   ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports, leave: renderLeave, requests: renderRequests }[S.view] || renderTasks)();
 }
 
@@ -511,8 +571,7 @@ async function syncCalendar(first, manual) {
     localStorage.setItem(key, JSON.stringify(ids));
     S.meet = { events: res.events, hours: res.totalHours, count: res.events.length, recurring: res.recurringHours, added: r1(res.totalHours - res.recurringHours), syncedAt: Date.now(), syncing: false, newText: text || S.meet.newText };
     if (!S.viewAs) { // your calendar never overwrites someone else's numbers
-      await api('syncMeetings', { week: S.data.week, hours: res.totalHours, count: res.events.length, recurringHours: res.recurringHours });
-      S.data = await api('load'); await saveCache(S.data);
+      await call('syncMeetings', { week: S.data.week, hours: res.totalHours, count: res.events.length, recurringHours: res.recurringHours }); // brings fresh data back
     }
   } catch (e) {
     S.meet.syncing = false;

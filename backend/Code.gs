@@ -90,6 +90,7 @@ function setup() {
   });
   const users = ss.getSheetByName('Users');
   if (users.getLastRow() === 1) SEED_USERS.forEach((u) => users.appendRow([u[0], u[1], u[2], u[3], '', '', false, true]));
+  MEMO = {};
   const projects = ss.getSheetByName('Projects');
   if (projects.getLastRow() === 1) SEED_PROJECTS.forEach((p) => projects.appendRow([uid_(), p[0], p[1], '', '', p[2], '', '', '', '', true]));
   // sub-projects (tracks), e.g. Ground Robotics -> Minesweeper / Metal Monster
@@ -109,6 +110,7 @@ function setup() {
 /* ------------------------------------------------------------------ http */
 
 function doPost(e) {
+  MEMO = {}; // fresh per request
   try {
     const body = JSON.parse(e.postData.contents);
     const who = verify_(body.idToken);
@@ -122,7 +124,9 @@ function doPost(e) {
     }
     const fn = ACTIONS[body.action];
     if (!fn) throw new Error('unknown_action');
-    const data = fn(user, body.payload || {});
+    const payload = body.payload || {};
+    let data = fn(user, payload);
+    if (payload._withLoad && body.action !== 'load') data = { result: data, load: ACTIONS.load(user) };
     return json_({ ok: true, data });
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
@@ -153,9 +157,12 @@ function verify_(idToken) {
 /* ------------------------------------------------------------------ sheet helpers */
 
 function sheet_(name) { return SpreadsheetApp.getActive().getSheetByName(name); }
+// Each sheet is read once per request (it used to be read several times — slow).
+let MEMO = {};
 function rows_(name) {
+  if (MEMO[name]) return MEMO[name];
   const sh = sheet_(name); const v = sh.getDataRange().getValues(); const head = v.shift();
-  return v.map((r, i) => { const o = { _row: i + 2 }; head.forEach((h, j) => { o[h] = norm_(h, r[j]); }); return o; });
+  return (MEMO[name] = v.map((r, i) => { const o = { _row: i + 2 }; head.forEach((h, j) => { o[h] = norm_(h, r[j]); }); return o; }));
 }
 // Sheets turns '71789433' into a number and '2026-11-29' into a Date on append, whatever the format.
 // Normalise back so ids/weeks always compare as text.
@@ -167,11 +174,13 @@ function norm_(key, v) {
   return v;
 }
 function append_(name, obj) {
+  delete MEMO[name];
   // leading apostrophe keeps ids/dates as plain text in the sheet
   sheet_(name).appendRow(TABS[name].map((h) => { const v = obj[h]; if (v === undefined) return ''; return (typeof v === 'string' && (ID_KEYS.indexOf(h) >= 0 || DAY_KEYS.indexOf(h) >= 0) && v) ? "'" + v : v; }));
   return obj;
 }
 function update_(name, row, obj) {
+  delete MEMO[name];
   const sh = sheet_(name);
   TABS[name].forEach((h, j) => { if (obj[h] === undefined) return; const v = obj[h]; sh.getRange(row, j + 1).setValue((typeof v === 'string' && (ID_KEYS.indexOf(h) >= 0 || DAY_KEYS.indexOf(h) >= 0) && v) ? "'" + v : v); });
 }
@@ -290,6 +299,17 @@ const ACTIONS = {
         .map((n) => ({ id: n.id, title: n.title, body: n.body, kind: n.kind, refId: n.refId, createdAt: n.createdAt, read: n.read === true || String(n.read).toUpperCase() === 'TRUE' })),
       pendingLeaves: (user.is('head') || user.is('superadmin')) ? ctx.leaves.filter((l) => l.status === 'pending').length : 0
     };
+  },
+
+  // Super admin "View as": everyone's view in one request, so switching people is instant.
+  loadAll(user) {
+    if (!user.is('superadmin')) throw new Error('not_allowed');
+    const out = {};
+    rows_('Users').filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE').forEach((u) => {
+      const e = String(u.email).toLowerCase(); if (e === user.email) return;
+      try { out[e] = ACTIONS.load(getUser_(e, { name: u.name, picture: '' })); } catch (err) { /* skip */ }
+    });
+    return out;
   },
 
   markSeen(user) { update_('Users', user._row, { lastSeen: new Date().toISOString() }); return true; },
@@ -544,6 +564,7 @@ function seedDemo() {
   removeDemo();
   const users = sheet_('Users');
   DEMO.forEach((u) => users.appendRow([u[0], u[1], u[2], u[3], '', '', false, true]));
+  MEMO = {};
   const s = settings_(); const weeks = lastWeeks_(4, s);
   const P = {}; rows_('Projects').forEach((p) => { P[p.name] = p.id; });
   const pm = 'ahmed.emad@gie.xyz';
@@ -577,5 +598,6 @@ function removeDemo() {
   [['Users', 'email'], ['Tasks', 'assignee'], ['Meetings', 'email'], ['ExtraWork', 'email'], ['TimeRequests', 'requester'], ['Leaves', 'email'], ['Notifications', 'email']].forEach(([tab, key]) => {
     const list = rows_(tab).filter((r) => emails.indexOf(String(r[key]).toLowerCase()) >= 0).map((r) => r._row).sort((a, b) => b - a);
     list.forEach((row) => sheet_(tab).deleteRow(row));
+    delete MEMO[tab];
   });
 }
