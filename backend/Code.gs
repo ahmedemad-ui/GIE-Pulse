@@ -13,7 +13,7 @@ const SUPER_ADMIN = 'ahmed.emad@gie.xyz';
 const TABS = {
   Users: ['email', 'name', 'roles', 'bdShare', 'photo', 'lastSeen', 'hashtagsOff', 'active', 'title'],
   Projects: ['id', 'name', 'type', 'start', 'end', 'managers', 'teams', 'participants', 'partners', 'judges', 'active', 'parent'],
-  Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week', 'desc', 'attachments'],
+  Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week', 'desc', 'attachments', 'priority', 'pack', 'packWeek'],
   TimeRequests: ['id', 'taskId', 'requester', 'kind', 'fromHours', 'toHours', 'reason', 'note', 'status', 'decidedBy', 'decidedAt', 'createdAt'],
   ExtraWork: ['id', 'email', 'type', 'hours', 'projectId', 'date', 'week'],
   Meetings: ['email', 'week', 'hours', 'count', 'recurringHours', 'syncedAt'],
@@ -48,6 +48,64 @@ const DEFAULT_SETTINGS = {
   leaveNoticeDays: 3,
   eventHoursPerDay: 12, // each event final day counts as a long day
   alerts: { pmWhenOver: 100, headWhenOver: 120, headWhenWeeksOver: 2, headWhenPmOver: 100 },
+  // Weekly packages: one label = a whole week of work for one project, assigned in one go.
+  // [task, hours, what it means (Arabic)]. Sized so two packages fill a coordinator's week next to meetings.
+  packs: {
+    kickoff: { name: 'Kick-off', ar: 'البداية', color: '#2F9E74', tasks: [
+      ['Kick-off meeting with partners', 3, 'اجتماع البداية مع الشركاء: الهدف، الجمهور، المواعيد، ومين مسؤول عن إيه. ابعت محضر الاجتماع في نفس اليوم.'],
+      ['Project timeline & milestones', 3, 'خطة زمنية للمشروع بالمراحل والمواعيد المهمة على شيت واحد، ومتشيرة مع الفريق والمانجر.'],
+      ['Stakeholders & contacts sheet', 2, 'شيت فيه كل الشركاء والرعاة والحكام: الاسم، الدور، الإيميل، الموبايل، وآخر تواصل.'],
+      ['Registration form setup', 2, 'فورم التسجيل: البيانات المطلوبة، شروط المشاركة، ورسالة التأكيد اللي بتوصل للفرق.'],
+      ['Project folder on Drive', 1, 'فولدر المشروع على الدرايف بتقسيمة ثابتة (Docs / Media / Finance / Teams) ومتشير مع الفريق.'],
+      ['Announcement draft (AR/EN)', 2, 'مسودة إعلان المسابقة بالعربي والإنجليزي، تتراجع مع المانجر قبل النشر.'],
+      ['Weekly check-in with PM', 1, 'نص ساعة لساعة مع المانجر آخر الأسبوع: إيه اللي خلص، إيه اللي واقف، وإيه اللي جاي.']
+    ] },
+    prep: { name: 'Preparation', ar: 'التجهيز', color: '#3D7DD8', tasks: [
+      ['Rules & judging guide', 4, 'كتابة قواعد المسابقة ومعايير التحكيم وتوزيع الدرجات، ومراجعتها مع المانجر.'],
+      ['Mentors & judges list', 3, 'ترشيح المنتورز والحكام، التواصل معاهم، وتأكيد المواعيد اللي تناسبهم.'],
+      ['Sponsor & partner outreach', 3, 'إيميلات ومكالمات للرعاة والشركاء، ومتابعة الردود في شيت التواصل.'],
+      ['Social media plan', 2, 'خطة البوستات والمواعيد لحد يوم الإيفنت، مع الفريق المسؤول عن السوشيال.'],
+      ['Budget items & quotations', 2, 'تحديد بنود الصرف وجمع عروض أسعار (تلاتة على الأقل لكل بند كبير).'],
+      ['Teams welcome pack', 1, 'ملف ترحيب للفرق: المواعيد، القواعد باختصار، ووسيلة التواصل.'],
+      ['Weekly check-in with PM', 1, 'متابعة آخر الأسبوع مع المانجر.']
+    ] },
+    followup: { name: 'Teams follow-up', ar: 'متابعة الفرق', color: '#7A5CC7', tasks: [
+      ['Follow-up calls with teams', 3, 'مكالمة أو رسالة لكل فريق: وصلوا لفين، محتاجين إيه، وفي أي مشكلة؟'],
+      ['Registration data check', 1.5, 'مراجعة بيانات التسجيل: الأسماء، المدارس/الجامعات، أرقام التواصل، والناقص.'],
+      ['Reminders & deadlines', 1.5, 'تذكير الفرق بالمواعيد الجاية قبلها بيومين على الأقل.'],
+      ['Mentor sessions scheduling', 1.5, 'ترتيب مواعيد السيشنز بين المنتورز والفرق وإرسال الدعوات.'],
+      ['Issues log', 1, 'تسجيل أي مشكلة ظهرت وإيه اللي اتعمل فيها، عشان مفيش حاجة تقع.'],
+      ['Weekly progress summary to PM', 1, 'ملخص قصير للمانجر: عدد الفرق النشطة، المتأخرين، وأهم المشاكل.'],
+      ['Weekly check-in with PM', 0.5, 'متابعة آخر الأسبوع مع المانجر.']
+    ] },
+    logistics: { name: 'Logistics', ar: 'اللوجستيات', color: '#D98A1E', tasks: [
+      ['Venue booking & setup plan', 4, 'حجز المكان، زيارة، ورسم توزيع القاعة (المسرح، الفرق، الحكام، التسجيل).'],
+      ['Kits & materials', 3, 'تجهيز الكيتس والمواد، الجرد، وخطة التسليم للفرق.'],
+      ['Transport & catering', 2, 'المواصلات والأكل: العدد، المواعيد، والموردين.'],
+      ['Certificates & trophies', 2, 'تصميم وطباعة الشهادات وتجهيز الجوايز بالأسماء الصح.'],
+      ['AV & internet checklist', 1.5, 'صوت، شاشات، بروجيكتور، نت، ووصلات احتياطي، وتجربتهم قبلها بيوم.'],
+      ['Badges & signage', 1, 'البادجات واللافتات والاتجاهات داخل المكان.'],
+      ['Weekly check-in with PM', 0.5, 'متابعة آخر الأسبوع مع المانجر.']
+    ] },
+    event: { name: 'Event week', ar: 'أسبوع الإيفنت', color: '#D9573F', tasks: [
+      ['Run-of-show (minute by minute)', 4, 'جدول يوم الإيفنت دقيقة بدقيقة ومين مسؤول عن كل فقرة، ويتبعت لكل الفريق.'],
+      ['Final teams list & schedule', 2, 'القايمة النهائية للفرق ومواعيد العرض أو التحكيم لكل فريق.'],
+      ['Volunteers & roles sheet', 2, 'المتطوعين وتوزيع الأدوار والأماكن، ورقم تواصل لكل مسؤول.'],
+      ['Judge briefing', 2, 'تعريف الحكام بالقواعد وشيت التقييم وطريقة حساب الدرجات.'],
+      ['Rehearsal / walk-through', 3, 'بروفة في المكان: الدخول، التسجيل، المسرح، والصوت.'],
+      ['Day-before checklist', 2, 'مراجعة كل حاجة قبلها بيوم: المطبوعات، الكيتس، الأكل، المواصلات، والنت.'],
+      ['Quick debrief after the event', 1, 'نص ساعة بعد الإيفنت: إيه اللي مشي كويس وإيه اللي نعدله المرة الجاية.']
+    ] },
+    closing: { name: 'Closing', ar: 'التقفيل', color: '#5F6B68', tasks: [
+      ['Results & winners announcement', 2, 'إعلان النتائج والفايزين على الموقع والسوشيال وبالإيميل للفرق.'],
+      ['Feedback survey', 1, 'استبيان قصير للفرق والشركاء بعد الإيفنت وتجميع الردود.'],
+      ['Sponsor thank-you pack', 1.5, 'رسايل وشهادات شكر للرعاة والشركاء، ومعاها صور من اليوم.'],
+      ['Photos & media archive', 1.5, 'تجميع الصور والفيديوهات وترتيبها على الدرايف بالأسماء والتاريخ.'],
+      ['Budget reconciliation', 2, 'مطابقة المصروفات مع الميزانية وتجميع الفواتير.'],
+      ['Final report', 3, 'التقرير النهائي: الأرقام، الإنجازات، والدروس المستفادة.'],
+      ['Lessons learned session', 1, 'جلسة مع الفريق والمانجر لتسجيل اللي نكمله واللي نغيره.']
+    ] }
+  },
   // Suggested tasks: [name, size, Arabic description]. Sizes give the suggested time.
   phases: {
     Prepare: [
@@ -199,7 +257,7 @@ function rows_(name) {
 // Sheets turns '71789433' into a number and '2026-11-29' into a Date on append, whatever the format.
 // Normalise back so ids/weeks always compare as text.
 const ID_KEYS = ['id', 'projectId', 'taskId', 'parent'];
-const DAY_KEYS = ['week', 'start', 'end', 'due', 'otDate', 'workDate'];
+const DAY_KEYS = ['week', 'start', 'end', 'due', 'otDate', 'workDate', 'packWeek'];
 function norm_(key, v) {
   if (v instanceof Date) return DAY_KEYS.indexOf(key) >= 0 ? Utilities.formatDate(v, 'Africa/Cairo', 'yyyy-MM-dd') : v.toISOString();
   if (ID_KEYS.indexOf(key) >= 0 && v !== '' && v !== null) return String(v);
@@ -223,7 +281,7 @@ function settings_() {
   ['tagline', 'hrEmail', 'casualPerYear', 'leaveNoticeDays', 'eventHoursPerDay', 'grandDayHours'].forEach((k) => { if (s[k] === undefined) s[k] = DEFAULT_SETTINGS[k]; });
   s.hashtags = s.hashtags || {}; Object.keys(DEFAULT_SETTINGS.hashtags).forEach((k) => { if (!s.hashtags[k]) s.hashtags[k] = DEFAULT_SETTINGS.hashtags[k]; });
   // task sizes, event-day hours and suggested tasks are managed here in code
-  ['tagline', 'sizes', 'eventHoursPerDay', 'phases'].forEach((k) => { s[k] = JSON.parse(JSON.stringify(DEFAULT_SETTINGS[k])); });
+  ['tagline', 'sizes', 'eventHoursPerDay', 'phases', 'packs'].forEach((k) => { s[k] = JSON.parse(JSON.stringify(DEFAULT_SETTINGS[k])); });
   return s;
 }
 
@@ -401,9 +459,48 @@ const ACTIONS = {
     const s = settings_();
     const hours = Number(t.hours) || s.sizes[t.size] || 3;
     const att = cleanAttachments_(t.attachments);
-    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '' });
+    const prio = ['urgent', 'high', 'normal'].indexOf(t.priority) >= 0 ? t.priority : 'normal';
+    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '' });
     if (t.estimateReason) append_('EstimateLog', { taskId: task.id, from: s.sizes[t.size], to: hours, by: user.email, reason: t.estimateReason, at: new Date().toISOString() });
     return task;
+  },
+
+  // A whole weekly package in one request (one label = several tasks for one person, one project, one week)
+  createTasks(user, p) {
+    const list = Array.isArray(p.list) ? p.list.slice(0, 20) : [];
+    if (!list.length) throw new Error('nothing_to_add');
+    return list.map((t) => ACTIONS.createTask(user, t));
+  },
+
+  // Edit a task after creating it: the person who created it, or a manager of the project.
+  updateTask(user, p) {
+    const t = rows_('Tasks').find((r) => r.id === p.taskId);
+    if (!t) throw new Error('task_not_found');
+    if (String(t.createdBy).toLowerCase() !== user.email && !canManageProject_(user, t.projectId)) throw new Error('not_allowed');
+    const ch = {};
+    if (p.title !== undefined && String(p.title).trim()) ch.title = String(p.title).trim().slice(0, 200);
+    if (p.desc !== undefined) ch.desc = String(p.desc).slice(0, 2000);
+    if (p.due !== undefined) ch.due = /^\d{4}-\d{2}-\d{2}$/.test(String(p.due)) ? p.due : '';
+    if (p.priority !== undefined && ['urgent', 'high', 'normal'].indexOf(p.priority) >= 0) ch.priority = p.priority;
+    if (p.hours !== undefined && Number(p.hours) > 0 && Number(p.hours) !== Number(t.hours)) {
+      ch.hours = Math.round(Number(p.hours) * 4) / 4;
+      if (t.status === 'done') ch.actualHours = ch.hours;
+      append_('EstimateLog', { taskId: t.id, from: t.hours, to: ch.hours, by: user.email, reason: 'Edited', at: new Date().toISOString() });
+    }
+    if (p.projectId && String(p.projectId) !== String(t.projectId) && (String(t.assignee).toLowerCase() === user.email || canManageProject_(user, p.projectId))) ch.projectId = p.projectId;
+    update_('Tasks', t._row, ch);
+    return Object.assign({}, t, ch, { _row: undefined });
+  },
+
+  // A package left open after its week: move what's left to this week, or drop it.
+  carryPack(user, p) {
+    const s = settings_(); const week = weekStart_(new Date(), s);
+    const thu = new Date(week + 'T00:00:00'); thu.setDate(thu.getDate() + 4);
+    const due = Utilities.formatDate(thu, 'Africa/Cairo', 'yyyy-MM-dd');
+    let n = 0;
+    rows_('Tasks').filter((t) => t.pack === p.pack && t.packWeek === p.packWeek && String(t.assignee).toLowerCase() === user.email && (t.status === 'open' || t.status === 'notdone'))
+      .forEach((t) => { update_('Tasks', t._row, p.drop ? { status: 'dropped', reason: 'Dropped' } : { packWeek: week, due, status: 'open' }); n++; });
+    return { moved: n };
   },
 
   setTaskStatus(user, p) {

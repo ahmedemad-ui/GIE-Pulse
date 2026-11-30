@@ -1,7 +1,7 @@
 {
   "name": "gie-pulse",
   "productName": "GIE Pulse",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "GIE Pulse — Make the invisible work visible.",
   "main": "src/main.js",
   "author": "Ahmed Emad <ahmed.emad@gie.xyz>",
@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/google.js && node --check src/renderer/app.js && node --check src/renderer/views.js && node --check src/renderer/leave.js && node --check src/renderer/reports.js && node --check src/renderer/mail.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/google.js && node --check src/renderer/app.js && node --check src/renderer/views.js && node --check src/renderer/leave.js && node --check src/renderer/reports.js && node --check src/renderer/mail.js && node --check src/renderer/packs.js",
     "dist": "electron-builder"
   },
   "dependencies": {

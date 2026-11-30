@@ -40,4 +40,5 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           V=$(node -p "require('./package.json').version")
+          for i in $(seq 1 30); do gh release view v$V --repo ahmedemad-ui/GIE-Pulse-downloads >/dev/null 2>&1 && break; sleep 30; done
           gh release upload v$V mobile/GIE-Pulse.apk --repo ahmedemad-ui/GIE-Pulse-downloads --clobber

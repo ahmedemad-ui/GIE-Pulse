@@ -118,10 +118,35 @@ function suggRows(s) {
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
   const leafIds = () => { const ids = (d.managedProjectIds || []).map(String); const mine = d.projects.filter((p) => ids.includes(String(p.id))); return mine.filter((p) => !mine.some((k) => String(k.parent) === String(p.id))); };
-  const f = { step: pre.pickProject && !pre.title ? 'list' : 'form', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject, title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
+  const f = { mode: pre.mode || 'daily', priority: 'normal', step: pre.pickProject && !pre.title ? 'list' : 'form', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject, title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
+  const people = () => d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r)));
+  const whoSelect = () => `<label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${people().map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%${pc >= 85 ? ' · full' : pc < 60 ? ' · has room' : ''}</option>`; }).join('')}</select></label>`;
+  const projSelect = () => (f.pick || !f.proj) ? `<label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="fProj"><option value="">Choose…</option>${leafIds().map((p) => `<option value="${esc(String(p.id))}" ${String(f.proj) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>` : '';
   const draw = (dlg, close) => {
-    const h2 = dlg.querySelector('h2'); if (h2 && f.pick) h2.textContent = f.step === 'list' ? 'Assign a task' : 'Assign a task · details';
+    const h2 = dlg.querySelector('h2'); if (h2 && f.pick) h2.textContent = 'Assign a task';
+    // two ways to give work: one task (daily) or a whole week under one label (weekly) — separate tabs, never mixed
+    let tabs = dlg.querySelector('#modeTabs');
+    if (!tabs) { tabs = document.createElement('div'); tabs.id = 'modeTabs'; tabs.className = 'modetabs'; dlg.querySelector('#addBody').before(tabs); }
+    tabs.innerHTML = [['daily', 'Daily task', 'تاسك واحدة'], ['weekly', 'Weekly package', 'شغل أسبوع كامل']].map(([k, l, a]) => `<button type="button" class="${f.mode === k ? 'on' : ''}" data-mode="${k}"><b>${l}</b><small dir="rtl">${a}</small></button>`).join('');
+    tabs.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { f.mode = b.dataset.mode; draw(dlg, close); }));
+    const box = dlg.closest('.dialog') || dlg; box.classList.toggle('wide', f.mode === 'weekly');
+    if (f.mode === 'weekly') {
+      dlg.querySelector('#addBody').innerHTML = weeklyBody(f, s, { projectSelect: projSelect(), assignSelect: whoSelect() });
+      const sel = (id, k) => { const el = dlg.querySelector(id); if (el) el.onchange = () => { f[k] = el.value; draw(dlg, close); }; };
+      sel('#fProj', 'proj'); sel('#fWho', 'assignee');
+      bindWeekly(dlg, f, s, () => draw(dlg, close), async () => {
+        if (!f.proj) return toast('Choose the project');
+        if (!f.assignee) return toast('Choose who does it');
+        const list = packTasks(f, s); if (!list.length) return toast('Pick at least one task');
+        const hrs = list.reduce((a, t) => a + t.hours, 0);
+        if (f.wk.week === d.week && !(await loadGuard(dlg.closest('.dialog') || dlg, { email: f.assignee, hours: hrs, cap, loadOf, onPick: (e) => { f.assignee = e; draw(dlg, close); } }))) return;
+        close();
+        await call('createTasks', { list });
+        toast('📦 ' + s.packs[f.wk.key].name + ' assigned to ' + cleanName(userBy(f.assignee).name) + ' · ' + r1(hrs) + ' h'); await refresh();
+      });
+      return;
+    }
     if (f.step === 'list') {
       dlg.querySelector('#addBody').innerHTML = `
         <button type="button" class="manualbtn" id="fManual"><span class="plus" aria-hidden="true">+</span><span><b>Write a task yourself</b><small>None of the suggestions fit? Start from a blank task.</small></span></button>
@@ -138,7 +163,7 @@ function openAddTask(pre = {}) {
     const name = f.assignee ? userBy(f.assignee).name : '';
     dlg.querySelector('#addBody').innerHTML = `
       ${f.pick ? '<button type="button" class="btn link" id="fBackList" style="align-self:flex-start;padding:0">← Suggested tasks</button>' : ''}
-      ${f.pick ? `<label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="fProj"><option value="">Choose…</option>${leafIds().map((p) => `<option value="${esc(String(p.id))}" ${String(f.proj) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>` : ''}
+      ${f.pick ? projSelect() : ''}
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="fTitle" value="${esc(f.title)}" placeholder="e.g. Send reminders to all teams"></label>
       <label class="stack" style="gap:6px"><span class="label">Description <span class="muted" style="font-weight:400">· optional, Arabic is fine</span></span><textarea class="field" id="fDesc" dir="auto" rows="2" placeholder="اشرح المطلوب ببساطة… مثلاً: ابعت تذكير لكل الفرق قبل الميعاد بيومين">${esc(f.desc)}</textarea></label>
       <div class="stack" style="gap:6px"><span class="label">Attachments <span class="muted" style="font-weight:400">· links or files</span></span>
@@ -154,9 +179,10 @@ function openAddTask(pre = {}) {
       ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="fDue" type="date" value="${esc(f.due)}"></label></div>
       ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}`}
-      <label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r))).map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%</option>`; }).join('')}</select></label>
-      ${f.assignee && after > 100 ? `<div class="note" style="background:var(--over-bg);color:#5C1F14;font-weight:500"><b>${esc(name)} is at ${Math.round(now / cap * 100)}%.</b> This task takes them to ${after}%. Sure?</div>` : ''}
-      <button class="btn dark" type="button" id="fSave" style="min-height:48px">${f.assignee && after > 100 ? 'Assign anyway' : 'Add task'}</button>`;
+      ${prioPicker(f.priority, 'fPrio')}
+      ${whoSelect()}
+      ${f.assignee ? `<div class="muted" style="font-size:12.5px">${esc(name)} · now ${Math.round(now / cap * 100)}% → <b style="color:${after > 100 ? 'var(--over-t)' : after >= 85 ? 'var(--work-t)' : 'inherit'}">${after}%</b> with this task</div>` : ''}
+      <button class="btn dark" type="button" id="fSave" style="min-height:48px">Add task</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours') draw(dlg, close); }; };
     bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
     bind('#fDesc', 'desc'); bind('#fLink', 'link'); bind('#fProj', 'proj');
@@ -185,18 +211,20 @@ function openAddTask(pre = {}) {
       rd.readAsDataURL(file);
     };
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
+    dlg.querySelectorAll('#fPrio [data-prio]').forEach((b) => (b.onclick = () => { f.priority = b.dataset.prio; draw(dlg, close); }));
     dlg.querySelector('#fSave').onclick = async () => {
       if (!f.proj) return toast('Choose the project');
       if (!f.title || !f.assignee) return toast('Add a task name and choose who does it');
       if (f.uploading) return toast('Wait for the upload to finish');
       if (f.size === 'event' && !f.ev.start) return toast('Pick the event dates');
+      if (!(await loadGuard(dlg.closest('.dialog') || dlg, { email: f.assignee, hours: hrs, cap, loadOf, onPick: (e) => { f.assignee = e; draw(dlg, close); } }))) return;
       close();
       if (f.size === 'event') {
         await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
         toast('🔥 Event days added for ' + userBy(f.assignee).name); return refresh();
       }
       await ensureEditors(f.att, f.assignee);
-      await call('createTask', { projectId: f.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att });
+      await call('createTask', { projectId: f.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att, priority: f.priority });
       toast('Task added'); await refresh();
     };
   };

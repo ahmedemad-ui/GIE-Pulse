@@ -328,11 +328,12 @@ function renderTasks() {
   const two = hist.length >= 2 && hist[hist.length - 1] > 100 && hist[hist.length - 2] > 100;
   const tag = hashtag(p, two, d.me.hashtagsOff, hist.length >= 2 ? hist[hist.length - 2] : 0);
   const ring = (251.3 * (1 - Math.min(p, 100) / 100)).toFixed(1);
-  const tasks = d.myTasks.slice().sort((a, b) => order(a) - order(b));
+  const tasks = d.myTasks.slice().sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank);
+  const packed = tasks.filter((x) => x.pack); const single = tasks.filter((x) => !x.pack);
   const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
   const blocked = tasks.filter((x) => x.status === 'notdone').length;
   const open = tasks.filter((x) => x.status === 'open').length;
-  const shownTasks = !S.taskFilter ? tasks : tasks.filter((x) => (S.taskFilter === 'done' ? x.status === 'done' || x.status === 'longer' : x.status === S.taskFilter));
+  const shownTasks = !S.taskFilter ? single : single.filter((x) => (S.taskFilter === 'done' ? x.status === 'done' || x.status === 'longer' : x.status === S.taskFilter));
   const m = S.meet;
 
   $('#view').innerHTML = `
@@ -369,7 +370,8 @@ function renderTasks() {
     </div>
     ${(d.myEvents || []).length ? `<div class="stack" style="gap:10px">${d.myEvents.map(eventCard).join('')}</div>` : ''}
     <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Not done yet' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
-    ${shownTasks.length ? `<div class="grid g2">${shownTasks.map(taskCard).join('')}</div>` : S.taskFilter ? '<div class="card empty">Nothing here right now.</div>' :
+    ${packed.length && !S.taskFilter ? `<div class="stack" style="gap:14px">${packCards(packed)}</div>` : ''}
+    ${shownTasks.length ? `<div class="grid g2">${shownTasks.map(taskCard).join('')}</div>` : S.taskFilter || packed.length ? (S.taskFilter ? '<div class="card empty">Nothing here right now.</div>' : '') :
       `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
 
   $('#btnSync').onclick = () => syncCalendar(false, true);
@@ -380,6 +382,7 @@ function renderTasks() {
   $('#view').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { S.panel.opt = Number(b.dataset.opt); render(); }));
   $('#view').querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => { S.panel.why = b.dataset.why; render(); }));
   const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
+  bindPacks($('#view'));
 }
 const order = (t) => ({ open: 0, notdone: 1, longer: 2, done: 3 }[t.status] ?? 4);
 const sizeColor = { easy: '#7CC6A6', medium: '#7FA6E0', hard: '#E8B04B', veryLarge: '#E07A5F', grandDay: '#C2410C' };
@@ -417,7 +420,7 @@ function taskCard(t) {
   return `<article class="card lift task ${t.status === 'done' || t.status === 'longer' ? 'done' : ''}">
     <div class="stripe" style="background:${sizeColor[t.size] || '#B9B6AD'}"></div>
     <div class="body">
-      <div class="between"><span class="pill">${esc(pr.name)}</span><span class="row" style="gap:8px">${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span></span></div>
+      <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${esc(pr.name)}</span>${prioChip(t)}</span><span class="row" style="gap:8px">${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span>${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" aria-label="Edit task" title="Edit">✏️</button>` : ''}</span></div>
       <h4>${esc(t.title)}</h4>
       ${t.desc ? `<p class="desc" dir="auto" tabindex="0" title="Click to read all">${esc(t.desc)}</p>` : ''}
       ${attachChips(t.attachments)}
@@ -552,7 +555,7 @@ function meetingList(events) {
 function openMyTask() {
   const d = S.data; const st = d.settings;
   const leaf = d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id)));
-  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', due: '', note: '', ev: { start: '', end: '' } };
+  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', due: '', note: '', priority: 'normal', ev: { start: '', end: '' } };
   const draw = (dlg, close) => {
     const isEv = f.size === 'event';
     dlg.querySelector('#myBody').innerHTML = `
@@ -561,18 +564,20 @@ function openMyTask() {
       <span class="label">Size</span><div class="chips">${Object.keys(st.sizes).map((k) => `<button type="button" class="chip${f.size === k ? ' on' : ''}" data-size="${k}">${sizeName[k]} · ${st.sizes[k]} h</button>`).join('')}<button type="button" class="chip firechip-btn${isEv ? ' on' : ''}" data-size="event">🔥 Event final days</button></div>
       ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mDue" type="date" value="${esc(f.due)}"></label></div>`}
+      ${isEv ? '' : prioPicker(f.priority, 'mPrio')}
       <label class="stack" style="gap:6px"><span class="label">Note <span class="muted" style="font-weight:400">· optional</span></span><textarea class="field" id="mNote" dir="auto" rows="2" placeholder="أي ملاحظة لنفسك… (مش إجباري)">${esc(f.note)}</textarea></label>
       <button class="btn dark" type="button" id="mSave" style="min-height:48px">${isEv ? 'Add event days' : 'Add to my tasks'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; }; };
     bind('#mTitle', 'title'); bind('#mProj', 'projectId'); bind('#mHours', 'hours'); bind('#mDue', 'due'); bind('#mNote', 'note');
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
+    dlg.querySelectorAll('#mPrio [data-prio]').forEach((b) => (b.onclick = () => { f.priority = b.dataset.prio; draw(dlg, close); }));
     bindEventFields(dlg, f.ev, () => draw(dlg, close));
     dlg.querySelector('#mSave').onclick = async () => {
       if (!f.title.trim() && !isEv) return toast('Give the task a name');
       if (isEv && !f.ev.start) return toast('Pick the event dates');
       close();
       if (isEv) await call('addEventDays', { start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.projectId, note: [f.title.trim(), f.note.trim()].filter(Boolean).join(' — ') });
-      else await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [] });
+      else await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
       toast(isEv ? '🔥 Event days added' : 'Added to your tasks'); await refresh();
     };
   };
