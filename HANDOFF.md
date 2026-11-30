@@ -61,6 +61,9 @@ Create with `seedDemo()` in the Apps Script editor; delete everything with `remo
 
 ## Next big step
 **Android APK** after the feature set settles — plan: reuse the same renderer (HTML/CSS/JS) in a Capacitor shell; the backend is already web-based, so only sign-in (Google on Android) and the Calendar/Gmail/Drive calls move to the mobile side.
+Must keep the same identity on Android:
+- Opening (splash): the floating pulse + rotating encouraging lines (EN/AR) + **DEVELOPED BY AHMED EMAD**, on a transparent/ink background (Android 12+ splash API for the icon, then the animated screen until data loads).
+- Inside the app: "Developed by **Ahmed Emad**" under the user's name (profile/menu), name in the accent color.
 
 ## Open ideas (not built)
 Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lock · Windows notifications · pilot on one project · edit a task after creating it.
