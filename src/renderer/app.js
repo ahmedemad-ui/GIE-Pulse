@@ -322,7 +322,8 @@ function renderTasks() {
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const first = (d.me.name || '').split(' ')[0];
   $('#titlebar').innerHTML = `<div><p>${greet}, ${esc(first)} · Week of ${esc(fmtDate(d.week))}</p><h1>Your week at a glance</h1></div>
-    <div class="row" style="gap:8px"><button class="btn light" type="button" id="btnMine">+ Add my task</button><button class="btn ghostlight" type="button" id="btnLog">+ Outside work</button></div>`;
+    <div class="row" style="gap:8px;flex-wrap:wrap">${ciButton()}<button class="btn light" type="button" id="btnMine">+ Add my task</button><button class="btn ghostlight" type="button" id="btnLog">+ Outside work</button></div>`;
+  const bc = $('#btnCheck'); if (bc) bc.onclick = openCheck;
   $('#btnLog').onclick = openLogExtra;
   $('#btnMine').onclick = () => openMyTask();
 

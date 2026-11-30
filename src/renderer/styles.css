@@ -544,3 +544,11 @@ body.mode-extra .band .ecg{opacity:.5}
 @keyframes mdraw2{0%{stroke-dashoffset:120}60%{stroke-dashoffset:0}100%{stroke-dashoffset:-120}}
 .lbl,.fold,.sggroup,.sgtask,.pkrow,.labels,.sizes,.modetabs{flex:none}
 .appver{font:500 11px var(--num);color:#93A19C;margin-left:8px;letter-spacing:.04em}
+/* check in / check out */
+.cibtn{border-color:rgba(245,200,95,.55)!important;color:#FFE7A8!important}
+.cibtn.out{border-color:rgba(147,161,210,.6)!important;color:#D6DAF5!important}
+.cibtn.done{opacity:.7}
+.cihead{display:flex;gap:12px;align-items:center;margin:-26px -26px 0;padding:22px 26px;border-radius:22px 22px 0 0;background:linear-gradient(135deg,#FFF4D6,#FFE7B0)}
+.cihead.out{background:linear-gradient(135deg,#1D1B57,#2C1F63);color:#F3F1FF}.cihead.out .muted{color:#C9C6F0!important}
+.ciico{font-size:30px}
+.citext{font:14px/1.6 "Segoe UI",system-ui,sans-serif;min-height:240px;white-space:pre-wrap}

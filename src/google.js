@@ -17,7 +17,9 @@ const SCOPES = [
   // email suggestions while typing an address (like Gmail): your contacts, people you emailed, and the company directory
   'https://www.googleapis.com/auth/contacts.readonly',
   'https://www.googleapis.com/auth/contacts.other.readonly',
-  'https://www.googleapis.com/auth/directory.readonly'
+  'https://www.googleapis.com/auth/directory.readonly',
+  // daily check-in / check-out posted to the team's Google Chat space, from your own account
+  'https://www.googleapis.com/auth/chat.messages.create'
 ];
 
 let tokens = null; // { access_token, refresh_token, id_token, expires_at, email, name }
@@ -294,4 +296,15 @@ async function sendMail({ to, cc, subject, html, pdfBase64, pdfName }) {
   return true;
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, contactsSearch, ALLOWED_DOMAINS };
+// Post a message to a Google Chat space as the signed-in person: { space: 'spaces/XXXX', text }
+async function chatSend({ space, text }) {
+  const t = await freshTokens();
+  if (t.scope && !t.scope.split(' ').includes('https://www.googleapis.com/auth/chat.messages.create')) throw new Error('needs_chat');
+  const r = await fetch('https://chat.googleapis.com/v1/' + space + '/messages', { method: 'POST', headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403 && /scope|insufficient/i.test(JSON.stringify(j))) throw new Error('needs_chat');
+  if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error');
+  return { name: j.name };
+}
+
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, contactsSearch, chatSend, ALLOWED_DOMAINS };

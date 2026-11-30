@@ -136,6 +136,7 @@
       },
       signOut: async () => { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } T = null; save(); return { signedIn: false }; }
     },
+    chatSend: async ({ space, text }) => { const r = await fetch('https://chat.googleapis.com/v1/' + space + '/messages', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify({ text }) }); const j = await r.json().catch(() => ({})); if (r.status === 403) throw new Error('needs_chat'); if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error'); return { name: j.name }; },
     api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, contacts, reportPdf,
     cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
     splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },
