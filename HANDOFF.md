@@ -72,3 +72,16 @@ Must keep the same identity on Android:
 
 ## Open ideas (not built)
 Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lock · Windows notifications · pilot on one project · edit a task after creating it.
+
+## 0.4.3 → 0.5.0 (30 Nov 2026)
+- **Tabs by position**: Head = Department · Requests · Reports (+ "Assign task" with project picker, no own tasks/time off). PM = My tasks · My project · Team load · Reports · Time off. Coordinator = My tasks · Time off.
+- **Sizes** (code-managed in `DEFAULT_SETTINGS`, forced in `settings_()`): easy 1, medium 3, hard 6, **veryLarge 10**, **grandDay 16** (the event day itself). Each event final day = **12 h**.
+- **Suggested tasks** (`phases`): `[name, size, Arabic description]`. Assign-task modal opens on the list (+ per row, scroll) with "Write a task yourself" on top.
+- **Person profile** (`renderPerson`, views.js): click any person card → summary, 4-week load, delivered on plan, coaching points, going well, took longer, stuck & open, done. Data = `reportData` with `noLog`.
+- **Reports**: pick any number of people (scope `people` + `targets`), optional **Note** printed at the bottom of the PDF. Management PDF shows volume/load only (no "not done" section).
+- **Weekly summary** `weeklySummary_()` → PDF (HTML→PDF via `Utilities.getAs`) emailed to heads every **Wednesday 20:00 Cairo**. Trigger auto-created by `ensureSummaryTrigger_()` on super admin load, or via `installDigest()`. "Send now" / "Send me a test copy" in Reports (head/admin). Demo users excluded.
+- **Hashtags**: new `chill` = `#في_الرايق` when load < 50%.
+- **Demo**: 4 people (Sara ~90%, Omar ~22%, Mona ~120% + event day, Karim ~110% two weeks). Re-run `seedDemo()` any week.
+- **Speed**: Done / Not done / Undo change the card instantly; saves queue in the background.
+- **Splash**: stays at least 2.6 s so it is always seen.
+- Backend deployed as Version 5 (needs Ahmed to approve the new permission once).
