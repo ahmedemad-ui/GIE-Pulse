@@ -17,7 +17,7 @@ function peopleCards(list, opts = {}) {
     const open = S.open === p.email;
     const role = p.roles.includes('pm') ? (p.roles.includes('coordinator') ? 'Project manager + coordinator' : 'Project manager') : 'Coordinator';
     const projects = p.byProject.filter((x) => x.hours > 0).map((x) => x.name);
-    return `<div class="card lift ${t} stack" style="gap:12px;border:2px solid ${open ? 'var(--ink)' : 'var(--line)'}">
+    return `<div class="card lift ${t} stack personcard" style="gap:12px;border:2px solid ${open ? 'var(--ink)' : 'var(--line)'}" data-profile="${esc(p.email)}" role="button" tabindex="0" aria-label="Open ${esc(p.name)}'s profile">
       <div class="row" style="gap:12px">${avatar(p, '')}<div style="flex:1;min-width:0"><div style="font-weight:700">${esc(p.name)}</div><div class="muted" style="font-size:12px">${esc(role)}${projects.length ? ' · ' + esc([...new Set(projects)].join(' · ')) : ''}</div></div><span class="pill tone-bg tone-t">${pct}%</span></div>
       ${tag ? `<span class="tag tone-bg tone-t">${esc(tag)}</span>` : ''}
       <div class="row" style="align-items:baseline"><span class="mono" style="font-size:30px;font-weight:700">${r1(hrs)} h</span><span style="font-size:14px;color:var(--ink-2)">of ${capN} h ${wk ? 'this week' : 'in ' + w.length + ' weeks'}</span></div>
@@ -29,14 +29,17 @@ function peopleCards(list, opts = {}) {
         <div class="between"><span style="color:var(--ink-2)">Meetings</span><b class="mono">${r1(now.meetings)} h</b></div>
         <div class="between"><span style="color:var(--ink-2)">Outside tasks</span><b class="mono">${r1(now.extra)} h</b></div>
         ${now.bd ? `<div class="between"><span style="color:var(--ink-2)">Business development</span><b class="mono">${r1(now.bd)} h</b></div>` : ''}</div>` : ''}
-      <div class="row"><button class="btn small" type="button" style="flex:1" data-open="${esc(p.email)}">${open ? 'Hide details' : 'Details'}</button>
+      <div class="row"><button class="btn small" type="button" style="flex:1" data-profile="${esc(p.email)}">Open profile ›</button>
         ${opts.report !== false ? `<button class="btn small dark" type="button" style="flex:1" data-report="${esc(p.email)}">PDF report</button>` : ''}</div>
     </div>`;
   }).join('');
 }
 function wirePeople(root) {
-  root.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { S.open = S.open === b.dataset.open ? null : b.dataset.open; render(); }));
-  root.querySelectorAll('[data-report]').forEach((b) => (b.onclick = () => { S.report.scope = 'person'; S.report.target = b.dataset.report; go('reports'); }));
+  root.querySelectorAll('[data-profile]').forEach((b) => {
+    b.onclick = (e) => { if (e.target.closest('[data-report]')) return; e.stopPropagation(); openProfile(b.dataset.profile); };
+    b.onkeydown = (e) => { if (e.key === 'Enter') openProfile(b.dataset.profile); };
+  });
+  root.querySelectorAll('[data-report]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); S.report.scope = 'person'; S.report.targets = [b.dataset.report]; S.report.preview = null; go('reports'); }));
 }
 
 /* ---------- MY PROJECT ---------- */
@@ -83,7 +86,7 @@ function renderProject() {
       </section>
       <section class="card stack">
         <div class="between"><h3 class="row" style="gap:10px"><span style="width:8px;height:8px;border-radius:50%;background:var(--work);animation:blip 2.2s infinite"></span>Suggested tasks</h3><span class="muted" style="font-size:12px">tap + to add</span></div>
-        ${Object.keys(s.phases).map((ph) => s.phases[ph].map(([n, size]) => `<div class="row" style="padding:7px 0;border-bottom:1px solid #F0EEE8"><span style="font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--muted);width:70px">${esc(ph.toUpperCase())}</span><span style="flex:1;font-size:14px">${esc(n)}</span><span class="mono" style="font-size:13px;color:var(--ink-2)">${s.sizes[size]} h</span><button class="btn small" type="button" data-sugg="${esc(n)}" data-size="${size}" aria-label="Add ${esc(n)}">+</button></div>`).join('')).join('')}
+        <div class="sugglist" style="max-height:420px">${suggRows(s)}</div>
       </section>
     </div>
     <section class="card stack">
@@ -100,21 +103,41 @@ function renderProject() {
     }
     await call('decideTimeChange', { requestId: b.dataset.id, decision: b.dataset.dec }); await refresh();
   }));
-  $('#view').querySelectorAll('[data-sugg]').forEach((b) => (b.onclick = () => openAddTask({ title: b.dataset.sugg, size: b.dataset.size })));
+  $('#view').querySelectorAll('[data-sg]').forEach((b) => (b.onclick = () => { const [ph, i] = b.dataset.sg.split('|'); const [title, size, desc] = s.phases[ph][i]; openAddTask({ title, size, desc }); }));
+}
+
+// Suggested tasks: name, Arabic description, suggested time, and a + to add it.
+function suggRows(s) {
+  return Object.keys(s.phases).map((ph) => `<div class="sgh">${esc(ph)}</div>` + s.phases[ph].map(([n, size, ar], i) => `<div class="sgrow">
+    <span class="sgbar" style="background:${sizeColor[size] || '#B9B6AD'}"></span>
+    <div class="sgt"><b>${esc(n)}</b>${ar ? `<span dir="rtl">${esc(ar)}</span>` : ''}</div>
+    <span class="sghrs" title="Suggested time">${s.sizes[size]} h</span>
+    <button class="btn small sgadd" type="button" data-sg="${esc(ph)}|${i}" aria-label="Add ${esc(n)}">+</button></div>`).join('')).join('');
 }
 
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
   const leafIds = () => { const ids = (d.managedProjectIds || []).map(String); const mine = d.projects.filter((p) => ids.includes(String(p.id))); return mine.filter((p) => !mine.some((k) => String(k.parent) === String(p.id))); };
-  const f = { proj: pre.projectId || S.proj || '', pick: !!pre.pickProject, title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
+  const f = { step: pre.pickProject && !pre.title ? 'list' : 'form', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject, title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const draw = (dlg, close) => {
+    const h2 = dlg.querySelector('h2'); if (h2 && f.pick) h2.textContent = f.step === 'list' ? 'Assign a task' : 'Assign a task · details';
+    if (f.step === 'list') {
+      dlg.querySelector('#addBody').innerHTML = `
+        <button type="button" class="manualbtn" id="fManual"><span class="plus" aria-hidden="true">+</span><span><b>Write a task yourself</b><small>None of the suggestions fit? Start from a blank task.</small></span></button>
+        <div class="between"><span class="label">Suggested tasks</span><span class="muted" style="font-size:12px">tap + to use one</span></div>
+        <div class="sugglist">${suggRows(s)}</div>`;
+      dlg.querySelector('#fManual').onclick = () => { f.step = 'form'; draw(dlg, close); };
+      dlg.querySelectorAll('[data-sg]').forEach((b) => (b.onclick = () => { const [ph, i] = b.dataset.sg.split('|'); const [n, size, ar] = s.phases[ph][i]; Object.assign(f, { title: n, size, desc: ar || '', step: 'form' }); draw(dlg, close); }));
+      return;
+    }
     const isEv = f.size === 'event';
-    const hrs = isEv ? workDays(f.ev.start, f.ev.end || f.ev.start) * (s.eventHoursPerDay || 10) : Number(f.hours) || s.sizes[f.size];
+    const hrs = isEv ? workDays(f.ev.start, f.ev.end || f.ev.start) * (s.eventHoursPerDay || 12) : Number(f.hours) || s.sizes[f.size];
     const now = f.assignee ? loadOf(f.assignee) : 0;
     const after = Math.round((now + hrs) / cap * 100);
     const name = f.assignee ? userBy(f.assignee).name : '';
     dlg.querySelector('#addBody').innerHTML = `
+      ${f.pick ? '<button type="button" class="btn link" id="fBackList" style="align-self:flex-start;padding:0">← Suggested tasks</button>' : ''}
       ${f.pick ? `<label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="fProj"><option value="">Choose…</option>${leafIds().map((p) => `<option value="${esc(String(p.id))}" ${String(f.proj) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>` : ''}
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="fTitle" value="${esc(f.title)}" placeholder="e.g. Send reminders to all teams"></label>
       <label class="stack" style="gap:6px"><span class="label">Description <span class="muted" style="font-weight:400">· optional, Arabic is fine</span></span><textarea class="field" id="fDesc" dir="auto" rows="2" placeholder="اشرح المطلوب ببساطة… مثلاً: ابعت تذكير لكل الفرق قبل الميعاد بيومين">${esc(f.desc)}</textarea></label>
@@ -137,6 +160,7 @@ function openAddTask(pre = {}) {
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours') draw(dlg, close); }; };
     bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
     bind('#fDesc', 'desc'); bind('#fLink', 'link'); bind('#fProj', 'proj');
+    const bl = dlg.querySelector('#fBackList'); if (bl) bl.onclick = () => { f.step = 'list'; draw(dlg, close); };
     bindEventFields(dlg, f.ev, () => draw(dlg, close));
     dlg.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { f.att.splice(Number(b.dataset.rm), 1); draw(dlg, close); }));
     dlg.querySelector('#fAddLink').onclick = () => {
@@ -255,3 +279,89 @@ function managerAlerts() {
   });
 }
 
+
+/* ---------- PERSON PROFILE (from Department / Team load) ---------- */
+function openProfile(email) {
+  S.person = email;
+  S.profiles = S.profiles || {};
+  go('person');
+  // fill in (or refresh) quietly; the page shows what we already have right away
+  call('reportData', { scope: 'person', target: email, weeks: 4, noLog: true })
+    .then((d) => { S.profiles[email] = d; if (S.view === 'person' && S.person === email) render(); })
+    .catch(() => {});
+}
+function renderPerson() {
+  const email = S.person; const d = (S.profiles || {})[email];
+  const base = (S.dash && S.dash.people.find((x) => x.email === email)) || (d && d.people[0]);
+  const u = base || userBy(email);
+  const roles = (base && base.roles) || [];
+  const roleTxt = roles.includes('pm') ? (roles.includes('coordinator') ? 'Project manager + coordinator' : 'Project manager') : 'Coordinator';
+  const canAssign = has('head') || has('pm');
+  $('#titlebar').innerHTML = `<div class="row" style="gap:14px">${avatar(u, 'lg')}<div><p>${esc(roleTxt)} · last 4 weeks</p><h1>${esc(u.name || email)}</h1></div></div>
+    <div class="row" style="gap:8px">${canAssign ? '<button class="btn light" type="button" id="pAssign">+ Assign task</button>' : ''}<button class="btn ghostlight" type="button" id="pReport">PDF report</button></div>`;
+  const pa = $('#pAssign'); if (pa) pa.onclick = () => openAddTask({ pickProject: true, assignee: email });
+  $('#pReport').onclick = () => { S.report.scope = 'person'; S.report.targets = [email]; S.report.preview = null; go('reports'); };
+  if (!base || !d) { $('#view').innerHTML = '<div class="card empty">Loading the profile…</div>'; if (!base) return; }
+  const st = S.data.settings; const cap = st.hoursPerDay * st.workDays;
+  const W = base.weeks; const now = W[W.length - 1];
+  const avg = Math.round(W.reduce((a, x) => a + x.pct, 0) / W.length);
+  const t = tone(now.pct);
+  const word = now.pct > 100 ? 'Stretched' : now.pct >= 90 ? 'Full' : now.pct >= 70 ? 'Steady' : 'Has room';
+  if (!d) { $('#view').innerHTML = `<div class="card float ${t}"><span class="label">This week</span><div class="big tone-t">${now.pct}%</div></div><div class="card empty">Loading tasks…</div>`; return; }
+  const pname = (id) => { const p = d.projects.find((x) => String(x.id) === String(id)); if (!p) return ''; const par = p.parent && d.projects.find((x) => String(x.id) === String(p.parent)); return par ? par.name + ' · ' + p.name : p.name; };
+  const tasks = d.tasks;
+  const done = tasks.filter((x) => x.status === 'done' || x.status === 'longer');
+  const longer = done.filter((x) => x.status === 'longer' || Number(x.actualHours) > Number(x.hours));
+  const stuck = tasks.filter((x) => x.status === 'notdone');
+  const open = tasks.filter((x) => x.status === 'open');
+  const onPlan = done.length ? Math.round((done.length - longer.length) / done.length * 100) : null;
+  const doneH = r1(done.reduce((a, x) => a + (Number(x.actualHours || x.hours) || 0), 0));
+  const projH = {}; done.forEach((x) => { const k = pname(x.projectId) || 'Other'; projH[k] = (projH[k] || 0) + (Number(x.actualHours || x.hours) || 0); });
+  const topProj = Object.keys(projH).sort((a, b) => projH[b] - projH[a]);
+  const meet = W.reduce((a, x) => a + x.meetings, 0); const tot = W.reduce((a, x) => a + x.total, 0) || 1;
+  const reasons = {}; longer.forEach((x) => { const k = x.reason || 'Other'; reasons[k] = (reasons[k] || 0) + 1; });
+  const topReason = Object.keys(reasons).sort((a, b) => reasons[b] - reasons[a])[0];
+  const first = (u.name || '').split(' ')[0];
+  // plain-language summary
+  const summary = `${esc(first)} closed <b>${done.length} task${done.length === 1 ? '' : 's'}</b> (${doneH} h) in the last 4 weeks${topProj.length ? ', mostly on <b>' + esc(topProj.slice(0, 2).join(' and ')) + '</b>' : ''}. This week ${esc(first)} is at <b>${now.pct}%</b> — ${word.toLowerCase()}.${stuck.length ? ` ${stuck.length} task${stuck.length > 1 ? 's are' : ' is'} stuck.` : ''}`;
+  // coaching points: neutral, practical
+  const coach = []; const good = [];
+  if (longer.length >= 2 && onPlan !== null && onPlan < 70) coach.push(['Estimates', `${longer.length} of ${done.length} tasks took longer than planned. Sit together on sizing — the planned hours may be too small for this kind of work.`]);
+  if (topReason && longer.length >= 2) coach.push(['Delays', `Most delays came from <b>${esc(topReason.toLowerCase())}</b>. ${/partner|team/i.test(topReason) ? 'That is outside their hands — help with follow-up and escalation.' : 'Worth a short talk on how to avoid it next time.'}`]);
+  if (stuck.length >= 2) coach.push(['Unblock', `${stuck.length} tasks are stuck (${esc([...new Set(stuck.map((x) => x.reason).filter(Boolean))].join(', ') || 'no reason')}). A quick check-in could get them moving.`]);
+  const two = W.length >= 2 && W[W.length - 1].pct > 100 && W[W.length - 2].pct > 100;
+  if (two) coach.push(['Workload', 'Above capacity two weeks running. Move a task or push a deadline before it turns into burnout.']);
+  if (meet / tot >= 0.3) coach.push(['Focus time', `Meetings took ${Math.round(meet / tot * 100)}% of the time. Protect a few meeting-free blocks.`]);
+  if (avg < 60 && !two) coach.push(['Room to grow', `Average load is ${avg}%. Good moment to give a bigger task or a new responsibility.`]);
+  if (onPlan !== null && onPlan >= 80 && done.length >= 3) good.push(`Delivers on plan — ${onPlan}% of tasks finished in the planned time.`);
+  if (done.some((x) => x.size === 'veryLarge' || x.size === 'grandDay')) good.push('Closed big pieces of work: ' + esc(done.filter((x) => x.size === 'veryLarge' || x.size === 'grandDay').slice(0, 2).map((x) => x.title).join(', ')) + '.');
+  if (!stuck.length && open.length <= 3) good.push('Nothing stuck right now.');
+  const list = (arr, fn, empty) => arr.length ? arr.map(fn).join('') : `<p class="muted" style="margin:0">${empty}</p>`;
+  const trow = (x, right) => `<div class="prow"><span class="sgbar" style="background:${sizeColor[x.size] || '#B9B6AD'}"></span><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(pname(x.projectId))}</div></div>${right}</div>`;
+  $('#view').innerHTML = `
+    <div class="grid g4">
+      <div class="card float ${t}"><span class="label">This week</span><div class="big tone-t" style="margin-top:6px">${now.pct}%</div><div style="font-size:13px;color:var(--ink-2)">${r1(now.total)} of ${now.capacity || cap} h · ${word}</div></div>
+      <div class="card float"><span class="label">4-week average</span><div class="big" style="margin-top:6px">${avg}%</div><div class="weeks" style="margin-top:6px">${W.map((x) => `<div><div class="col"><span class="${tone(x.pct)} tone-c" style="height:${Math.min(x.pct / 115 * 100, 100)}%"></span></div>${esc(fmtShort(x.week))}</div>`).join('')}</div></div>
+      <div class="card float"><span class="label">Delivered on plan</span><div class="big" style="margin-top:6px">${onPlan === null ? '—' : onPlan + '%'}</div><div style="font-size:13px;color:var(--ink-2)">${longer.length} of ${done.length} took longer</div></div>
+      <div class="card float"><span class="label">Right now</span><div class="big" style="margin-top:6px">${open.length}<span style="font-size:18px;color:var(--ink-2)"> open</span></div><div style="font-size:13px;color:${stuck.length ? 'var(--over-t)' : 'var(--ink-2)'}">${stuck.length} stuck</div></div>
+    </div>
+    <section class="card stack" style="gap:8px"><span class="label">Summary</span><p style="margin:0;font-size:17px;line-height:1.55">${summary}</p></section>
+    <div class="grid g2" style="align-items:start">
+      <section class="card stack coach"><h3>Coaching points</h3>
+        ${coach.length ? coach.map(([k, v]) => `<div class="cpt"><span class="pill">${k}</span><p>${v}</p></div>`).join('') : '<p class="muted" style="margin:0">Nothing needs coaching right now. 👌</p>'}
+        ${good.length ? `<h3 style="margin-top:6px">Going well</h3>${good.map((g) => `<div class="cpt good"><span aria-hidden="true">✓</span><p>${g}</p></div>`).join('')}` : ''}
+      </section>
+      <section class="card stack"><h3>Took longer</h3>
+        ${list(longer, (x) => trow(x, `<div style="text-align:right"><b class="mono" style="color:var(--work-t)">${r1(x.hours)} → ${r1(x.actualHours || x.hours)} h</b><div class="muted" style="font-size:12px">${esc(x.reason || '')}</div></div>`), 'Everything finished in the planned time.')}
+      </section>
+    </div>
+    <div class="grid g2" style="align-items:start">
+      <section class="card stack"><h3>Stuck &amp; open</h3>
+        ${list(stuck, (x) => trow(x, `<span class="pill" style="background:var(--over-bg);color:#8E2B1B">Stuck · ${esc(x.reason || '')}</span>`), '')}
+        ${list(open, (x) => trow(x, `<b class="mono">${r1(x.hours)} h</b>`), stuck.length ? '' : 'Nothing open.')}
+      </section>
+      <section class="card stack"><h3>Done</h3>
+        ${list(done.slice().sort((a, b) => String(b.doneAt).localeCompare(String(a.doneAt))).slice(0, 12), (x) => trow(x, `<b class="mono">${r1(x.actualHours || x.hours)} h</b>`), 'No finished tasks in the last 4 weeks.')}
+      </section>
+    </div>`;
+}

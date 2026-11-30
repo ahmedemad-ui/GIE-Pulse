@@ -39,6 +39,7 @@ function hashtag(pct, twoWeeks, off, prevPct) {
   if (pct > 100) return pick(h.over);
   if (pct >= 90) return pick(h.near);
   if (prevPct > 100 && pct <= 85) return pick(h.back);
+  if (pct > 0 && pct < 50) return pick(h.chill); // light week
   return '';
 }
 function avatar(user, cls = '') {
@@ -275,7 +276,7 @@ function render() {
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
   bell();
   const bb = $('#backBtn'); if (bb) { bb.hidden = !(S.nav && S.nav.length); bb.onclick = goBack; }
-  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports, leave: renderLeave, requests: renderRequests }[S.view] || renderTasks)();
+  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports, leave: renderLeave, requests: renderRequests, person: renderPerson }[S.view] || renderTasks)();
 }
 
 /* ---------- MY TASKS ---------- */
@@ -297,6 +298,7 @@ function renderTasks() {
   const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
   const blocked = tasks.filter((x) => x.status === 'notdone').length;
   const open = tasks.filter((x) => x.status === 'open').length;
+  const shownTasks = !S.taskFilter ? tasks : tasks.filter((x) => (S.taskFilter === 'done' ? x.status === 'done' || x.status === 'longer' : x.status === S.taskFilter));
   const m = S.meet;
 
   $('#view').innerHTML = `
@@ -315,10 +317,8 @@ function renderTasks() {
       </div>
       <div class="card float stack" style="justify-content:space-between">
         <span class="label">Tasks this week</span>
-        <div class="row" style="gap:24px;align-items:baseline">
-          <div><div class="big">${doneN}</div><div class="muted" style="font-size:13px">done</div></div>
-          <div><div class="big">${open}</div><div class="muted" style="font-size:13px">open</div></div>
-          <div><div class="big" style="color:var(--over-t)">${blocked}</div><div class="muted" style="font-size:13px">not done</div></div>
+        <div class="row counters" style="gap:10px;align-items:stretch">
+          ${[['done', doneN, 'done', ''], ['open', open, 'open', ''], ['notdone', blocked, 'not done', 'color:var(--over-t)']].map(([k, n, l, c]) => `<button type="button" class="counter${S.taskFilter === k ? ' on' : ''}" data-tfilter="${k}" title="Show ${l} tasks"><span class="big" style="${c}">${n}</span><span class="muted" style="font-size:13px">${l} ›</span></button>`).join('')}
         </div>
         <div style="font-size:12px;color:var(--ink-2)">Tasks ${r1(sum.tasks)} h · outside tasks ${r1(sum.extra)} h${sum.bd ? ` · business development ${r1(sum.bd)} h` : ''}</div>
       </div>
@@ -334,11 +334,12 @@ function renderTasks() {
       </div>
     </div>
     ${(d.myEvents || []).length ? `<div class="stack" style="gap:10px">${d.myEvents.map(eventCard).join('')}</div>` : ''}
-    <h2 style="margin:8px 0 0;font-size:20px">To do this week</h2>
-    ${tasks.length ? `<div class="grid g2">${tasks.map(taskCard).join('')}</div>` :
+    <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Not done yet' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
+    ${shownTasks.length ? `<div class="grid g2">${shownTasks.map(taskCard).join('')}</div>` : S.taskFilter ? '<div class="card empty">Nothing here right now.</div>' :
       `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
 
   $('#btnSync').onclick = () => syncCalendar(false, true);
+  $('#view').querySelectorAll('[data-tfilter]').forEach((b) => (b.onclick = () => { const k = b.dataset.tfilter; S.taskFilter = S.taskFilter === k ? '' : k; render(); if (S.taskFilter) { const el = $('#taskList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
   $('#view').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => taskAction(b.dataset.id, b.dataset.act, b)));
   $('#view').querySelectorAll('.desc').forEach((p) => (p.onclick = () => p.classList.toggle('open')));
   $('#view').querySelectorAll('[data-evcancel]').forEach((b) => (b.onclick = async () => { await call('cancelLeave', { id: b.dataset.evcancel }); toast('Event days removed'); await refresh(); }));
@@ -347,8 +348,8 @@ function renderTasks() {
   const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
 }
 const order = (t) => ({ open: 0, notdone: 1, longer: 2, done: 3 }[t.status] ?? 4);
-const sizeColor = { easy: '#7CC6A6', medium: '#7FA6E0', hard: '#E8B04B', veryLarge: '#E07A5F' };
-const sizeName = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large' };
+const sizeColor = { easy: '#7CC6A6', medium: '#7FA6E0', hard: '#E8B04B', veryLarge: '#E07A5F', grandDay: '#C2410C' };
+const sizeName = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large', grandDay: 'Grand day' };
 
 function taskCard(t) {
   const d = S.data; const pr = { name: projectLabel(t.projectId) };
@@ -398,15 +399,26 @@ async function taskAction(id, act) {
   if (act === 'not') { S.panel = { id, kind: 'not', why: S.data.settings.reasonsNotDone[0], note: '' }; return render(); }
   if (act === 'low') { S.panel = { id, kind: 'low', opt: t.hours + 2, note: '' }; return render(); }
   if (act === 'cancel') { S.panel = null; return render(); }
-  if (act === 'done') { await call('setTaskStatus', { taskId: id, status: 'done' }); float('+' + r1(t.hours) + ' h'); }
-  if (act === 'undo' || act === 'reopen') await call('setTaskStatus', { taskId: id, status: 'open' });
-  if (act === 'submit') {
-    const p = S.panel; S.panel = null;
-    if (p.kind === 'longer') { await call('setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }); float('+' + r1(t.hours) + ' h'); }
-    if (p.kind === 'not') await call('setTaskStatus', { taskId: id, status: 'notdone', reason: p.why, note: p.note });
-    if (p.kind === 'low') { await call('requestTimeChange', { taskId: id, toHours: p.opt, note: p.note }); toast('Sent to your PM for approval'); }
+  // Instant: the card changes right away, the save happens in the background (in order).
+  const p = act === 'submit' ? S.panel : null; S.panel = null;
+  let payload = null; let local = null;
+  if (act === 'done') { payload = ['setTaskStatus', { taskId: id, status: 'done' }]; local = { status: 'done', actualHours: t.hours }; float('+' + r1(t.hours) + ' h'); }
+  if (act === 'undo' || act === 'reopen') { payload = ['setTaskStatus', { taskId: id, status: 'open' }]; local = { status: 'open', reason: '' }; }
+  if (p && p.kind === 'longer') { payload = ['setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }]; local = { status: 'longer', actualHours: t.hours, reason: p.why }; float('+' + r1(t.hours) + ' h'); }
+  if (p && p.kind === 'not') { payload = ['setTaskStatus', { taskId: id, status: 'notdone', reason: p.why, note: p.note }]; local = { status: 'notdone', reason: p.why }; }
+  if (p && p.kind === 'low') { payload = ['requestTimeChange', { taskId: id, toHours: p.opt, note: p.note }]; S.data.myRequests = (S.data.myRequests || []).concat([{ taskId: id, kind: 'low', toHours: p.opt }]); toast('Sent to your PM for approval'); }
+  if (!payload) return render();
+  const before = Object.assign({}, t);
+  if (local) {
+    const was = t.status === 'done' || t.status === 'longer'; Object.assign(t, local); const now = t.status === 'done' || t.status === 'longer';
+    const sum = S.data.mySummary; const dh = (now ? 1 : 0) - (was ? 1 : 0);
+    if (dh && sum) { sum.tasks = r1(sum.tasks + dh * Number(t.hours)); sum.total = r1(sum.total + dh * Number(t.hours)); sum.pct = sum.capacity ? Math.round(sum.total / sum.capacity * 100) : 0; }
   }
-  await refresh();
+  render();
+  S.qn = (S.qn || 0) + 1;
+  S.writeQ = (S.writeQ || Promise.resolve()).then(() => call(payload[0], payload[1]))
+    .then(() => { S.qn--; S._fresh = Date.now(); if (!S.qn && !S.panel) render(); })
+    .catch(() => { S.qn--; Object.assign(t, before); render(); });
 }
 // Upload to the PM's own Drive. The first time, Google asks the PM to allow Drive access.
 async function driveUploadWithConsent(payload) { return withDrive(() => window.pulse.driveUpload(payload)); }

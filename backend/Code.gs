@@ -28,7 +28,7 @@ const DEFAULT_SETTINGS = {
   hoursPerDay: 8,
   workDays: 5,
   weekStartsOn: 0, // 0 = Sunday
-  sizes: { easy: 1, medium: 3, hard: 6, veryLarge: 12 },
+  sizes: { easy: 1, medium: 3, hard: 6, veryLarge: 10, grandDay: 16 }, // grandDay = the event day itself
   reasonsLonger: ['Partner changes', 'Team delays', 'Technical issue', 'Task grew', 'Other'],
   reasonsNotDone: ['Waiting for reply', 'Other tasks', 'Need data', 'Postponed by PM', 'Other'],
   extraTypes: ['Call', 'Urgent', 'Other'],
@@ -37,18 +37,46 @@ const DEFAULT_SETTINGS = {
     over: ['#محتاج_قهوة_دبل', '#الإيميلات_بتجري_ورايا'],
     critical: ['#SOS_بس_بأدب', '#ارحموا_من_في_الأرض'],
     twoWeeks: ['#بقالي_أسبوعين_مشفتش_الشمس'],
-    back: ['#رجعنا_نتنفس']
+    back: ['#رجعنا_نتنفس'],
+    chill: ['#في_الرايق']
   },
   tagline: 'Every hour, accounted for.',
   hrEmail: 'hasnaa.salah@gie.xyz',
   casualPerYear: 7,
   leaveNoticeDays: 3,
-  eventHoursPerDay: 10, // event final days count as long days
+  eventHoursPerDay: 12, // each event final day counts as a long day
   alerts: { pmWhenOver: 100, headWhenOver: 120, headWhenWeeksOver: 2, headWhenPmOver: 100 },
+  // Suggested tasks: [name, size, Arabic description]. Sizes give the suggested time.
   phases: {
-    Prepare: [['Competition website', 'veryLarge'], ['Rules & judging guide', 'hard'], ['Registration forms', 'medium'], ['Partner & sponsor outreach', 'hard']],
-    Execute: [['Weekly team follow-ups', 'hard'], ['Venue & logistics', 'veryLarge'], ['Judge briefing', 'medium']],
-    Close: [['Budget plan reconciliation', 'hard'], ['Final report', 'hard'], ['Sponsor thank-you pack', 'easy']]
+    Prepare: [
+      ['Kick-off meeting with partners', 'medium', 'اجتماع البداية مع الشركاء: الأهداف، المواعيد، ومين مسؤول عن إيه'],
+      ['Project timeline & milestones', 'hard', 'خطة زمنية للمشروع بالمراحل والمواعيد المهمة'],
+      ['Competition website', 'veryLarge', 'تجهيز موقع المسابقة: المحتوى والتسجيل والتحديثات'],
+      ['Rules & judging guide', 'hard', 'كتابة القواعد ومعايير التحكيم وتوزيع الدرجات'],
+      ['Registration forms', 'medium', 'فورم التسجيل للفرق ومراجعة البيانات المطلوبة'],
+      ['Partner & sponsor outreach', 'hard', 'التواصل مع الرعاة والشركاء وعرض الباكدجات'],
+      ['Budget plan', 'hard', 'تقدير الميزانية وتوزيعها على البنود'],
+      ['Social media & announcement plan', 'medium', 'خطة الإعلان والبوستات ومواعيد النشر'],
+      ['Mentors & judges list', 'medium', 'ترشيح المنتورز والحكام والتواصل معاهم']
+    ],
+    Execute: [
+      ['Weekly team follow-ups', 'hard', 'متابعة أسبوعية مع الفرق: التقدم والمشاكل'],
+      ['Workshop / training session', 'hard', 'تجهيز وتنفيذ ورشة أو سيشن تدريب للفرق'],
+      ['Venue & logistics', 'veryLarge', 'حجز المكان والتجهيزات: صوت، شاشات، أكل، مواصلات'],
+      ['Kits & materials delivery', 'hard', 'تجهيز الكيتس والمواد وتسليمها للفرق'],
+      ['Judge briefing', 'medium', 'تعريف الحكام بالقواعد وطريقة التقييم'],
+      ['Teams certificates', 'medium', 'تجهيز الشهادات للفرق والمشاركين'],
+      ['Run-of-show & agenda', 'hard', 'جدول يوم الإيفنت دقيقة بدقيقة ومين مسؤول عن كل فقرة'],
+      ['Event day (Grand day)', 'grandDay', 'يوم الإيفنت نفسه: التشغيل والمتابعة من أول اليوم لآخره']
+    ],
+    Close: [
+      ['Results & winners announcement', 'medium', 'إعلان النتائج والفايزين ونشرها'],
+      ['Budget plan reconciliation', 'hard', 'مطابقة المصروفات مع الميزانية وتقفيل الحسابات'],
+      ['Final report', 'hard', 'التقرير النهائي: الأرقام، الإنجازات، والدروس المستفادة'],
+      ['Feedback survey', 'easy', 'استبيان آراء الفرق والشركاء بعد الإيفنت'],
+      ['Sponsor thank-you pack', 'easy', 'رسايل وشهادات شكر للرعاة والشركاء'],
+      ['Photos & media archive', 'easy', 'تجميع الصور والفيديوهات وترتيبها على الدرايف']
+    ]
   }
 };
 
@@ -115,6 +143,7 @@ function doPost(e) {
     const body = JSON.parse(e.postData.contents);
     const who = verify_(body.idToken);
     let user = getUser_(who.email, who);
+    if (body.action === 'load' && user.is('superadmin')) ensureSummaryTrigger_();
     // super admin can preview the app as someone else (demo / presentations). Never creates users.
     const as = body.payload && body.payload._viewAs;
     if (as && user.is('superadmin')) {
@@ -188,7 +217,10 @@ function uid_() { return 'x' + Utilities.getUuid().replace(/-/g, '').slice(0, 9)
 function settings_() {
   const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   rows_('Settings').forEach((r) => { try { s[r.key] = JSON.parse(r.value); } catch (e) { s[r.key] = r.value; } });
-  ['tagline', 'hrEmail', 'casualPerYear', 'leaveNoticeDays', 'eventHoursPerDay'].forEach((k) => { if (s[k] === undefined || k === 'tagline') s[k] = DEFAULT_SETTINGS[k]; });
+  ['tagline', 'hrEmail', 'casualPerYear', 'leaveNoticeDays', 'eventHoursPerDay', 'grandDayHours'].forEach((k) => { if (s[k] === undefined) s[k] = DEFAULT_SETTINGS[k]; });
+  s.hashtags = s.hashtags || {}; Object.keys(DEFAULT_SETTINGS.hashtags).forEach((k) => { if (!s.hashtags[k]) s.hashtags[k] = DEFAULT_SETTINGS.hashtags[k]; });
+  // task sizes, event-day hours and suggested tasks are managed here in code
+  ['tagline', 'sizes', 'eventHoursPerDay', 'phases'].forEach((k) => { s[k] = JSON.parse(JSON.stringify(DEFAULT_SETTINGS[k])); });
   return s;
 }
 
@@ -421,13 +453,21 @@ const ACTIONS = {
     const ctx = context_();
     const weeks = dash.weeks;
     let people = dash.people;
-    if (p.scope === 'person') people = people.filter((x) => x.email === String(p.target).toLowerCase());
+    const targets = (Array.isArray(p.targets) && p.targets.length ? p.targets : [p.target]).map((x) => String(x || '').toLowerCase());
+    if (p.scope === 'person' || p.scope === 'people') people = people.filter((x) => targets.indexOf(x.email) >= 0);
     if (p.scope === 'managers') people = people.filter((x) => x.roles.indexOf('pm') >= 0);
     if (p.scope === 'coordinators') people = people.filter((x) => x.roles.indexOf('coordinator') >= 0);
     const emails = people.map((x) => x.email);
     const tasks = ctx.tasks.filter((t) => emails.indexOf(String(t.assignee).toLowerCase()) >= 0 && (weeks.indexOf(t.week) >= 0 || t.status === 'notdone' || t.status === 'open'));
-    append_('Reports', { id: uid_(), scope: p.scope, target: p.target || '', from: weeks[0], to: weeks[weeks.length - 1], createdBy: user.email, createdAt: new Date().toISOString() });
+    if (!p.noLog) append_('Reports', { id: uid_(), scope: p.scope, target: targets.join(','), from: weeks[0], to: weeks[weeks.length - 1], createdBy: user.email, createdAt: new Date().toISOString() });
     return { weeks, people, tasks, projects: rows_('Projects').map((x) => ({ id: x.id, name: x.name, teams: x.teams, partners: x.partners, parent: x.parent || '' })), reasons: dash.reasons || {}, longerShare: dash.longerShare || 0 };
+  },
+
+  // Wednesday summary: send it now (to the head of PMO), or a test copy to yourself.
+  sendWeeklySummary(user, p) {
+    if (!(user.is('head') || user.is('superadmin'))) throw new Error('not_allowed');
+    const to = p.test ? [user.email] : heads_();
+    return weeklySummary_(to, user.name);
   },
 
   setRole(user, p) {
@@ -531,8 +571,74 @@ function casualUsed_(email, leaves) {
 /* ------------------------------------------------------------------ weekly heads-up to the head of PMO */
 // Run installDigest() once from the editor. Every Sunday ~9:00 Cairo, one short email lists anyone at/over 100% last week.
 function installDigest() {
-  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'weeklyDigest') ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'weeklyDigest' || t.getHandlerFunction() === 'weeklySummary') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('weeklyDigest').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(9).inTimezone('Africa/Cairo').create();
+  ScriptApp.newTrigger('weeklySummary').timeBased().onWeekDay(ScriptApp.WeekDay.WEDNESDAY).atHour(20).nearMinute(0).inTimezone('Africa/Cairo').create();
+}
+// Makes sure the Wednesday trigger exists (added automatically the first time the super admin opens the app).
+function ensureSummaryTrigger_() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('summaryTrigger') === 'v1') return;
+    if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'weeklySummary'))
+      ScriptApp.newTrigger('weeklySummary').timeBased().onWeekDay(ScriptApp.WeekDay.WEDNESDAY).atHour(20).nearMinute(0).inTimezone('Africa/Cairo').create();
+    props.setProperty('summaryTrigger', 'v1');
+  } catch (e) { /* run installDigest() from the editor instead */ }
+}
+function weeklySummary() { weeklySummary_(heads_(), ''); }
+
+// One calm PDF for the head of PMO: every manager and coordinator — load, what they did, what's left.
+function weeklySummary_(to, sentBy) {
+  MEMO = {};
+  const ctx = context_(); const s = ctx.settings; const week = weekStart_(new Date(), s);
+  const projects = rows_('Projects');
+  const pname = (id) => { const p = projects.find((x) => x.id === id); if (!p) return ''; const par = p.parent && projects.find((x) => x.id === p.parent); return par ? par.name + ' · ' + p.name : p.name; };
+  const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const people = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim()) && !/\.demo@/.test(String(u.email)))
+    .map((u) => {
+      const email = String(u.email).toLowerCase(); const roles = String(u.roles);
+      const sum = summary_(email, week, ctx);
+      const mine = ctx.tasks.filter((t) => String(t.assignee).toLowerCase() === email);
+      const done = mine.filter((t) => (t.status === 'done' || t.status === 'longer') && t.week === week);
+      const left = mine.filter((t) => t.status === 'open' || t.status === 'notdone');
+      const big = done.filter((t) => t.size === 'veryLarge' || t.size === 'grandDay' || Number(t.actualHours || t.hours) >= 10);
+      const projs = {}; done.concat(left).forEach((t) => { const n = pname(t.projectId); if (n) projs[n] = 1; });
+      return { name: u.name, pm: roles.indexOf('pm') >= 0, sum, done, left, big, projs: Object.keys(projs) };
+    })
+    .sort((a, b) => (a.pm === b.pm ? a.name.localeCompare(b.name) : a.pm ? -1 : 1));
+  const word = (pc) => (pc > 100 ? ['Stretched', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Steady', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8']);
+  const avg = people.length ? Math.round(people.reduce((a, p) => a + p.sum.pct, 0) / people.length) : 0;
+  const over = people.filter((p) => p.sum.pct > 100).length;
+  const doneN = people.reduce((a, p) => a + p.done.length, 0); const leftN = people.reduce((a, p) => a + p.left.length, 0);
+  const list = (arr, max) => arr.slice(0, max).map((t) => e_(t.title)).join(' · ') + (arr.length > max ? ' · +' + (arr.length - max) + ' more' : '');
+  const card = (p) => {
+    const w = word(p.sum.pct);
+    return '<tr><td style="padding:10px 0;border-bottom:1px solid #E8E6DF;vertical-align:top;width:34%">'
+      + '<div style="font-size:13px;font-weight:bold">' + e_(p.name) + '</div>'
+      + '<div style="font-size:10px;color:#6E7874">' + (p.pm ? 'Project manager' : 'Coordinator') + (p.projs.length ? ' · ' + e_(p.projs.slice(0, 3).join(', ')) : '') + '</div>'
+      + '<div style="margin-top:6px"><span style="font-size:16px;font-weight:bold">' + p.sum.pct + '%</span> <span style="font-size:10px;color:#6E7874">' + p.sum.total + ' of ' + p.sum.capacity + ' h</span> '
+      + '<span style="font-size:9.5px;font-weight:bold;color:' + w[1] + ';background:' + w[2] + ';padding:2px 7px;border-radius:9px">' + w[0] + '</span></div>'
+      + (p.sum.eventDays ? '<div style="font-size:10px;color:#C2410C;margin-top:3px">Event days: ' + p.sum.eventDays + '</div>' : '')
+      + '</td><td style="padding:10px 0 10px 14px;border-bottom:1px solid #E8E6DF;vertical-align:top;font-size:11px;line-height:1.5">'
+      + (p.big.length ? '<div><b style="color:#4D7C0F">Highlight:</b> ' + list(p.big, 2) + '</div>' : '')
+      + '<div><b>Done (' + p.done.length + '):</b> ' + (p.done.length ? list(p.done, 4) : '<span style="color:#8A928F">nothing closed yet this week</span>') + '</div>'
+      + '<div><b>Left (' + p.left.length + '):</b> ' + (p.left.length ? list(p.left, 4) : '<span style="color:#8A928F">all clear</span>') + '</div>'
+      + '</td></tr>';
+  };
+  const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'EEEE d MMM yyyy');
+  const html = '<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;color:#14201E;margin:0">'
+    + '<div style="background:#0E1817;color:#EEF1E9;padding:22px 30px"><div style="font-size:11px;letter-spacing:3px;color:#C9F26A;font-weight:bold">GIE PULSE · WEEKLY SUMMARY</div>'
+    + '<div style="font-size:24px;font-weight:bold;margin-top:8px">PMO team this week</div><div style="font-size:11px;color:#93A19C;margin-top:2px">Week of ' + week + ' · ' + today + '</div></div>'
+    + '<div style="padding:16px 30px">'
+    + '<table style="width:100%;border-collapse:collapse;margin-bottom:10px"><tr>'
+    + [['Average load', avg + '%'], ['Above capacity', over + ' of ' + people.length], ['Tasks done', doneN], ['Still open', leftN]].map((x) => '<td style="border:1px solid #E5E3DB;padding:8px 10px;width:25%"><div style="font-size:9px;color:#6E7874;letter-spacing:1px">' + x[0].toUpperCase() + '</div><div style="font-size:18px;font-weight:bold">' + x[1] + '</div></td>').join('<td style="width:8px"></td>')
+    + '</tr></table>'
+    + '<table style="width:100%;border-collapse:collapse">' + people.map(card).join('') + '</table>'
+    + '</div><div style="padding:10px 30px;font-size:9.5px;color:#8A928F;border-top:1px solid #E5E3DB">' + e_(s.tagline || 'Every hour, accounted for.') + '  ·  GIE PULSE</div></body></html>';
+  const pdf = Utilities.newBlob(html, 'text/html', 'summary.html').getAs('application/pdf').setName('GIE-Pulse_weekly-summary_' + week + '.pdf');
+  const body = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#14201E"><p>Good evening,</p><p>Attached is this week\'s PMO summary: average load <b>' + avg + '%</b>, ' + over + ' above capacity, ' + doneN + ' tasks done and ' + leftN + ' still open.</p><p style="color:#6E7874;font-size:12px;margin-top:18px">GIE Pulse · ' + e_(s.tagline || 'Every hour, accounted for.') + (sentBy ? ' · sent by ' + e_(sentBy) : '') + '</p></div>';
+  to.forEach((h) => MailApp.sendEmail({ to: h, subject: 'GIE Pulse · weekly summary · ' + week, htmlBody: body, attachments: [pdf], name: 'GIE Pulse' }));
+  return { sentTo: to, people: people.length };
 }
 function weeklyDigest() {
   const ctx = context_(); const s = ctx.settings;
@@ -556,9 +662,13 @@ function cleanAttachments_(list) {
 /* ------------------------------------------------------------------ demo data (for presentations) */
 // Run seedDemo() once from the editor; run removeDemo() to clean everything up.
 const DEMO = [
-  ['sara.demo@gie.xyz', 'Sara Adel (demo)', 'coordinator', 0],
-  ['omar.demo@gie.xyz', 'Omar Nabil (demo)', 'coordinator', 0]
+  ['sara.demo@gie.xyz', 'Sara Adel (demo)', 'coordinator', 0],      // ~90% this week  → near
+  ['omar.demo@gie.xyz', 'Omar Nabil (demo)', 'coordinator', 0],     // ~25% this week  → #في_الرايق
+  ['mona.demo@gie.xyz', 'Mona Hassan (demo)', 'coordinator', 0],    // ~120% + event day → critical
+  ['karim.demo@gie.xyz', 'Karim Fathy (demo)', 'pm,coordinator', 0.25] // ~105% two weeks → over / two weeks
 ];
+// Demo data is laid out around THIS week, so the four people always show four different loads.
+// Run seedDemo() again any week to refresh it.
 function seedDemo() {
   setup();
   removeDemo();
@@ -568,30 +678,52 @@ function seedDemo() {
   const s = settings_(); const weeks = lastWeeks_(4, s);
   const P = {}; rows_('Projects').forEach((p) => { P[p.name] = p.id; });
   const pm = 'ahmed.emad@gie.xyz';
-  const add = (who, proj, title, size, hours, w, status, extra) => append_('Tasks', Object.assign({ id: uid_(), projectId: P[proj] || '', title, size, hours, assignee: who, createdBy: pm, createdAt: weeks[w] + 'T08:00:00.000Z', due: '', status, actualHours: status === 'open' || status === 'notdone' ? '' : hours, reason: '', note: '', doneAt: status === 'done' || status === 'longer' ? weeks[w] + 'T14:00:00.000Z' : '', week: status === 'done' || status === 'longer' ? weeks[w] : '', desc: '', attachments: '' }, extra || {}));
-  // Sara: busy — mostly SeaPerch + Minesweeper, a few tasks ran long
-  const sa = DEMO[0][0];
-  add(sa, 'SeaPerch', 'Team registration follow-up', 'hard', 6, 0, 'done');
-  add(sa, 'SeaPerch', 'Judges schedule', 'medium', 3, 0, 'done');
-  add(sa, 'Minesweeper', 'Arena layout & materials list', 'veryLarge', 12, 1, 'longer', { actualHours: 18, reason: 'Partner changes' });
-  add(sa, 'Minesweeper', 'Rules booklet (Arabic)', 'hard', 6, 1, 'done');
-  add(sa, 'SeaPerch', 'Weekly team calls', 'hard', 6, 2, 'done');
-  add(sa, 'Metal Monster', 'Venue visit & logistics', 'veryLarge', 12, 2, 'longer', { actualHours: 16, reason: 'Team delays' });
-  add(sa, 'SeaPerch', 'Kit delivery tracking', 'hard', 6, 2, 'done');
-  add(sa, 'Minesweeper', 'Sponsor deck update', 'medium', 3, 3, 'done');
-  add(sa, 'Minesweeper', 'Final judging sheet', 'hard', 6, 3, 'open', { desc: 'جهّزي شيت التحكيم النهائي بنفس معايير السنة اللي فاتت، وضيفي خانة للملاحظات.', attachments: JSON.stringify([{ type: 'link', name: 'Judging criteria 2025', url: 'https://docs.google.com/spreadsheets/' }]) });
-  add(sa, 'Metal Monster', 'Teams certificates', 'medium', 3, 3, 'notdone', { reason: 'Waiting for reply' });
-  // Omar: lighter — IoT + Safe AI Cup
-  const om = DEMO[1][0];
-  add(om, 'IoT', 'Workshop invitations', 'medium', 3, 0, 'done');
-  add(om, 'Safe AI Cup', 'Registration form', 'medium', 3, 1, 'done');
-  add(om, 'IoT', 'Mentors list', 'easy', 1, 1, 'done');
-  add(om, 'Safe AI Cup', 'Social posts calendar', 'hard', 6, 2, 'done');
-  add(om, 'IoT', 'Lab booking', 'easy', 1, 3, 'done');
-  add(om, 'Safe AI Cup', 'Partner outreach emails', 'hard', 6, 3, 'open', { desc: 'ابعت إيميل تعريفي لكل شريك في الشيت المرفق، واستخدم القالب الموحد.' });
-  // meetings + outside work
-  [[sa, [9, 11, 12, 6]], [om, [4, 5, 6, 3]]].forEach(([who, hrs]) => weeks.forEach((w, i) => append_('Meetings', { email: who, week: w, hours: hrs[i], count: Math.round(hrs[i] / 1.5), recurringHours: Math.min(hrs[i], 4), syncedAt: new Date().toISOString() })));
-  [[sa, [3, 5, 6, 2]], [om, [1, 0, 2, 1]]].forEach(([who, hrs]) => weeks.forEach((w, i) => { if (hrs[i]) append_('ExtraWork', { id: uid_(), email: who, type: 'Urgent', hours: hrs[i], projectId: '', date: w + 'T10:00:00.000Z', week: w }); }));
+  const add = (who, proj, title, size, w, status, extra) => { const hours = s.sizes[size]; return append_('Tasks', Object.assign({ id: uid_(), projectId: P[proj] || '', title, size, hours, assignee: who, createdBy: pm, createdAt: weeks[w] + 'T08:00:00.000Z', due: '', status, actualHours: status === 'open' || status === 'notdone' ? '' : hours, reason: '', note: '', doneAt: status === 'done' || status === 'longer' ? weeks[w] + 'T14:00:00.000Z' : '', week: status === 'done' || status === 'longer' ? weeks[w] : '', desc: '', attachments: '' }, extra || {})); };
+  const [sa, om, mo, ka] = DEMO.map((u) => u[0]);
+  // Sara — busy, close to full (SeaPerch + Ground Robotics)
+  add(sa, 'SeaPerch', 'Team registration follow-up', 'hard', 0, 'done');
+  add(sa, 'SeaPerch', 'Judges schedule', 'medium', 0, 'done');
+  add(sa, 'Minesweeper', 'Arena layout & materials list', 'veryLarge', 1, 'longer', { actualHours: 16, reason: 'Partner changes' });
+  add(sa, 'Minesweeper', 'Rules booklet (Arabic)', 'hard', 1, 'done');
+  add(sa, 'Metal Monster', 'Venue visit & logistics', 'veryLarge', 2, 'longer', { actualHours: 14, reason: 'Team delays' });
+  add(sa, 'SeaPerch', 'Kit delivery tracking', 'hard', 2, 'done');
+  add(sa, 'Minesweeper', 'Sponsor deck update', 'hard', 3, 'done');
+  add(sa, 'SeaPerch', 'Weekly team calls', 'hard', 3, 'done');
+  add(sa, 'Metal Monster', 'Mentors briefing', 'hard', 3, 'done');
+  add(sa, 'Minesweeper', 'Final judging sheet', 'hard', 3, 'open', { desc: 'جهّزي شيت التحكيم النهائي بنفس معايير السنة اللي فاتت، وضيفي خانة للملاحظات.', attachments: JSON.stringify([{ type: 'link', name: 'Judging criteria', url: 'https://docs.google.com/spreadsheets/' }]) });
+  add(sa, 'Metal Monster', 'Teams certificates', 'medium', 3, 'notdone', { reason: 'Waiting for reply' });
+  // Omar — light week (IoT + Safe AI Cup)
+  add(om, 'IoT', 'Workshop invitations', 'medium', 0, 'done');
+  add(om, 'Safe AI Cup', 'Registration form', 'medium', 1, 'done');
+  add(om, 'Safe AI Cup', 'Social posts calendar', 'hard', 2, 'done');
+  add(om, 'IoT', 'Lab booking', 'easy', 3, 'done');
+  add(om, 'IoT', 'Mentors list', 'medium', 3, 'done');
+  add(om, 'Safe AI Cup', 'Partner outreach emails', 'hard', 3, 'open', { desc: 'ابعت إيميل تعريفي لكل شريك في الشيت المرفق، واستخدم القالب الموحد.' });
+  // Mona — event week: very full, one event final day (12 h)
+  add(mo, 'Deep Tech', 'Speakers list', 'medium', 0, 'done');
+  add(mo, 'Deep Tech', 'Run-of-show & agenda', 'hard', 1, 'done');
+  add(mo, 'Deep Tech', 'Venue & logistics', 'veryLarge', 2, 'longer', { actualHours: 14, reason: 'Partner changes' });
+  add(mo, 'Deep Tech', 'Kits & materials delivery', 'hard', 2, 'done');
+  add(mo, 'Deep Tech', 'Competition website', 'veryLarge', 3, 'done');
+  add(mo, 'Deep Tech', 'Judge briefing', 'medium', 3, 'done');
+  add(mo, 'Deep Tech', 'Teams certificates', 'medium', 3, 'done');
+  add(mo, 'Deep Tech', 'Workshop / training session', 'hard', 3, 'done');
+  add(mo, 'Deep Tech', 'Event day (Grand day)', 'grandDay', 3, 'open', { desc: 'يوم الإيفنت نفسه: التشغيل والمتابعة من أول اليوم لآخره' });
+  const ev = new Date(weeks[3] + 'T00:00:00'); ev.setDate(ev.getDate() + 1); const evDay = Utilities.formatDate(ev, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  append_('Leaves', { id: uid_(), email: mo, type: 'event', start: evDay, end: evDay, days: 1, reason: 'Deep Tech final day', otDate: '', otApprover: '', projectId: P['Deep Tech'] || '', late: false, status: 'recorded', decidedBy: pm, decidedAt: new Date().toISOString(), note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
+  // Karim — manager + coordinator, above capacity two weeks running
+  add(ka, 'Arab FinTech', 'Partner & sponsor outreach', 'hard', 0, 'done');
+  add(ka, 'Arab FinTech', 'Budget plan', 'hard', 1, 'done');
+  add(ka, 'Arab FinTech', 'Rules & judging guide', 'hard', 2, 'done');
+  add(ka, 'Arab FinTech', 'Mentors & judges list', 'medium', 2, 'done');
+  add(ka, 'Arab FinTech', 'Workshop / training session', 'hard', 2, 'longer', { actualHours: 9, reason: 'Task grew' });
+  add(ka, 'Arab FinTech', 'Competition website', 'veryLarge', 3, 'done');
+  add(ka, 'Arab FinTech', 'Social media & announcement plan', 'medium', 3, 'done');
+  add(ka, 'Arab FinTech', 'Weekly team follow-ups', 'hard', 3, 'done');
+  add(ka, 'Arab FinTech', 'Final report', 'hard', 3, 'open');
+  // meetings + outside work, week by week (oldest → this week)
+  [[sa, [9, 10, 11, 12]], [om, [4, 5, 5, 3]], [mo, [6, 8, 10, 10]], [ka, [8, 9, 12, 12]]].forEach(([who, hrs]) => weeks.forEach((w, i) => append_('Meetings', { email: who, week: w, hours: hrs[i], count: Math.round(hrs[i] / 1.5), recurringHours: Math.min(hrs[i], 4), syncedAt: new Date().toISOString() })));
+  [[sa, [3, 5, 6, 6]], [om, [1, 0, 2, 2]], [mo, [2, 3, 4, 4]], [ka, [2, 3, 4, 3]]].forEach(([who, hrs]) => weeks.forEach((w, i) => { if (hrs[i]) append_('ExtraWork', { id: uid_(), email: who, type: 'Urgent', hours: hrs[i], projectId: '', date: w + 'T10:00:00.000Z', week: w }); }));
 }
 function removeDemo() {
   const emails = DEMO.map((u) => u[0]);

@@ -44,7 +44,7 @@ function renderLeave() {
           <label class="stack" style="gap:6px;flex:1;min-width:200px"><span class="label">Who approved the extra hours?</span><select class="field" id="lvAppr">${approvers.map((u) => `<option value="${esc(u.email)}" ${L.otApprover === u.email ? 'selected' : ''}>${esc(u.name)}${(u.roles || []).includes('head') ? ' · Head of PMO' : ''}</option>`).join('')}</select></label></div>` : ''}
       ${L.type === 'event' ? `<label class="stack" style="gap:6px"><span class="label">Which event?</span><select class="field" id="lvProj"><option value="">Choose a project</option>${d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id))).map((p) => `<option value="${esc(p.id)}" ${String(L.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>` : ''}
       <label class="stack" style="gap:6px"><span class="label">${L.type === 'ot' ? 'What were the extra hours for?' : L.type === 'event' ? 'Note (optional)' : 'Reason (optional)'}</span><textarea class="field" id="lvReason" dir="auto" rows="2" placeholder="${L.type === 'ot' ? 'مثلاً: تجهيز القاعة يوم الجمعة لنهائي SeaPerch' : ''}">${esc(L.reason)}</textarea></label>
-      <div class="row" style="justify-content:space-between;align-items:center"><span class="muted" style="font-size:12.5px">${L.type === 'event' ? 'Each event day counts as a long day (' + (st.eventHoursPerDay || 10) + ' h). No approval needed.' : 'Goes to the head of PMO for approval. You\'ll get a notification and an email.'}</span>
+      <div class="row" style="justify-content:space-between;align-items:center"><span class="muted" style="font-size:12.5px">${L.type === 'event' ? 'Each event day counts as a long day (' + (st.eventHoursPerDay || 12) + ' h). No approval needed.' : 'Goes to the head of PMO for approval. You\'ll get a notification and an email.'}</span>
         <button class="btn dark" type="button" id="lvSubmit">${L.type === 'event' ? 'Add event days' : 'Send request'}</button></div>
     </section>`;
   const pick = L.type ? '' : `<div class="leavegrid">${['ot', 'annual', 'casual'].map((k) => { const x = LEAVE_TYPES[k]; return `<button type="button" class="leavecard ${k === 'event' ? 'fire' : ''}" data-lt="${k}"><span class="ico" aria-hidden="true">${x.icon}</span><b>${esc(x.en)}</b><span class="ar" dir="rtl">${esc(x.ar)}</span><small>${k === 'casual' ? casualLeft + ' of ' + (st.casualPerYear || 7) + ' days left' : esc(x.note)}</small></button>`; }).join('')}</div>`;
@@ -190,7 +190,7 @@ function leavePopups() {
 /* ---------- event final days (work, added from tasks) ---------- */
 // Small shared form piece: from / to + live "N long days · H h" counter.
 function eventFields(E) {
-  const st = S.data.settings; const n = workDays(E.start, E.end || E.start); const per = st.eventHoursPerDay || 10;
+  const st = S.data.settings; const n = workDays(E.start, E.end || E.start); const per = st.eventHoursPerDay || 12;
   return `<div class="firebox"><div class="row" style="gap:10px;flex-wrap:wrap">
       <label class="stack" style="gap:6px;flex:1;min-width:140px"><span class="label">From</span><input class="field" type="date" id="evStart" value="${esc(E.start)}"></label>
       <label class="stack" style="gap:6px;flex:1;min-width:140px"><span class="label">To</span><input class="field" type="date" id="evEnd" value="${esc(E.end || E.start)}" min="${esc(E.start)}"></label>
@@ -203,7 +203,7 @@ function bindEventFields(root, E, redraw) {
   if (b) b.onchange = () => { E.end = b.value; redraw(); };
 }
 function eventCard(l) {
-  const per = (S.data.settings.eventHoursPerDay || 10);
+  const per = (S.data.settings.eventHoursPerDay || 12);
   return `<article class="card evcard"><span class="ico" aria-hidden="true">🔥</span><div style="flex:1;min-width:0"><b class="firetxt">Event final days</b>${l.projectId ? ` <span class="pill" style="margin-left:6px">${esc(projectLabel(l.projectId))}</span>` : ''}
     <div class="muted" style="font-size:13px">${esc(dRange(l))} · ${esc(l.days)} long day${Number(l.days) === 1 ? '' : 's'} · <b>${Number(l.days) * per} h</b> on your load</div>${l.reason ? `<div class="muted" style="font-size:12.5px" dir="auto">${esc(l.reason)}</div>` : ''}</div>
     <button class="btn link" type="button" data-evcancel="${esc(l.id)}">Remove</button></article>`;

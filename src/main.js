@@ -24,7 +24,10 @@ function createSplash() {
     webPreferences: { contextIsolation: true, sandbox: true }
   });
   splash.loadFile(path.join(__dirname, 'renderer', 'splash.html'));
+  splashAt = Date.now();
 }
+let splashAt = 0;
+const SPLASH_MIN = 2600; // long enough to see the pulse and one message, even when the app is ready instantly
 
 function setSplashStatus(text) {
   if (splash && !splash.isDestroyed()) {
@@ -44,7 +47,10 @@ function createMain() {
   win.removeMenu();
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
-  win.once('ready-to-show', () => {
+  win.once('ready-to-show', () => setTimeout(revealMain, Math.max(0, SPLASH_MIN - (Date.now() - splashAt))));
+}
+function revealMain() {
+  {
     win.show();
     if (splash && !splash.isDestroyed()) {
       splash.setOpacity(1);
@@ -57,7 +63,7 @@ function createMain() {
     }
     // heavy work after UI is visible
     setTimeout(setupUpdater, 4000);
-  });
+  }
 }
 
 // ---------- local cache (fast open) ----------
