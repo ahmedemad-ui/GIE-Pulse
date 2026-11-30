@@ -209,7 +209,8 @@ function startCheers() {
   if (!order || order.length !== CHEERS.length) { order = CHEERS.map((_, i) => i).sort(() => Math.random() - 0.5); }
   let pos = Number(localStorage.getItem('gp_cheer_pos') || 0) % CHEERS.length;
   const show = () => {
-    if (document.hidden || $('#modalRoot').innerHTML || document.querySelector('.guard')) return;
+    // busy (a popup is open or the window is hidden)? try again in 15 s instead of skipping a whole round
+    if (document.hidden || String($('#modalRoot').innerHTML).trim() || document.querySelector('.guard')) { clearTimeout(S.cheerRetry); S.cheerRetry = setTimeout(show, 15000); return; }
     const [en, ar] = CHEERS[order[pos]]; pos = (pos + 1) % CHEERS.length;
     if (pos === 0) order = order.sort(() => Math.random() - 0.5);
     try { localStorage.setItem('gp_cheer_order', JSON.stringify(order)); localStorage.setItem('gp_cheer_pos', String(pos)); } catch (e) { /* ignore */ }
@@ -221,5 +222,5 @@ function startCheers() {
     c.querySelector('button').onclick = bye; setTimeout(bye, 8000);
   };
   const next = () => setTimeout(() => { show(); next(); }, (120 + Math.random() * 60) * 1000);
-  setTimeout(show, 45000); next();
+  setTimeout(show, 8000); next();
 }

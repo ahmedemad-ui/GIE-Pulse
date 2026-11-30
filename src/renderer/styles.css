@@ -543,3 +543,4 @@ body.mode-extra .band .ecg{opacity:.5}
 @keyframes cheerout{to{opacity:0;transform:translateY(16px)}}
 @keyframes mdraw2{0%{stroke-dashoffset:120}60%{stroke-dashoffset:0}100%{stroke-dashoffset:-120}}
 .lbl,.fold,.sggroup,.sgtask,.pkrow,.labels,.sizes,.modetabs{flex:none}
+.appver{font:500 11px var(--num);color:#93A19C;margin-left:8px;letter-spacing:.04em}

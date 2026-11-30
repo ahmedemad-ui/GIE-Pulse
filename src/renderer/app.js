@@ -102,6 +102,7 @@ async function boot() {
   $('#bandEcg').setAttribute('d', ecgPath(50, 38, 8, 300));
   const v = await window.pulse.version();
   $('#ver').textContent = 'v' + v;
+  const av = $('#appVer'); if (av) av.textContent = 'v' + v;
   const access = $('#access');
   access.onmouseenter = () => { $('#signin').classList.add('hot'); $('#readout').textContent = '118 BPM · READY'; $('#ecgPath').setAttribute('d', ecgPath(100, 92, 8, 300)); };
   access.onmouseleave = () => { $('#signin').classList.remove('hot'); $('#readout').textContent = '72 BPM · IDLE'; $('#ecgPath').setAttribute('d', ecgPath(100, 54, 8, 300)); };
