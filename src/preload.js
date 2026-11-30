@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('pulse', {
   calendar: (fromIso, toIso) => ipcRenderer.invoke('calendar:events', fromIso, toIso),
   sendReport: (msg) => ipcRenderer.invoke('gmail:sendReport', msg),
   driveUpload: (f) => ipcRenderer.invoke('drive:upload', f),
+  driveCheck: (q) => ipcRenderer.invoke('drive:check', q),
+  driveGrant: (q) => ipcRenderer.invoke('drive:grant', q),
   reportPdf: (opts) => ipcRenderer.invoke('report:pdf', opts),
   cache: {
     get: () => ipcRenderer.invoke('cache:get'),

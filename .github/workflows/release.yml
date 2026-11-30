@@ -27,8 +27,10 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.changed == 'true'
     strategy:
+      fail-fast: false
+      max-parallel: 1   # one at a time so Windows and Mac upload to the same release cleanly
       matrix:
-        os: [windows-latest]
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

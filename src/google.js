@@ -13,7 +13,7 @@ const SCOPES = [
   'openid', 'email', 'profile',
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/gmail.send',
-  'https://www.googleapis.com/auth/drive.file' // only files GIE Pulse itself uploads, on the uploader's own Drive
+  'https://www.googleapis.com/auth/drive' // upload task files + check/fix who can edit a linked Doc/Sheet/Slides (internal app)
 ];
 
 let tokens = null; // { access_token, refresh_token, id_token, expires_at, email, name }
@@ -175,13 +175,43 @@ async function calendarEvents(fromIso, toIso) {
   return { events: counted.map(({ title, ...rest }) => rest), totalHours: merged(counted), recurringHours: merged(counted.filter((e) => e.recurring)) };
 }
 
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+async function driveApi() {
+  const t = await freshTokens();
+  if (t.scope && !t.scope.split(' ').includes(DRIVE_SCOPE)) throw new Error('needs_drive');
+  const auth = { Authorization: 'Bearer ' + t.access_token };
+  const api = async (url, opts = {}) => { const r = await fetch(url, { ...opts, headers: { ...auth, ...(opts.headers || {}) } }); const j = await r.json().catch(() => ({})); if (r.status === 403 && /scope|insufficient/i.test(JSON.stringify(j))) throw new Error('needs_drive'); if (!r.ok) throw new Error(j.error?.message || 'drive_error'); return j; };
+  return { t, api };
+}
+// Google Docs / Sheets / Slides / Drive file id from a link
+function driveId(url) {
+  const m = String(url).match(/\/d\/([a-zA-Z0-9_-]{20,})/) || String(url).match(/[?&]id=([a-zA-Z0-9_-]{20,})/);
+  return m ? m[1] : null;
+}
+const EDIT_ROLES = ['writer', 'fileOrganizer', 'organizer', 'owner'];
+// Can `email` edit the file behind `url`? -> { id, name, canEdit, currentRole, canShare }
+async function driveCheck({ url, email }) {
+  const id = driveId(url); if (!id) return { id: null };
+  const { api } = await driveApi();
+  const f = await api(`https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=name,mimeType,capabilities(canShare)`);
+  let perms = [];
+  try { perms = (await api(`https://www.googleapis.com/drive/v3/files/${id}/permissions?supportsAllDrives=true&fields=permissions(type,role,emailAddress,domain)`)).permissions || []; } catch (e) { /* not allowed to read sharing */ }
+  const e = String(email || '').toLowerCase(); const dom = e.split('@')[1];
+  const match = perms.filter((p) => (p.type === 'user' && String(p.emailAddress).toLowerCase() === e) || (p.type === 'domain' && p.domain === dom) || p.type === 'anyone');
+  const best = match.some((p) => EDIT_ROLES.includes(p.role)) ? 'editor' : match.some((p) => p.role === 'commenter') ? 'commenter' : match.length ? 'viewer' : 'none';
+  return { id, name: f.name, canEdit: best === 'editor', currentRole: best, canShare: !!f.capabilities?.canShare };
+}
+async function driveGrant({ url, email, role }) {
+  const id = driveId(url); if (!id) throw new Error('not_a_drive_link');
+  const { api } = await driveApi();
+  await api(`https://www.googleapis.com/drive/v3/files/${id}/permissions?supportsAllDrives=true&sendNotificationEmail=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'user', role: role === 'reader' ? 'reader' : 'writer', emailAddress: email }) });
+  return true;
+}
+
 // Task files: uploaded to the PM's OWN Drive (My Drive, no special folder — they can move it anywhere), then shared with the assignee (+ the PM's domain with the link).
 // access: 'view' | 'edit'
 async function driveUpload({ name, mime, base64, access, shareWith }) {
-  const t = await freshTokens();
-  if (t.scope && !t.scope.includes('drive.file')) throw new Error('needs_drive');
-  const auth = { Authorization: 'Bearer ' + t.access_token };
-  const api = async (url, opts) => { const r = await fetch(url, { ...opts, headers: { ...auth, ...(opts.headers || {}) } }); const j = await r.json().catch(() => ({})); if (r.status === 403 && /scope|insufficient/i.test(JSON.stringify(j))) throw new Error('needs_drive'); if (!r.ok) throw new Error(j.error?.message || 'drive_error'); return j; };
+  const { t, api } = await driveApi();
   const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
   const body = Buffer.concat([
     Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name })}\r\n--${boundary}\r\nContent-Type: ${mime || 'application/octet-stream'}\r\n\r\n`),
@@ -218,4 +248,4 @@ async function sendMail({ to, subject, html, pdfBase64, pdfName }) {
   return true;
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, ALLOWED_DOMAINS };

@@ -105,7 +105,7 @@ function renderProject() {
 
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
-  const f = { title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'view' };
+  const f = { title: pre.title || '', size: pre.size || 'medium', hours: '', reason: '', assignee: '', due: '', desc: '', att: [], link: '', uploading: false, access: 'edit' };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const draw = (dlg, close) => {
     const hrs = Number(f.hours) || s.sizes[f.size];
@@ -139,7 +139,8 @@ function openAddTask(pre = {}) {
       const url = f.link.trim(); if (!/^https:\/\//.test(url)) return toast('Paste a full link that starts with https://');
       const name = /spreadsheets/.test(url) ? 'Google Sheet' : /document/.test(url) ? 'Google Doc' : /presentation/.test(url) ? 'Google Slides' : /drive\.google/.test(url) ? 'Drive file' : url.replace(/^https:\/\/(www\.)?/, '').split('/')[0];
       f.att.push({ type: 'link', name, url, access: f.access }); f.link = ''; draw(dlg, close);
-      linkReminder(f.access);
+      if (f.assignee && isDriveLink(url)) ensureEditors([{ type: 'link', name, url }], f.assignee);
+      else if (!isDriveLink(url) || !f.assignee) linkReminder(f.access);
     };
     dlg.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => { f.access = b.dataset.acc; draw(dlg, close); }));
     dlg.querySelector('#fFile').onchange = (e) => {
@@ -158,8 +159,9 @@ function openAddTask(pre = {}) {
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
     dlg.querySelector('#fSave').onclick = async () => {
       if (!f.title || !f.assignee) return toast('Add a task name and choose who does it');
-      close();
       if (f.uploading) return toast('Wait for the upload to finish');
+      close();
+      await ensureEditors(f.att, f.assignee);
       await call('createTask', { projectId: S.proj, title: f.title, size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: f.desc.trim(), attachments: f.att });
       toast('Task added'); await loadDash(); await refresh();
     };

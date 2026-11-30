@@ -338,16 +338,49 @@ async function taskAction(id, act) {
   await refresh();
 }
 // Upload to the PM's own Drive. The first time, Google asks the PM to allow Drive access.
-async function driveUploadWithConsent(payload) {
-  try { return await window.pulse.driveUpload(payload); }
+async function driveUploadWithConsent(payload) { return withDrive(() => window.pulse.driveUpload(payload)); }
+async function withDrive(fn) {
+  try { return await fn(); }
   catch (e) {
     if (!/needs_drive/.test(e.message || '')) throw e;
     const ok = await new Promise((res) => modal(`<h2>Allow Drive access</h2><p class="muted" style="margin:6px 0 0;line-height:1.6">To attach files, GIE Pulse saves them in <b>your own</b> Google Drive (My Drive — move them to any folder you like) and shares them with the person on the task. Google will ask you once.</p><p class="muted" dir="rtl" style="margin:6px 0 0">الملفات بتتحفظ على الدرايف بتاعك وبتتشير للي عليه التاسك. جوجل هتسألك مرة واحدة بس.</p>
       <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn link" type="button" data-close>Not now</button><button class="btn dark" type="button" id="goDrive">Continue</button></div>`, (dlg, close) => { modal.onClose = () => res(false); dlg.querySelector('#goDrive').onclick = () => { modal.onClose = null; close(); res(true); }; }));
     if (!ok) throw new Error('needs_drive');
     await window.pulse.auth.signIn();
-    return window.pulse.driveUpload(payload);
+    return fn();
   }
+}
+
+// Before a task goes out: make sure the person on it can EDIT every linked Google Doc / Sheet / Slides / Drive file.
+// If not, one popup lists them and fixes the sharing in one click (needs edit/share rights on the file).
+const isDriveLink = (u) => /^(https:\/\/)(docs|drive)\.google\.com\//.test(String(u));
+async function ensureEditors(atts, email) {
+  const links = (atts || []).filter((a) => a.type === 'link' && isDriveLink(a.url));
+  if (!email || !links.length) return true;
+  const who = userBy(email).name || email;
+  let checks;
+  try { checks = await withDrive(() => Promise.all(links.map((a) => window.pulse.driveCheck({ url: a.url, email }).then((r) => ({ a, r })).catch((e) => ({ a, r: { error: e.message } }))))); }
+  catch (e) { return true; } // no Drive access: keep the reminder only
+  const missing = checks.filter((c) => c.r && c.r.id && !c.r.canEdit);
+  const unknown = checks.filter((c) => c.r && c.r.error);
+  if (!missing.length && !unknown.length) return true;
+  return new Promise((res) => modal(`<div class="row" style="gap:12px;align-items:flex-start"><span style="font-size:26px" aria-hidden="true">🔐</span><div style="flex:1"><h2 style="margin:0">${esc(who)} can't edit ${missing.length + unknown.length === 1 ? 'this file' : 'these files'}</h2>
+      <p class="muted" style="margin:6px 0 10px" dir="rtl">${esc(who)} مش واخد صلاحية Editor على الملفات دي. تحب نحوّلها له دلوقتي من هنا؟</p>
+      <div class="stack" style="gap:6px">${missing.map((c) => `<div class="att" style="max-width:none">${attIcon(c.a)}<span>${esc(c.r.name || c.a.name)}</span><i class="acc">${esc(c.r.currentRole === 'none' ? 'no access' : c.r.currentRole)}</i></div>`).join('')}
+      ${unknown.map((c) => `<div class="att" style="max-width:none">${attIcon(c.a)}<span>${esc(c.a.name)}</span><i class="acc">can't check</i></div>`).join('')}</div>
+      ${missing.some((c) => !c.r.canShare) ? '<p class="muted" style="font-size:12.5px;margin:8px 0 0">Some files can only be shared by their owner — you may need to ask them.</p>' : ''}</div></div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn link" type="button" id="edSkip">Send anyway</button><button class="btn dark" type="button" id="edFix">Make ${esc(String(who).split(' ')[0])} an editor</button></div>`,
+  (dlg, close) => {
+    modal.onClose = () => res(true);
+    dlg.querySelector('#edSkip').onclick = () => { modal.onClose = null; close(); res(true); };
+    dlg.querySelector('#edFix').onclick = async () => {
+      const b = dlg.querySelector('#edFix'); b.disabled = true; b.textContent = 'Updating…';
+      const results = await Promise.all(missing.map((c) => window.pulse.driveGrant({ url: c.a.url, email, role: 'writer' }).then(() => true).catch(() => false)));
+      const ok = results.filter(Boolean).length;
+      toast(ok === missing.length ? '✓ ' + who + ' can edit now' : ok + ' of ' + missing.length + ' updated — ask the file owner for the rest');
+      modal.onClose = null; close(); res(true);
+    };
+  }));
 }
 function linkReminder(access) {
   modal(`<div class="row" style="gap:12px;align-items:flex-start"><span style="font-size:26px" aria-hidden="true">🔗</span><div><h2 style="margin:0">Check who can open it</h2>
