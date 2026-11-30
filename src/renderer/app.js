@@ -342,7 +342,7 @@ async function driveUploadWithConsent(payload) {
   try { return await window.pulse.driveUpload(payload); }
   catch (e) {
     if (!/needs_drive/.test(e.message || '')) throw e;
-    const ok = await new Promise((res) => modal(`<h2>Allow Drive access</h2><p class="muted" style="margin:6px 0 0;line-height:1.6">To attach files, GIE Pulse saves them in <b>your</b> Google Drive (folder “GIE Pulse”) and shares them with the person on the task. Google will ask you once.</p><p class="muted" dir="rtl" style="margin:6px 0 0">الملفات بتتحفظ على الدرايف بتاعك وبتتشير للي عليه التاسك. جوجل هتسألك مرة واحدة بس.</p>
+    const ok = await new Promise((res) => modal(`<h2>Allow Drive access</h2><p class="muted" style="margin:6px 0 0;line-height:1.6">To attach files, GIE Pulse saves them in <b>your own</b> Google Drive (My Drive — move them to any folder you like) and shares them with the person on the task. Google will ask you once.</p><p class="muted" dir="rtl" style="margin:6px 0 0">الملفات بتتحفظ على الدرايف بتاعك وبتتشير للي عليه التاسك. جوجل هتسألك مرة واحدة بس.</p>
       <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn link" type="button" data-close>Not now</button><button class="btn dark" type="button" id="goDrive">Continue</button></div>`, (dlg, close) => { modal.onClose = () => res(false); dlg.querySelector('#goDrive').onclick = () => { modal.onClose = null; close(); res(true); }; }));
     if (!ok) throw new Error('needs_drive');
     await window.pulse.auth.signIn();

@@ -119,7 +119,7 @@ function openAddTask(pre = {}) {
         <div class="attbox">
           ${f.att.length ? `<div class="atts">${f.att.map((a, i) => `<span class="att">${attIcon(a)}<span>${esc(a.name)}</span><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(a.name)}">×</button></span>`).join('')}</div>` : ''}
           <div class="row" style="gap:6px"><input class="field" id="fLink" placeholder="Paste a Drive / Sheets link" value="${esc(f.link)}" style="min-height:36px"><button class="btn small" type="button" id="fAddLink">Add</button>
-            <label class="btn small upl" title="Goes to YOUR Google Drive (folder “GIE Pulse”) · up to 10 MB">${f.uploading ? 'Uploading…' : 'Upload'}<input type="file" id="fFile" hidden accept=".pdf,.xlsx,.xls,.csv,.docx,.doc,.pptx,.ppt,.png,.jpg,.jpeg" ${f.uploading ? 'disabled' : ''}></label></div>
+            <label class="btn small upl" title="Goes to your own Google Drive (My Drive) · up to 10 MB">${f.uploading ? 'Uploading…' : 'Upload'}<input type="file" id="fFile" hidden accept=".pdf,.xlsx,.xls,.csv,.docx,.doc,.pptx,.ppt,.png,.jpg,.jpeg" ${f.uploading ? 'disabled' : ''}></label></div>
           <div class="between" style="gap:8px;flex-wrap:wrap"><span class="muted" style="font-size:12px">The person on this task can:</span>
             <div class="seg mini">${[['view', 'View'], ['edit', 'Edit']].map(([k, l]) => `<button type="button" class="${f.access === k ? 'on' : ''}" data-acc="${k}">${l}</button>`).join('')}</div></div>
           <span class="muted" style="font-size:11.5px" dir="rtl">الملف بيتحفظ على الدرايف بتاعك إنت وبيتشير تلقائي. اللينكات اتأكد إن الشير بتاعها مفتوح ${f.access === 'edit' ? 'Edit' : 'View'} لناس GIE.</span>
