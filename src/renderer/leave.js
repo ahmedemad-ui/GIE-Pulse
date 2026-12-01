@@ -8,8 +8,8 @@ const LEAVE_TYPES = {
   event: { en: 'Event final tasks', ar: 'شغل آخر أيام قبل الإيفنت', icon: '🔥', note: 'The rush days before and during an event. Counted as long days.' } // work, added from tasks — not a leave type
 };
 const STATUS = {
-  pending: ['Waiting for approval', 'var(--work-t)', 'var(--work-bg)'], approved: ['Approved · confirm to notify HR', 'var(--calm-t)', 'var(--calm-bg)'],
-  confirmed: ['Approved · HR notified', 'var(--calm-t)', 'var(--calm-bg)'], rejected: ['Not approved', 'var(--over-t)', 'var(--over-bg)'],
+  pending: ['Waiting for approval', 'var(--work-t)', 'var(--work-bg)'], approved: ['Approved', 'var(--calm-t)', 'var(--calm-bg)'],
+  confirmed: ['Approved', 'var(--calm-t)', 'var(--calm-bg)'], rejected: ['Not approved', 'var(--over-t)', 'var(--over-bg)'],
   recorded: ['Recorded', '#A63A26', '#FFE9DC'], cancelled: ['Cancelled', 'var(--muted)', '#EFEEE8']
 };
 const XSTATUS = { pending: ['Waiting for approval', '#8A6A12', '#FBF1D6'], approved: ['Approved · added to balance', '#1F6B52', '#E2F3EC'], rejected: ['Not approved', '#A63A26', '#FBE6E0'] };
@@ -99,7 +99,6 @@ function renderLeave() {
   const mine = (d.myLeaves || []).filter((l) => l.status !== 'cancelled');
   const list = `<section class="stack" style="gap:10px"><h3 class="sec">My requests</h3>${mine.length ? mine.map((l) => { const s = STATUS[l.status] || STATUS.pending; const x = LEAVE_TYPES[l.type] || {}; return `<div class="card leaverow"><span class="ico" aria-hidden="true">${x.icon || ''}</span><div style="flex:1;min-width:0"><b>${esc(x.en || l.type)}</b>${String(l.late).toUpperCase() === 'TRUE' ? ' <span class="muted" style="font-size:12px">· late notice</span>' : ''}<div class="muted" style="font-size:13px">${esc(dRange(l))} · ${esc(l.days)} day${Number(l.days) === 1 ? '' : 's'}${l.reason ? ' · <span dir="auto">' + esc(l.reason) + '</span>' : ''}</div>${l.note ? `<div class="muted" style="font-size:12.5px" dir="auto">“${esc(l.note)}”</div>` : ''}</div>
       <span class="chipst" style="color:${s[1]};background:${s[2]}">${esc(s[0])}</span>
-      ${l.status === 'approved' ? `<button class="btn dark small" type="button" data-confirm="${esc(l.id)}" title="Sends a formal email to HR and the head of PMO">✓ Confirm</button>` : ''}
       ${l.status === 'pending' || l.status === 'recorded' ? `<button class="btn link" type="button" data-cancel="${esc(l.id)}">Cancel</button>` : ''}</div>`; }).join('') : '<div class="card empty">No requests yet.</div>'}</section>`;
   $('#view').innerHTML = `<div class="stack" style="gap:22px">${pick}${form}${list}</div>`;
 
@@ -113,7 +112,6 @@ function renderLeave() {
   const close = $('#lvClose'); if (close) close.onclick = () => goBack();
   const sub = $('#lvSubmit'); if (sub) sub.onclick = () => submitLeave(L);
   $('#view').querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = async () => { await call('cancelLeave', { id: b.dataset.cancel }); await refresh(); }));
-  $('#view').querySelectorAll('[data-confirm]').forEach((b) => (b.onclick = () => confirmLeave(b.dataset.confirm)));
 }
 
 // The 3-day rule, as a popup the moment the date is picked
@@ -163,30 +161,6 @@ async function leaveRequestEmail(lv, res) {
     statement: 'Working days are Sunday to Thursday. Friday and Saturday are not counted.', signatures: [['Employee', cleanName(me.name)], ['Head of PMO', '']] });
   const pdf = await pdfBase64(rec);
   await sendMail({ to: res.heads.join(','), subject: 'Leave request · ' + cleanName(me.name) + ' · ' + dRange(lv), html, pdfBase64: pdf, pdfName: 'Leave-request_' + cleanName(me.name).replace(/\s+/g, '-') + '_' + lv.start + '.pdf' });
-}
-
-// After approval: one click sends a formal email to HR (copy to the head of PMO), from the person's own Gmail
-async function confirmLeave(id) {
-  const res = await call('confirmLeave', { id });
-  const l = res.leave; const me = S.data.me; const x = LEAVE_TYPES[l.type];
-  const enType = { annual: 'annual leave', casual: 'casual leave', ot: 'overtime compensation leave' }[l.type] || x.en.toLowerCase();
-  const html = letterHtml([
-    esc(dear(res.hr)),
-    `I would like to let you know that I will be on <b>${esc(enType)}</b> for ${esc(plural(l.days, 'working day'))}, ${esc(dRangeLong(l))}.`,
-    l.type === 'ot' ? `This leave is in return for the extra hours I worked on ${esc(fmtLong(l.otDate))}${res.approverName ? ', approved by ' + esc(cleanName(res.approverName)) : ''}.` : '',
-    `The leave has been approved by ${esc(HONORIFIC[String(res.decidedBy).toLowerCase()] ? HONORIFIC[String(res.decidedBy).toLowerCase()] + ' ' : '')}${esc(cleanName(res.decidedByName))}, Head of PMO, who is copied on this email. The approved form is attached.`,
-    `Kindly update my leave record accordingly. Thank you for your help.`
-  ]);
-  const rec = recordHtml({ title: 'Leave notice', subtitle: cleanName(me.name) + ' · ' + roleTitle(me), status: ['APPROVED', 'background:#E3F2EA;color:#21684F'],
-    rows: [['Employee', cleanName(me.name)], ['Email', me.email], ['Type of leave', x.en], ['First day', fmtLong(l.start)], ['Last day', fmtLong(l.end || l.start)], ['Working days', l.days],
-      l.otDate ? ['Extra hours worked on', fmtLong(l.otDate)] : null, l.otDate && res.approverName ? ['Extra hours approved by', cleanName(res.approverName)] : null, ['Approved by', cleanName(res.decidedByName) + ', Head of PMO'], l.decidedAt ? ['Approved on', fmtLong(String(l.decidedAt).slice(0, 10))] : null],
-    statement: 'Working days are Sunday to Thursday. Friday and Saturday are not counted.', signatures: [['Employee', cleanName(me.name)], ['Head of PMO', cleanName(res.decidedByName)]] });
-  try {
-    const pdf = await pdfBase64(rec);
-    await sendMail({ to: res.hr, cc: res.decidedBy, subject: 'Leave notice · ' + cleanName(me.name) + ' · ' + dRange(l), html, pdfBase64: pdf, pdfName: 'Leave-notice_' + cleanName(me.name).replace(/\s+/g, '-') + '_' + l.start + '.pdf' });
-    toast(S.viewAs ? 'Demo view — a test copy came to your inbox' : '✓ HR and the head of PMO were notified');
-  } catch (e) { toast('Confirmed, but the email did not send: ' + (e.message || e)); }
-  await refresh();
 }
 
 /* ---------- MY EXTRA HOURS ---------- */
@@ -333,7 +307,7 @@ async function decide(id, decision) {
     esc(dear(res.email)),
     `I have approved your ${esc(kind)} for ${esc(plural(l.days, 'working day'))}, ${esc(dRangeLong(l))}.`,
     note ? `A note from my side: <span dir="auto">${esc(note)}</span>` : '',
-    `Please open GIE Pulse, go to Time off and press Confirm, so that HR receives the official notice.`,
+    `This is the internal PMO approval, so you can go ahead with the usual request on the HR system.`,
     `Enjoy your time off.`
   ] : [
     esc(dear(res.email)),

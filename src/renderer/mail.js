@@ -3,7 +3,7 @@
    Every email reads like a person wrote it: "Dear …", a few clear sentences, a signature,
    and a one-page PDF attached where a record helps (requests, notices, reports). */
 
-const HONORIFIC = { 'mkatatny@gie.xyz': 'Mr.', 'hasnaa.salah@gie.xyz': 'Ms.' };
+const HONORIFIC = { 'mkatatny@gie.xyz': 'Mr.' };
 const cleanName = (n) => String(n || '').replace(/\s*\(demo\)\s*/i, '').trim();
 const firstName = (n) => cleanName(n).split(' ')[0] || '';
 const roleTitle = (p) => (p && p.title) || (p && p.roles && p.roles.includes('head') && !p.roles.includes('pm') ? 'Head of PMO' : p && p.roles && p.roles.includes('pm') ? (p.roles.includes('coordinator') ? 'Project manager + coordinator' : 'Project manager') : 'Coordinator');

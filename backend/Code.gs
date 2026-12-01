@@ -43,7 +43,7 @@ const DEFAULT_SETTINGS = {
     chill: ['#في_الرايق']
   },
   tagline: 'Every hour, accounted for.',
-  hrEmail: 'hasnaa.salah@gie.xyz',
+  hrEmail: '',
   casualPerYear: 7,
   leaveNoticeDays: 3,
   eventHoursPerDay: 12, // each event final day counts as a long day
@@ -681,7 +681,7 @@ const ACTIONS = {
     const dec = users.find((u) => String(u.email).toLowerCase() === String(l.decidedBy).toLowerCase()) || {};
     const appr = users.find((u) => String(u.email).toLowerCase() === String(l.otApprover).toLowerCase()) || {};
     const hr = users.find((u) => String(u.email).toLowerCase() === String(s.hrEmail).toLowerCase());
-    return { leave: Object.assign({}, l, { _row: undefined }), hr: s.hrEmail, hrName: (hr && hr.name) || s.hrName || 'Hasnaa Salah', decidedBy: l.decidedBy, decidedByName: dec.name || l.decidedBy, approverName: appr.name || l.otApprover, title: titleOf_(user) };
+    return { leave: Object.assign({}, l, { _row: undefined }), hr: s.hrEmail, hrName: (hr && hr.name) || s.hrName || '', decidedBy: l.decidedBy, decidedByName: dec.name || l.decidedBy, approverName: appr.name || l.otApprover, title: titleOf_(user) };
   },
 
   // ---------- extra hours (logged by the person, approved by the head of PMO) ----------
