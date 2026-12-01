@@ -28,5 +28,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder --publish always
+        run: |
+          npx electron-builder --publish never
+          V=$(node -p "require('./package.json').version")
+          gh release upload v$V dist/GIE-Pulse-mac.dmg dist/GIE-Pulse-mac.dmg.blockmap dist/GIE-Pulse-mac.zip dist/GIE-Pulse-mac.zip.blockmap dist/latest-mac.yml --repo ahmedemad-ui/GIE-Pulse-downloads --clobber
 
