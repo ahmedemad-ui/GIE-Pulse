@@ -1,7 +1,7 @@
 {
   "name": "gie-pulse",
   "productName": "GIE Pulse",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "GIE Pulse — Make the invisible work visible.",
   "main": "src/main.js",
   "author": "Ahmed Emad <ahmed.emad@gie.xyz>",
@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.0.12"
   },
   "build": {
     "appId": "xyz.gie.pulse",
