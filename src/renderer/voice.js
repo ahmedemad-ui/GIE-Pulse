@@ -38,8 +38,13 @@ const vMicIcon = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" ari
 const vMuteIcon = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M4 3l16 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 
 /* ---------- open / close ---------- */
-function vOpen() {
+// intent: an instruction for Pulse to act on as soon as it is connected (a nudge, the morning brief, a reminder…)
+function vOpen(intent) {
   if (!S.data) return;
+  if (typeof intent === 'string' && intent) {
+    if (VO.open && VO.ready) { VO.greeted = true; vState('thinking'); vSendText(intent); return; }
+    VO.intent = intent;
+  }
   VO.open = true;
   $('#vBtn').classList.add('on');
   let dock = $('#vDock');
@@ -118,7 +123,8 @@ async function vStart() {
     const b = $('#vBtn'); if (b) b.classList.add('live');
     // the mic delivers pure silence when the system blocks it: say so instead of looking deaf
     setTimeout(() => { if (VO.ready && !VO.muted && VO.stream && !VO.heard) vState(VO.state, 'المايك واصل بس مفيش صوت داخل منه. راجع صلاحية المايك للأبلكيشن، أو اختار مايك تاني من إعدادات الجهاز.'); }, 4000);
-    if (!VO.greeted) {
+    if (VO.intent) { const it = VO.intent; VO.intent = ''; VO.greeted = true; vSendText(it); }
+    else if (!VO.greeted) {
       VO.greeted = true;
       vSendText(`[The user just opened Pulse Voice. Greet ${firstName(S.data.me.name) || 'them'} in a few warm Egyptian Arabic words and ask what they need. No numbers yet.]`);
     }
@@ -334,8 +340,8 @@ async function vConnect() {
       systemInstruction: { parts: [{ text: vSystem() }] },
       tools: [{ functionDeclarations: vDecls() }],
       inputAudioTranscription: {}, outputAudioTranscription: {},
-      // long commands are not cut in the middle: it waits ~0.75 s of real silence before answering
-      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 40, silenceDurationMs: 750 } }
+      // long commands are not cut in the middle: it waits ~0.65 s of real silence before answering
+      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 40, silenceDurationMs: 650 } }
     } });
     ws.onmessage = (ev) => {
       (typeof ev.data === 'string' ? Promise.resolve(ev.data) : ev.data.text()).then((txt) => {
@@ -396,14 +402,14 @@ function vSystem() {
   return `You are "Pulse", the voice assistant inside GIE Pulse — the PMO workload app at GIE (Egypt). You are talking with ${cleanName(me.name)} (${me.title || ''}; ${roleTxt}). Their email: ${me.email}.
 
 LANGUAGE AND STYLE
-- Speak Egyptian Arabic (عامية مصرية), warm and quick, like a sharp colleague who knows the numbers. If the user speaks English, answer in English.
-- Keep replies short: 1–3 spoken sentences (speed matters more than detail; they can ask for more). Say numbers naturally ("تسعين في المية"، "تلات ساعات"). People and project names can stay in English. Never read out ids or emails.
+- ALWAYS speak Egyptian Arabic (عامية مصرية), warm and quick, like a sharp colleague who knows the numbers. Never answer in any other language (no German, Hindi, Spanish, Russian…), even if what you heard looks like one: the user speaks Egyptian Arabic and the audio was just misheard — e.g. a short "سلام" / "باي" can sound like a foreign word: treat it as goodbye and answer in Egyptian Arabic. Only if they say a full, clear sentence in English may you answer in English.
+- Keep replies short: 1–3 spoken sentences, answer first and detail later (speed matters more than detail; they can ask for more). Don't repeat what they said back to them. Say numbers naturally ("تسعين في المية"، "تلات ساعات"). People and project names can stay in English. Never read out ids or emails.
 - Never invent numbers or facts: get them from a tool every time. If a tool returns an error, say it simply and suggest the next step.
 
 HOW THE APP COUNTS
 - Load = done task hours + work outside tasks + meetings (Google Calendar) + business development + event final days, against capacity ${s.hoursPerDay || 8} h × ${s.workDays || 5} days = ${(s.hoursPerDay || 8) * (s.workDays || 5)} h a week (less on approved days off). Under 70% calm, 70–100% busy, over 100% over capacity.
 - Task sizes: easy ${z.easy} h, medium ${z.medium} h, hard ${z.hard} h, very large ${z.veryLarge} h, grand day ${z.grandDay} h — or any custom hours. Priorities: urgent (عاجل), high (مهم), normal (عادي).
-- Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
+- Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
 
 OPENERS AND SUMMARIES
@@ -421,7 +427,12 @@ UNDERSTANDING NAMES
 
 EMAIL
 - "إيه أهم الإيميلات"، "جالي إيميل مهم؟"، "حد بعتلي حاجة؟" → my_inbox (important). "حد عملي منشن"، "حد عمل تاج عليا في شيت/دوك" → my_inbox focus=mentions. Mail from a person/topic → focus=search.
-- Summarise like a smart assistant: who wants what, any deadline, what needs a reply first. Never read whole emails aloud. Offer a next step (reply, turn it into a task, remind later).
+- Summarise like a smart assistant: who wants what, any deadline, what needs a reply first. Offer a next step (reply, turn it into a task, remind later).
+- "اقراه"، "فيه إيه بالظبط"، "اقرالي الإيميل ده" → read_email with its thread id, then read it out naturally in Arabic: a faithful short version of what it says (translate if it is English), not word for word unless they ask. Then offer to reply.
+- When you read a reply card back, name the people it goes to exactly as the tool gives them (To and Cc) — never the name from the subject line.
+
+REMINDERS
+- "فكّرني"، "افتكرلي"، "نبّهني" + something + a time → set_reminder (no confirmation needed). Resolve the time from the calendar above and the current time ("كمان ساعة"، "بكرة الساعة ١١"، "قبل الاجتماع بربع ساعة"). Say back the time in one line. "إيه اللي مفكرني بيه؟" → set_reminder action=list; "الغي التفكير" → action=cancel.
 
 FILES
 - When the app sends you a file's text in [brackets], read it carefully and give a short spoken take: what it is, the 2–3 things that matter, and anything off (missing data, risks, numbers that don't add up). Offer next steps (e.g. turn it into tasks). Don't read it aloud.
@@ -751,6 +762,33 @@ const VTOOLS = {
     },
     exec: async (p) => { await (p.extra ? decideExtra(p.id, p.dec, p.note) : decide(p.id, p.dec, p.note)); return { note: p.dec === 'approve' ? 'approved + emailed' : 'declined + emailed' }; }
   },
+  read_email: {
+    ok: () => !!window.pulse.gmailThread, read: true,
+    d: { description: 'Read one email in full (the newest message of a thread) so you can tell the user exactly what it says. thread = the thread id from my_inbox; or about = sender / subject words.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, about: { type: 'STRING' } } } },
+    viz: (r) => (r.error ? null : { kind: 'mail', title: 'Email · ' + (r.subject || ''), items: [{ from: r.from, subject: r.subject, when: r.when, gist: String(r.text || '').slice(0, 260) }] }),
+    run: async (a) => {
+      let thread = String(a.thread || '').trim();
+      if (!thread) { const w = String(a.about || '').trim(); if (!w) return { ask: 'Which email?' }; const hit = await vWithGmail(() => window.pulse.gmailList({ q: w + ' newer_than:30d', max: 2 })); if (!hit.length) return { error: 'no_email_found: ' + w }; thread = hit[0].thread; }
+      const th = await vWithGmail(() => window.pulse.gmailThread({ thread, full: true }));
+      const m = (th.messages || []).slice(-1)[0]; if (!m) return { error: 'empty_thread' };
+      return { thread, from: String(m.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), to: m.to, cc: m.cc, subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', messages_in_thread: (th.messages || []).length, text: m.body || m.snippet };
+    }
+  },
+  set_reminder: {
+    ok: () => true, read: true,
+    d: { description: 'Personal reminders ("فكّرني…"). action add (default): text + at (local time "YYYY-MM-DDTHH:MM"). action list: what is coming. action cancel: text words or "all". Pulse pops up and speaks it at that time; on the phone it is also a notification.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['add', 'list', 'cancel'] }, text: { type: 'STRING' }, at: { type: 'STRING' } } } },
+    viz: (r) => (r.reminders ? { kind: 'list', title: 'Reminders', items: r.reminders.map((x) => ['⏰', x.text, x.when]) } : null),
+    run: async (a) => {
+      const act = a.action || 'add';
+      if (act === 'list') return { reminders: nRemList().map((x) => ({ when: nWhen(x.at), text: x.text })) };
+      if (act === 'cancel') { const n = nRemCancel(String(a.text || 'all')); return { cancelled: n }; }
+      const at = Date.parse(String(a.at || '')); const text = String(a.text || '').trim().slice(0, 200);
+      if (!text) return { ask: 'What should I remind you about?' };
+      if (!at || isNaN(at)) return { ask: 'When?' };
+      if (at < Date.now() - 60000) return { error: 'that_time_has_passed' };
+      const r = nRemAdd(text, at); return { status: 'done', reminder: { text: r.text, when: nWhen(r.at) } };
+    }
+  },
   reply_email: {
     ok: () => !!window.pulse.gmailThread,
     d: { description: 'Reply to an email in the user\'s Gmail, INSIDE the same thread, to the people actually on it (reply all by default). ALWAYS use this — never send_email — when they say "رد على الإيميل ده"، "رد عليه"، "ابعتله رد", or ask to answer / welcome someone who emailed them. thread = the thread id from my_inbox results; if you do not have it, put the sender name or subject words in about. Write body in the language of the original mail, with a short greeting line.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, about: { type: 'STRING', description: 'Sender name / subject words to find the mail when there is no thread id' }, mode: { type: 'STRING', enum: ['all', 'sender'], description: 'all (default) = reply all; sender = only the person who wrote it' }, body: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['body'] } },
@@ -773,7 +811,7 @@ const VTOOLS = {
       const show = (l) => l.map((x) => (x.name ? x.name + ' <' + x.email + '>' : x.email)).join(', ');
       return { key: [thread, to.length, cc.length, body.length].join('#'),
         card: { title: (cc.length ? 'Reply all · ' : 'Reply · ') + subject, rows: [['To', show(to)]].concat(cc.length ? [['Cc', show(cc)]] : []).concat([['In thread', (vAddrs(msgs[0].from)[0] || {}).name + ' · ' + subj], ['Message', body.length > 420 ? body.slice(0, 420) + '…' : body]]) },
-        facts: { reply_to: to.map((x) => x.name || x.email), cc: cc.map((x) => x.name || x.email), subject, same_thread: true },
+        facts: { reply_to: to.map((x) => x.name || x.email), cc: cc.map((x) => x.name || x.email), say: 'It goes to ' + to.map((x) => x.name || x.email.split('@')[0]).join(', ') + (cc.length ? ' and ' + cc.length + ' more in Cc' : '') + ' — say these names, not the name in the subject', subject, same_thread: true },
         data: { thread, to: to.map((x) => x.email), cc: cc.map((x) => x.email), subject, body, inReplyTo: last.messageId, references: last.references } };
     },
     exec: async (p) => {
@@ -931,7 +969,7 @@ function vWaveStart() {
 /* ---------- on-screen pictures that appear while it talks ---------- */
 const vTone = (p) => (p > 100 ? '#E0533D' : p >= 85 ? '#E3A21A' : p >= 70 ? '#C9F26A' : '#74E0A6');
 function vVizHtml(v) {
-  if (v.kind === 'bars') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.rows.map((r) => `<div class="vbar"><span class="vbn">${esc(r.name)}${r.demo ? '<em class="vdemo">demo</em>' : ''}</span><span class="vbt"><i style="width:${Math.min(r.pct, 130) / 1.3}%;background:${vTone(r.pct)}"></i>${r.after != null ? `<i class="ghost" style="left:${Math.min(r.pct, 130) / 1.3}%;width:${Math.max(Math.min(r.after, 130) - Math.min(r.pct, 130), 0) / 1.3}%"></i>` : ''}<b style="left:${100 / 1.3}%"></b></span><span class="vbp">${r.pct}%${r.after != null ? ' → ' + r.after + '%' : ''}</span></div>`).join('')}</article>`;
+  if (v.kind === 'bars') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.rows.map((r) => `<div class="vbar"><span class="vbn">${esc(r.name)}${r.demo ? '<em class="vdemo" title="demo person">d</em>' : ''}</span><span class="vbt"><i style="width:${Math.min(r.pct, 130) / 1.3}%;background:${vTone(r.pct)}"></i>${r.after != null ? `<i class="ghost" style="left:${Math.min(r.pct, 130) / 1.3}%;width:${Math.max(Math.min(r.after, 130) - Math.min(r.pct, 130), 0) / 1.3}%"></i>` : ''}<b style="left:${100 / 1.3}%"></b></span><span class="vbp">${r.pct}%${r.after != null ? ' → ' + r.after + '%' : ''}</span></div>`).join('')}</article>`;
   if (v.kind === 'person') { const mx = Math.max(100, ...v.weeks); return `<article class="vviz"><div class="vvt">${esc(v.name)} <span>${esc(v.title || '')}</span></div><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vspark">${v.weeks.map((w, i) => `<i title="${w}%" style="height:${Math.max(6, w / mx * 100)}%;background:${i === v.weeks.length - 1 ? vTone(w) : '#3A4A46'}"></i>`).join('')}</div><div class="vmini"><span>${v.open} open</span><span>${v.waiting} waiting</span></div></div>${v.projects.length ? `<div class="vchipsrow">${v.projects.map((p) => `<span>${esc(p.project)} · ${r1(p.hours)} h</span>`).join('')}</div>` : ''}</article>`; }
   if (v.kind === 'mail') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<a class="vmail" href="https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.thread)}" target="_blank" rel="noopener"><span class="vmdot${m.important ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(m.subject || '(no subject)')}</span></a>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
   if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>Nothing waiting 🎉</em></div>'}</article>`;

@@ -1,6 +1,6 @@
 // GIE Pulse — main process
 // Splash first, main window loads hidden, then fades in. Single instance. Auto-update.
-const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const google = require('./google');
@@ -147,7 +147,21 @@ function setupUpdater() {
   ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
 }
 
+// Pulse Voice from anywhere: Ctrl/⌘ + Shift + Space brings the app to the front and opens (or closes) the voice panel.
+function voiceShortcut() {
+  try {
+    globalShortcut.register('CommandOrControl+Shift+Space', () => {
+      if (!win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show(); win.focus();
+      win.webContents.send('voice:toggle');
+    });
+  } catch (e) { /* another app owns it: the in-app shortcut still works */ }
+}
+app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) { /* ignore */ } });
+
 app.whenReady().then(() => {
+  voiceShortcut();
   createSplash();
   createMain();
 });

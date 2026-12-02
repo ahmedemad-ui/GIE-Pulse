@@ -108,11 +108,18 @@
     const msgs = await Promise.all((list.messages || []).map((m) => get('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + m.id + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date').catch(() => null)));
     return msgs.filter(Boolean).map((m) => { const hd = (n) => { const x = ((m.payload && m.payload.headers) || []).find((y) => y.name === n); return x ? x.value : ''; }; const L = m.labelIds || []; return { id: m.id, thread: m.threadId, from: hd('From'), subject: hd('Subject'), date: hd('Date'), snippet: m.snippet || '', unread: L.includes('UNREAD'), important: L.includes('IMPORTANT'), starred: L.includes('STARRED') }; });
   }
-  async function gmailThread({ thread }) {
+  const u8text = (d) => { const b = atob(String(d).replace(/-/g, '+').replace(/_/g, '/')); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new TextDecoder().decode(a); };
+  function mailText(p) {
+    const find = (x, type) => { if (!x) return ''; if (x.mimeType === type && x.body && x.body.data) return u8text(x.body.data); for (const c of x.parts || []) { const v = find(c, type); if (v) return v; } return ''; };
+    let s = find(p, 'text/plain');
+    if (!s) s = find(p, 'text/html').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&quot;/g, "'");
+    return s.split(/\n(?:On .{5,200}wrote:|-----Original Message-----|From: .+\nSent: )/)[0].replace(/\n{3,}/g, '\n\n').trim();
+  }
+  async function gmailThread({ thread, full }) {
     const h = await auth(); const hs = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Message-ID', 'References', 'Date'].map((n) => 'metadataHeaders=' + n).join('&');
-    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/threads/' + encodeURIComponent(thread) + '?format=metadata&' + hs, { headers: h }); const j = await r.json().catch(() => ({}));
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/threads/' + encodeURIComponent(thread) + '?format=' + (full ? 'full' : 'metadata&' + hs), { headers: h }); const j = await r.json().catch(() => ({}));
     if (r.status === 403 || r.status === 401) throw new Error('needs_gmail'); if (!r.ok) throw new Error((j.error && j.error.message) || 'gmail_error');
-    const msgs = (j.messages || []).map((m) => { const hd = (n) => { const x = ((m.payload && m.payload.headers) || []).find((y) => y.name.toLowerCase() === n.toLowerCase()); return x ? x.value : ''; }; return { from: hd('From'), to: hd('To'), cc: hd('Cc'), replyTo: hd('Reply-To'), subject: hd('Subject'), messageId: hd('Message-ID'), references: hd('References'), date: hd('Date'), snippet: m.snippet || '', sent: (m.labelIds || []).includes('SENT') }; });
+    const msgs = (j.messages || []).map((m) => { const hd = (n) => { const x = ((m.payload && m.payload.headers) || []).find((y) => y.name.toLowerCase() === n.toLowerCase()); return x ? x.value : ''; }; return { from: hd('From'), to: hd('To'), cc: hd('Cc'), replyTo: hd('Reply-To'), subject: hd('Subject'), messageId: hd('Message-ID'), references: hd('References'), date: hd('Date'), snippet: m.snippet || '', sent: (m.labelIds || []).includes('SENT'), body: full ? mailText(m.payload).slice(0, 6000) : undefined }; });
     return { thread: j.id, me: T.email, messages: msgs };
   }
   let warmed = false;
@@ -168,8 +175,21 @@
     version: async () => CFG.version,
     onUpdateReady() {}, onUpdateAvailable() {}, onManualUpdate: (cb) => { cbs.manual = cb; },
     downloadUpdate: (url) => (P.Browser ? P.Browser.open({ url }) : window.open(url, '_system')),
-    installUpdate() {}
+    installUpdate() {},
+    // Pulse Voice reminders: a real notification at that time, even when the app is closed
+    notifyAt: async ({ id, title, body, at, extra }) => {
+      const LN = P.LocalNotifications; if (!LN) return false;
+      try { const p = await LN.checkPermissions(); if (p.display !== 'granted') { const q = await LN.requestPermissions(); if (q.display !== 'granted') return false; } } catch (e) { return false; }
+      await LN.schedule({ notifications: [{ id: Number(id) % 2147483647, title, body, schedule: { at: new Date(at), allowWhileIdle: true }, extra: extra || {}, smallIcon: 'ic_stat_pulse', iconColor: '#C9F26A' }] });
+      return true;
+    },
+    notifyCancel: async (id) => { const LN = P.LocalNotifications; if (LN) await LN.cancel({ notifications: [{ id: Number(id) % 2147483647 }] }); return true; },
+    onNotifyTap: (cb) => { const LN = P.LocalNotifications; if (LN) LN.addListener('localNotificationActionPerformed', (e) => cb((e && e.notification && e.notification.extra) || {})); },
+    // the home-screen widget reads these (Android SharedPreferences "CapacitorStorage")
+    widgetData: async (d) => { const PR = P.Preferences; if (!PR) return false; await PR.set({ key: 'pulse_widget', value: JSON.stringify(d) }); return true; }
   };
+  // the widget's mic button opens the app straight into Pulse Voice (MainActivity calls this)
+  window.__pulseVoiceFromWidget = () => { if (window.__pulseOpenVoice) window.__pulseOpenVoice(); else window.__pulseVoicePending = true; };
 
   // opening screen: the floating pulse + encouraging lines + DEVELOPED BY AHMED EMAD (same as desktop)
   const lines = [['You\'ve got this.', 'إنت قدّها.'], ['Small steps, big weeks.', 'خطوة صغيرة كل يوم.. تعمل أسبوع كبير.'], ['Your effort counts.', 'تعبك محسوب ومتشاف.'], ['One task at a time.', 'تاسك ورا تاسك.. وهتخلص.'], ['Good things are on the way.', 'الحلو جاي.']];

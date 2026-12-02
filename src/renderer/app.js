@@ -76,7 +76,7 @@ function api(action, payload = {}) {
   p.then(done, done);
   return p;
 }
-const saveCache = (data) => (S.viewAs ? Promise.resolve() : window.pulse.cache.set(data));
+const saveCache = (data) => (S.viewAs ? Promise.resolve() : window.pulse.cache.set(Object.assign({}, data, { _savedAt: Date.now() })));
 // Changes come back WITH the fresh page data in the same request — one round trip instead of two.
 const READ_ONLY = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll', 'markNotificationsRead', 'markSeen'];
 async function call(action, payload = {}) {
@@ -128,11 +128,23 @@ async function signIn() {
   } finally { b.disabled = false; }
 }
 
+/* ---------- no internet: show the last saved copy, say so, and catch up when it comes back ---------- */
+function offlineBar() {
+  let b = $('#offBar');
+  const off = S.offline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (!off) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'offBar'; b.className = 'offbar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+  const at = S.data && S.data._savedAt ? new Date(S.data._savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+  b.innerHTML = `<span>📴 Offline · showing your last saved copy${at ? ' (' + at + ')' : ''}</span><span dir="rtl">مفيش نت — بتشوف آخر نسخة اتحفظت. التعديلات هتشتغل أول ما النت يرجع.</span>`;
+}
+window.addEventListener('offline', () => { S.offline = true; offlineBar(); });
+window.addEventListener('online', () => { S.offline = false; offlineBar(); if (S.data) refresh().catch(() => {}); });
+
 async function startApp() {
   const cached = await window.pulse.cache.get();
   if (cached && cached.me) { S.data = cached; showApp(); }
-  try { S.data = await api('load'); S.loadedAt = Date.now(); await saveCache(S.data); }
-  catch (e) { if (!S.data) { $('#signin').hidden = false; $('#signinError').textContent = 'Could not reach GIE Pulse: ' + e.message; $('#signinError').hidden = false; return; } }
+  try { S.data = await api('load'); S.loadedAt = Date.now(); S.offline = false; await saveCache(S.data); }
+  catch (e) { if (S.data) { S.offline = true; offlineBar(); } if (!S.data) { $('#signin').hidden = false; $('#signinError').textContent = 'Could not reach GIE Pulse: ' + e.message; $('#signinError').hidden = false; return; } }
   showApp();
   setTimeout(afterVisible, 600);
 }
@@ -156,6 +168,8 @@ async function quietRefresh(force) {
     const fresh = await api('load');
     if (S.viewAs !== who) return;
     S.data = fresh; S.loadedAt = Date.now(); S.req = null;
+    if (S.offline) { S.offline = false; offlineBar(); }
+    if (typeof nWidget === 'function') nWidget();
     if (S.viewAs) (S.allLoads = S.allLoads || {})[S.viewAs] = fresh; else saveCache(fresh);
     // never redraw under someone's fingers: skip while typing or with a popup open
     const a = document.activeElement; const typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
@@ -190,6 +204,9 @@ function showApp() {
   viewAsBar();
   render();
   if (typeof voiceButton === 'function') voiceButton();
+  if (typeof nStart === 'function') nStart();
+  if (typeof nWidget === 'function') nWidget();
+  offlineBar();
 }
 
 /* ---------- update bar (top of the window) ---------- */

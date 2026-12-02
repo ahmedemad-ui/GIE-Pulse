@@ -665,4 +665,35 @@ body.mode-extra .band .ecg{opacity:.5}
 .vmail b{font-size:13px;color:#ECE9DF;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vmail em{font-style:normal;font-size:11px;color:#6E7A75;white-space:nowrap}
 .vms{grid-column:2/4;font-size:12.5px;color:#B6C2BE;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.vbn .vdemo{font-style:normal;font-size:9px;letter-spacing:.06em;text-transform:uppercase;opacity:.55;margin-inline-start:5px;border:1px solid currentColor;border-radius:3px;padding:0 3px}
+.vbn .vdemo{font-style:normal;font-size:8px;font-weight:700;line-height:1;vertical-align:super;opacity:.5;margin-inline-start:2px}
+
+/* Pulse speaks first: the nudge above the voice button */
+.vnudge{position:fixed;left:22px;bottom:96px;z-index:241;display:flex;align-items:center;gap:12px;max-width:min(440px,calc(100vw - 44px));padding:12px 12px 12px 14px;border-radius:16px;background:#0E1817;color:#ECE9DF;border:1px solid rgba(201,242,106,.35);box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 4px rgba(201,242,106,.06);opacity:0;transform:translateY(10px) scale(.98);transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
+.vnudge.in{opacity:1;transform:none}
+.vnudge.gold{border-color:rgba(245,200,95,.5)}.vnudge.red{border-color:rgba(224,83,61,.55)}
+.vnudge::after{content:"";position:absolute;left:34px;bottom:-7px;width:12px;height:12px;background:#0E1817;border-right:1px solid rgba(201,242,106,.35);border-bottom:1px solid rgba(201,242,106,.35);transform:rotate(45deg)}
+.vnudge.gold::after{border-color:rgba(245,200,95,.5)}.vnudge.red::after{border-color:rgba(224,83,61,.55)}
+.vn-ic{font-size:22px;line-height:1}
+.vn-tx{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;text-align:right}
+.vn-tx b{font-size:14px;font-weight:700;line-height:1.35}.vn-tx span{font-size:12px;color:#93A19C;line-height:1.4}
+.vn-go{flex:none;border:0;border-radius:999px;background:#C9F26A;color:#0E1817;font-weight:700;font-size:13px;padding:8px 14px;cursor:pointer}
+.vn-go:hover{filter:brightness(1.06)}
+.vn-x{flex:none;border:0;background:transparent;color:#6E7A75;font-size:18px;line-height:1;width:26px;height:26px;border-radius:50%;cursor:pointer}
+.vn-x:hover{background:rgba(255,255,255,.06);color:#ECE9DF}
+@media (prefers-reduced-motion:reduce){.vnudge{transition:none}}
+
+.offbar{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:300;display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center;padding:7px 16px;border-radius:0 0 12px 12px;background:#3A2E12;color:#F5DFA0;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+
+/* department: people over a full week several weeks in a row */
+.streak{border-left:3px solid var(--over-t)}
+.streaks{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
+.streakrow{display:flex;align-items:center;gap:10px;border:1px solid var(--line,#E6E3DA);background:transparent;border-radius:12px;padding:8px 12px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.streakrow:hover{background:var(--paper)}
+.streakrow .sn{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.streakrow .sw{display:flex;align-items:flex-end;gap:3px;height:30px}
+.streakrow .sw i{width:7px;border-radius:2px;display:block}
+.streakrow .sx{color:var(--over-t);font-size:13px;white-space:nowrap}
+.streakrow .sp{font-size:12px;white-space:nowrap}
+.roomtip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);background:var(--paper);border-radius:12px;padding:8px 10px}
+.roomtip .chip{border:1px solid var(--line-2);background:var(--card);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink)}
+.roomtip .chip:hover{border-color:var(--ink)}

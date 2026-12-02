@@ -132,3 +132,13 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - New tool reply_email: reads the thread (gmailThread in google.js / bridge.js, ipc gmail:thread), replies inside the same thread (threadId + In-Reply-To/References), reply-all to the people on the last message by default (mode "sender" for just the sender). Card shows To/Cc with real addresses.
 - send_email is for NEW mail only; the prompt forbids it for replies. vEmail first-name match must be unique. my_inbox returns from_email.
 - Demo view strips thread fields from the test copy.
+
+## 0.9.0 — Pulse speaks first
+- nudge.js (new): bubble above the voice button + system notification when the app is hidden. Morning brief (first open on a work day), meeting in ≤10 min (button opens the Meet link), requests waiting (head), people over 100% (managers), reminders. Tapping opens Pulse Voice with an instruction (vOpen(intent)).
+- Voice: set_reminder (add/list/cancel, stored per user in localStorage; on Android also a LocalNotification at that time), read_email (full text of the newest message: gmailThread {full:true} → mailText()), reply cards name the real recipients, Egyptian-Arabic-only rule (misheard short words like "سلام" no longer get foreign replies), VAD silence 650 ms, current time in the prompt.
+- Ctrl/⌘+Shift+Space is a global shortcut on desktop (main.js globalShortcut → 'voice:toggle').
+- Department page: "Under pressure for a while" — people over 100% two or more weeks in a row (from getDashboard weeks).
+- Assign form: when the person would reach 85%+, chips with who has room (click = reassign).
+- Offline bar: last saved copy + time; refreshes when the connection is back.
+- Android: @capacitor/local-notifications + @capacitor/preferences; home-screen widget (PulseWidget.java, load % + mic that opens Pulse Voice via MainActivity VOICE intent) written by patch-android.js.
+- Not done on purpose (Ahmed): automatic monthly report, hiding people at 0%.

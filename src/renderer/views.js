@@ -176,9 +176,13 @@ function openAddTask(pre = {}) {
       ${prioPicker(f.priority, 'fPrio')}
       ${whoSelect()}
       ${f.assignee ? `<div class="muted" style="font-size:12.5px">${esc(name)} · now ${Math.round(now / cap * 100)}% → <b style="color:${after > 100 ? 'var(--over-t)' : after >= 85 ? 'var(--work-t)' : 'inherit'}">${after}%</b> with this task</div>` : ''}
+      ${f.assignee && after >= 85 ? (() => { const demo = /\.demo@/.test(f.assignee); const alt = (d.users || []).filter((u) => u.roles.some((r) => /coordinator|pm/.test(r)) && String(u.email).toLowerCase() !== f.assignee && /\.demo@/.test(u.email) === demo)
+        .map((u) => ({ u, e: String(u.email).toLowerCase(), pc: Math.round((loadOf(String(u.email).toLowerCase()) + hrs) / cap * 100) })).filter((x) => x.pc < 85).sort((a, b) => a.pc - b.pc).slice(0, 3);
+        return alt.length ? `<div class="roomtip" dir="ltr"><span>💡 Has room for it:</span>${alt.map((x) => `<button type="button" class="chip" data-alt="${esc(x.e)}">${esc(cleanName(x.u.name))} <b>→ ${x.pc}%</b></button>`).join('')}</div>` : ''; })() : ''}
       <button class="btn dark" type="button" id="fSave" style="min-height:48px">Add task</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours' || k === 'proj') draw(dlg, close); }; };
     bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
+    dlg.querySelectorAll('[data-alt]').forEach((b) => (b.onclick = () => { f.assignee = b.dataset.alt; draw(dlg, close); }));
     bind('#fDesc', 'desc'); bind('#fLink', 'link'); bind('#fProj', 'proj');
     dlg.querySelectorAll('[data-fold]').forEach((b) => (b.onclick = () => { const k = b.dataset.fold; f.open[k] = !f.open[k]; draw(dlg, close); if (f.open[k]) { const t = dlg.querySelector(k === 'desc' ? '#fDesc' : '#fLink'); if (t) t.focus(); } }));
     bindSuggest(dlg, f, s, () => draw(dlg, close));
@@ -261,7 +265,16 @@ function renderDepartment() {
   const projs = (S.dash.projects || []).filter((p) => p.hours > 0).sort((a, b) => b.hours - a.hours);
   const maxH = projs.length ? projs[0].hours : 1;
 
+  // under pressure for a while: over a full week two or more weeks in a row (this week included)
+  const streakOf = (p) => { let n = 0; for (let i = p.weeks.length - 1; i >= 0 && p.weeks[i].pct > 100; i--) n++; return n; };
+  const long = all.map((p) => ({ p, n: streakOf(p) })).filter((x) => x.n >= 2).sort((a, b) => b.n - a.n || b.p.weeks[b.p.weeks.length - 1].pct - a.p.weeks[a.p.weeks.length - 1].pct);
+  const longCard = long.length ? `<section class="card stack streak"><div class="between"><div><h3 style="margin:0">Under pressure for a while</h3><span class="muted" style="font-size:13px" dir="rtl">مضغوطين أسبوعين أو أكتر ورا بعض · مش الأسبوع ده بس</span></div><span class="pill" style="background:var(--over-bg,#FBE3DE);color:var(--over-t)">${long.length} ${long.length === 1 ? 'person' : 'people'}</span></div>
+      <div class="streaks">${long.map(({ p, n }) => `<button type="button" class="streakrow" data-profile="${esc(p.email)}">${avatar(p, 'sm')}<span class="sn">${esc(cleanName(p.name))}</span>
+        <span class="sw">${p.weeks.map((w) => `<i title="${esc(fmtDate(w.week))} · ${w.pct}%" style="height:${Math.max(4, Math.min(w.pct, 140) / 140 * 30)}px;background:${w.pct > 100 ? 'var(--over-t)' : w.pct >= 85 ? 'var(--work-t)' : 'var(--line-2, #C9C6BC)'}"></i>`).join('')}</span>
+        <b class="sx">${n === p.weeks.length ? n + '+' : n} weeks</b><span class="muted sp">${p.weeks[p.weeks.length - 1].pct}% now</span></button>`).join('')}</div></section>` : '';
+
   $('#view').innerHTML = `
+    ${longCard}
     <div class="grid g4">
       <div class="card float ${tone(avg)}"><span class="label">Average load · ${S.dashGroup === 'pm' ? 'managers' : S.dashGroup === 'co' ? 'coordinators' : 'everyone'}</span><div class="big tone-t" style="margin-top:8px">${avg}%</div><div style="font-size:13px;color:var(--ink-2)">${avgH} h per person of ${wk ? cap : cap * 4} h</div></div>
       <div class="card float"><span class="label">Over capacity</span><div class="big" style="margin-top:8px;color:var(--over-t)">${over}<span style="font-size:18px;color:var(--ink-2)"> / ${shown.length}</span></div><div style="font-size:13px;color:var(--ink-2)">people above their hours</div></div>

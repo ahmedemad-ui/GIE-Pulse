@@ -2,13 +2,15 @@
   "name": "gie-pulse-android",
   "private": true,
   "version": "0.0.0",
-  "description": "GIE Pulse for Android — Capacitor shell around the same renderer as the desktop app",
+  "description": "GIE Pulse for Android \u2014 Capacitor shell around the same renderer as the desktop app",
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/browser": "^6.0.4",
     "@capacitor/cli": "^6.2.0",
     "@capacitor/core": "^6.2.0",
     "@capacitor/filesystem": "^6.0.2",
+    "@capacitor/local-notifications": "^6.1.0",
+    "@capacitor/preferences": "^6.0.2",
     "@capacitor/share": "^6.0.3",
     "@capacitor/splash-screen": "^6.0.3",
     "@codetrix-studio/capacitor-google-auth": "3.4.0-rc.4"

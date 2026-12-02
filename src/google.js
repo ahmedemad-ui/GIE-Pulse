@@ -308,13 +308,21 @@ async function gmailList({ q, max }) {
 }
 
 // Pulse Voice replies: who is on the newest message of a thread, so a reply goes back to the real people, inside the same thread.
-async function gmailThread({ thread }) {
+// Plain text of a Gmail message: text/plain when there is one, else the HTML with tags stripped; quoted history cut off.
+function mailText(p) {
+  const find = (x, type) => { if (!x) return ''; if (x.mimeType === type && x.body && x.body.data) return Buffer.from(x.body.data, 'base64').toString('utf8'); for (const c of x.parts || []) { const v = find(c, type); if (v) return v; } return ''; };
+  let s = find(p, 'text/plain');
+  if (!s) s = find(p, 'text/html').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&quot;/g, "'");
+  return s.split(/\n(?:On .{5,200}wrote:|-----Original Message-----|From: .+\nSent: )/)[0].replace(/\n{3,}/g, '\n\n').trim();
+}
+
+async function gmailThread({ thread, full }) {
   const t = await freshTokens();
   if (t.scope && !t.scope.split(' ').includes(GMAIL_READ)) throw new Error('needs_gmail');
   const hs = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Message-ID', 'References', 'Date'].map((n) => 'metadataHeaders=' + n).join('&');
-  const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(thread)}?format=metadata&${hs}`, { headers: { Authorization: 'Bearer ' + t.access_token } });
+  const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(thread)}?format=${full ? 'full' : 'metadata&' + hs}`, { headers: { Authorization: 'Bearer ' + t.access_token } });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'gmail_error');
-  const msgs = (j.messages || []).map((m) => { const hd = (n) => ((m.payload && m.payload.headers) || []).find((x) => x.name.toLowerCase() === n.toLowerCase())?.value || ''; return { from: hd('From'), to: hd('To'), cc: hd('Cc'), replyTo: hd('Reply-To'), subject: hd('Subject'), messageId: hd('Message-ID'), references: hd('References'), date: hd('Date'), snippet: m.snippet || '', sent: (m.labelIds || []).includes('SENT') }; });
+  const msgs = (j.messages || []).map((m) => { const hd = (n) => ((m.payload && m.payload.headers) || []).find((x) => x.name.toLowerCase() === n.toLowerCase())?.value || ''; return { from: hd('From'), to: hd('To'), cc: hd('Cc'), replyTo: hd('Reply-To'), subject: hd('Subject'), messageId: hd('Message-ID'), references: hd('References'), date: hd('Date'), snippet: m.snippet || '', sent: (m.labelIds || []).includes('SENT'), body: full ? mailText(m.payload).slice(0, 6000) : undefined }; });
   return { thread: j.id, me: t.email, messages: msgs };
 }
 
