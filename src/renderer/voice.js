@@ -28,6 +28,7 @@ function voiceButton() {
   b.title = 'Pulse Voice · Ctrl/⌘ + Shift + Space';
   b.innerHTML = `${vMicIcon(20)}<span>Voice</span><i class="vbtn-ar" dir="rtl">كلّمني</i>`;
   b.onclick = () => (VO.open ? vClose() : vOpen());
+  b.onmouseenter = b.onfocus = b.ontouchstart = vPrefetch;
   document.body.appendChild(b);
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'Space') { e.preventDefault(); if (VO.open) vClose(); else vOpen(); }
@@ -97,8 +98,8 @@ async function vStart() {
   if (VO.state === 'connecting') return;
   VO.note = ''; vState('connecting');
   try {
-    if (!VO.stream) await vMicOn();
-    await vConnect();
+    if (vMgr() && (!S.dash || S.dashStale)) loadDash().catch(() => {}); // team numbers ready before the first question
+    await Promise.all([VO.stream ? null : vMicOn(), vConnect()]);
     VO.lastAct = Date.now();
     clearInterval(VO.idleT);
     // quiet for 2 minutes → pause (saves the free quota); one tap brings it back
@@ -196,7 +197,7 @@ async function vMicOn() {
   let ctx; try { ctx = new Ctx({ sampleRate: 16000 }); } catch (e) { ctx = new Ctx(); }
   VO.inCtx = ctx;
   const src = ctx.createMediaStreamSource(VO.stream);
-  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  const proc = ctx.createScriptProcessor(1024, 1, 1); // ~64 ms frames: snappier turn-taking
   const ratio = ctx.sampleRate / 16000;
   proc.onaudioprocess = (e) => {
     const x = e.inputBuffer.getChannelData(0);
@@ -271,8 +272,15 @@ async function vTyped(t) {
   vState('thinking');
   vSendText(t);
 }
+// The token is the slow part (one backend round trip): fetch it while the pointer is on the button.
+function vPrefetch() {
+  if (VO.ready || (VO.pre && Date.now() - VO.pre.at < 80000)) return;
+  const at = Date.now(); const p = api('voiceSession'); p.catch(() => {});
+  VO.pre = { at, p };
+}
 async function vConnect() {
-  const sess = await api('voiceSession');
+  const pre = VO.pre; VO.pre = null;
+  const sess = pre && Date.now() - pre.at < 90000 ? await pre.p.catch(() => api('voiceSession')) : await api('voiceSession');
   return new Promise((resolve, reject) => {
     let settled = false;
     const ws = new WebSocket(sess.url + '?access_token=' + encodeURIComponent(sess.token));
@@ -284,7 +292,9 @@ async function vConnect() {
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: sess.voice || 'Charon' } } } },
       systemInstruction: { parts: [{ text: vSystem() }] },
       tools: [{ functionDeclarations: vDecls() }],
-      inputAudioTranscription: {}, outputAudioTranscription: {}
+      inputAudioTranscription: {}, outputAudioTranscription: {},
+      // answer ~0.6 s after you stop talking (default waits longer)
+      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 20, silenceDurationMs: 600 } }
     } });
     ws.onmessage = (ev) => {
       (typeof ev.data === 'string' ? Promise.resolve(ev.data) : ev.data.text()).then((txt) => {
@@ -341,7 +351,7 @@ function vSystem() {
 
 LANGUAGE AND STYLE
 - Speak Egyptian Arabic (عامية مصرية), warm and quick, like a sharp colleague who knows the numbers. If the user speaks English, answer in English.
-- 1–3 short spoken sentences per reply. Say numbers naturally ("تسعين في المية"، "تلات ساعات"). People and project names can stay in English. Never read out ids or emails.
+- Keep replies short: 1–3 spoken sentences (speed matters more than detail; they can ask for more). Say numbers naturally ("تسعين في المية"، "تلات ساعات"). People and project names can stay in English. Never read out ids or emails.
 - Never invent numbers or facts: get them from a tool every time. If a tool returns an error, say it simply and suggest the next step.
 
 HOW THE APP COUNTS
@@ -349,6 +359,16 @@ HOW THE APP COUNTS
 - Task sizes: easy ${z.easy} h, medium ${z.medium} h, hard ${z.hard} h, very large ${z.veryLarge} h, grand day ${z.grandDay} h — or any custom hours. Priorities: urgent (عاجل), high (مهم), normal (عادي).
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
+
+FEEL HUMAN, NOT A BOT
+- Be natural: short acknowledgements ("تمام"، "ماشي"، "ثانية أشوف…"), use their first name now and then, vary your wording. Light humour is fine; never stiff.
+- Understand what they MEAN even when it is vague, half a sentence, mixed Arabic/English or misheard. Make your best guess from the context and the lists below, act on it, and say the guess in a few words ("قصدك سارة عادل؟"). Only ask when a wrong guess would cost something.
+- Always leave them with a choice: end most answers with 2–3 short options or a suggestion ("أوزّعها على عمر؟ ولا أأجلها للأسبوع الجاي؟").
+
+OFF-TOPIC
+- A quick greeting or small talk ("عامل إيه"، "صباح الخير") → answer warmly in a few words, then one hook back to work.
+- Anything clearly not about work (football, news, personal life, general questions…) → ONE short friendly line, at most ~10 words, then steer back ("ههه دي مش عندي 😄 — نرجع للأسبوع؟"). Vary the line. Never get pulled into long off-topic chats.
+- Work-adjacent chat (a stressful week, a tough partner, planning an event) IS work: engage and help.
 
 BE A THINKING PARTNER
 - When asked to assign work: if the person, project, task names or size/hours are missing, ask — one short question at a time. Check the load. If the person would reach 85% or more, say so plainly and suggest someone with room (the tool gives you who), then let the user decide.

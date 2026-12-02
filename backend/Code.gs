@@ -234,7 +234,7 @@ const VOICE_TEST_HTML = '<!doctype html><meta charset="utf-8"><body style="font:
   + 'ws.onopen=function(){log("open");ws.send(JSON.stringify({setup:{model:s.model,generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:s.voice}}}},'
   + 'systemInstruction:{parts:[{text:"You are a voice assistant. Reply in Egyptian Arabic, one short sentence. Always use the tool for workload numbers."}]},'
   + 'tools:[{functionDeclarations:[{name:"team_load",description:"Workload of each person this week",parameters:{type:"OBJECT",properties:{week:{type:"STRING",enum:["this","last"]}}}}]}],'
-  + 'inputAudioTranscription:{},outputAudioTranscription:{}}}));};'
+  + 'inputAudioTranscription:{},outputAudioTranscription:{},realtimeInputConfig:{automaticActivityDetection:{startOfSpeechSensitivity:"START_SENSITIVITY_HIGH",endOfSpeechSensitivity:"END_SENSITIVITY_HIGH",prefixPaddingMs:20,silenceDurationMs:600}}}}));};'
   + 'ws.onmessage=function(ev){(typeof ev.data==="string"?Promise.resolve(ev.data):ev.data.text()).then(function(t){var m=JSON.parse(t);var k=Object.keys(m).join(",");'
   + 'if(m.setupComplete){log("setupComplete");ws.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"مين مضغوط الأسبوع ده؟"}]}],turnComplete:true}}));return;}'
   + 'if(m.toolCall){log("toolCall "+JSON.stringify(m.toolCall));var f=m.toolCall.functionCalls[0];ws.send(JSON.stringify({toolResponse:{functionResponses:[{id:f.id,name:f.name,response:{people:[{name:"Sara",pct:112},{name:"Omar",pct:40}]}}]}}));return;}'

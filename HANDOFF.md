@@ -115,3 +115,5 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - **Every action needs a yes**: first call shows a confirmation card; it runs only after "تمام" (same tool, confirmed=true, same plan) or the Confirm button. Emails/requests reuse the existing letters and PDFs.
 - Pauses after 2 quiet minutes; one tap resumes. Mic: macOS asks once (NSMicrophoneUsageDescription); Android gets RECORD_AUDIO.
 - Editor helpers: `voiceSelfTest()` (lists Live models, checks the token); test page `<dev URL>?voicetest=1` (super admin only).
+- **0.8.1**: snappier turn-taking (VAD: high sensitivity, 600 ms silence; 64 ms mic frames), token prefetched on hover, team numbers preloaded; personality rules (human tone, best-guess on vague requests, always 2–3 options; off-topic → one short friendly line then back to work). Release workflow Mac runner → `macos-15-intel`.
+- Windows: mic follows Windows Settings → Privacy → Microphone ("Let desktop apps access"). Android: RECORD_AUDIO, the app asks on first use.
