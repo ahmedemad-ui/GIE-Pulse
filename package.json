@@ -1,7 +1,7 @@
 {
   "name": "gie-pulse",
   "productName": "GIE Pulse",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "GIE Pulse — Make the invisible work visible.",
   "main": "src/main.js",
   "author": "Ahmed Emad <ahmed.emad@gie.xyz>",
@@ -80,7 +80,11 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "GIE Pulse uses the microphone only while Pulse Voice is open, so you can talk to the app."
       },
-      "identity": null
+      "identity": "-",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
     },
     "publish": [
       {

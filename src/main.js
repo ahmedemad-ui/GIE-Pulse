@@ -41,7 +41,8 @@ function createMain() {
     backgroundColor: '#F3F1EC', title: 'GIE Pulse',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true, sandbox: true, nodeIntegration: false
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+      autoplayPolicy: 'no-user-gesture-required' // Pulse Voice plays its answer right away
     }
   });
   win.removeMenu();
@@ -100,12 +101,15 @@ ipcMain.handle('report:pdf', async (_e, { html, fileName, action }) => {
 ipcMain.handle('splash:status', (_e, text) => setSplashStatus(text));
 ipcMain.handle('app:version', () => app.getVersion());
 // Pulse Voice: macOS asks once for the microphone (Windows uses its own privacy switch).
+// Asked at most once per run, so the system dialog can never repeat.
+let micAsk = null;
 ipcMain.handle('voice:mic', async () => {
   if (process.platform !== 'darwin') return true;
   const st = systemPreferences.getMediaAccessStatus('microphone');
   if (st === 'granted') return true;
   if (st === 'denied' || st === 'restricted') return false;
-  return systemPreferences.askForMediaAccess('microphone');
+  if (!micAsk) micAsk = systemPreferences.askForMediaAccess('microphone').finally(() => { setTimeout(() => { micAsk = null; }, 3000); });
+  return micAsk;
 });
 
 // ---------- auto update ----------

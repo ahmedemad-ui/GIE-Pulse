@@ -96,6 +96,7 @@ function vEnd(code, why) {
 
 async function vStart() {
   if (VO.state === 'connecting') return;
+  try { vPrime(); } catch (e) { /* made again below */ }
   VO.note = ''; vState('connecting');
   try {
     if (vMgr() && (!S.dash || S.dashStale)) loadDash().catch(() => {}); // team numbers ready before the first question
@@ -108,6 +109,8 @@ async function vStart() {
     }, 5000);
     vState('listening');
     const b = $('#vBtn'); if (b) b.classList.add('live');
+    // the mic delivers pure silence when the system blocks it: say so instead of looking deaf
+    setTimeout(() => { if (VO.ready && !VO.muted && VO.stream && !VO.heard) vState(VO.state, 'المايك واصل بس مفيش صوت داخل منه. راجع صلاحية المايك للأبلكيشن، أو اختار مايك تاني من إعدادات الجهاز.'); }, 4000);
     if (!VO.greeted) {
       VO.greeted = true;
       vSendText(`[The user just opened Pulse Voice. Greet ${firstName(S.data.me.name) || 'them'} in a few warm Egyptian Arabic words and ask what they need. No numbers yet.]`);
@@ -133,7 +136,8 @@ function vState(st, note) {
   const [en, ar] = VSTATE[st] || ['', ''];
   const muted = VO.muted && VO.ready;
   const e1 = $('#vStEn'); if (e1) e1.textContent = muted ? 'Muted' : en;
-  const e2 = $('#vStAr'); if (e2) e2.textContent = muted ? 'المايك مقفول — دوس عليه تاني' : (st === 'error' ? VO.note : ar);
+  const e2 = $('#vStAr'); if (e2) e2.textContent = muted ? 'المايك مقفول — دوس عليه تاني' : (VO.note || ar);
+  if (e2) e2.classList.toggle('warn', !!VO.note);
   const dock = $('#vDock'); if (dock) dock.dataset.state = st;
   vMicBtn();
 }
@@ -190,39 +194,57 @@ function vCardHtml(c) {
 }
 
 /* ---------- microphone in (16 kHz PCM) ---------- */
-async function vMicOn() {
-  if (window.pulse.micAccess) { const ok = await window.pulse.micAccess(); if (!ok) throw new Error('mic_denied'); }
-  VO.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+// Audio contexts are made during the click itself (browsers and Android start them "suspended" otherwise).
+function vPrime() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  let ctx; try { ctx = new Ctx({ sampleRate: 16000 }); } catch (e) { ctx = new Ctx(); }
-  VO.inCtx = ctx;
-  const src = ctx.createMediaStreamSource(VO.stream);
-  const proc = ctx.createScriptProcessor(1024, 1, 1); // ~64 ms frames: snappier turn-taking
-  const ratio = ctx.sampleRate / 16000;
-  proc.onaudioprocess = (e) => {
-    const x = e.inputBuffer.getChannelData(0);
-    let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
-    VO.level = VO.muted ? 0 : Math.sqrt(sum / x.length);
-    if (VO.level > 0.03) VO.lastAct = Date.now();
-    if (!VO.ready || VO.muted || !VO.ws || VO.ws.readyState !== 1) return;
-    const n = Math.floor(x.length / ratio); const pcm = new Int16Array(n);
-    for (let i = 0; i < n; i++) {
-      const a = Math.floor(i * ratio); const b = Math.max(a + 1, Math.floor((i + 1) * ratio));
-      let s = 0; for (let j = a; j < b && j < x.length; j++) s += x[j];
-      const v = Math.max(-1, Math.min(1, s / (b - a)));
-      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
-    }
-    vSend({ realtimeInput: { audio: { data: vB64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } });
-  };
-  src.connect(proc);
-  const silent = ctx.createGain(); silent.gain.value = 0; proc.connect(silent); silent.connect(ctx.destination);
-  VO.proc = proc;
+  if (!VO.inCtx || VO.inCtx.state === 'closed') VO.inCtx = new Ctx();
+  if (VO.inCtx.state === 'suspended') VO.inCtx.resume().catch(() => {});
+  vOutOn(); if (VO.outCtx.state === 'suspended') VO.outCtx.resume().catch(() => {});
+}
+function vMicOn() {
+  if (VO.micP) return VO.micP; // one request at a time — never a second permission dialog
+  VO.micP = (async () => {
+    if (window.pulse.micAccess) { const ok = await window.pulse.micAccess(); if (!ok) throw new Error('mic_denied'); }
+    if (!VO.stream || !VO.stream.active) VO.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    vPrime();
+    const ctx = VO.inCtx;
+    if (ctx.state !== 'running') await ctx.resume().catch(() => {});
+    const src = ctx.createMediaStreamSource(VO.stream);
+    const proc = ctx.createScriptProcessor(1024, 1, 1); // ~21 ms at 48 kHz: snappy turn-taking
+    const ratio = ctx.sampleRate / 16000;
+    let carry = new Float32Array(0);
+    VO.heard = 0; VO.micAt = Date.now();
+    proc.onaudioprocess = (e) => {
+      const inp = e.inputBuffer.getChannelData(0);
+      let sum = 0; for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
+      const lvl = Math.sqrt(sum / inp.length);
+      if (lvl > 0.0005) VO.heard = Date.now();
+      VO.level = VO.muted ? 0 : lvl;
+      if (VO.level > 0.03) VO.lastAct = Date.now();
+      if (!VO.ready || VO.muted || !VO.ws || VO.ws.readyState !== 1) { carry = new Float32Array(0); return; }
+      const x = new Float32Array(carry.length + inp.length); x.set(carry); x.set(inp, carry.length);
+      const n = Math.floor(x.length / ratio); const pcm = new Int16Array(n);
+      for (let i = 0; i < n; i++) {
+        const a = Math.floor(i * ratio); const b = Math.max(a + 1, Math.floor((i + 1) * ratio));
+        let t = 0; for (let j = a; j < b; j++) t += x[j];
+        const v = Math.max(-1, Math.min(1, t / (b - a)));
+        pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      }
+      carry = x.slice(Math.floor(n * ratio));
+      if (n) vSend({ realtimeInput: { audio: { data: vB64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } });
+    };
+    src.connect(proc);
+    const silent = ctx.createGain(); silent.gain.value = 0; proc.connect(silent); silent.connect(ctx.destination);
+    VO.proc = proc; VO.src = src;
+  })();
+  VO.micP.catch(() => {}).finally(() => { VO.micP = null; });
+  return VO.micP;
 }
 function vStopMic() {
-  try { if (VO.proc) VO.proc.onaudioprocess = null; } catch (e) { /* ignore */ }
+  try { if (VO.proc) { VO.proc.onaudioprocess = null; VO.proc.disconnect(); } if (VO.src) VO.src.disconnect(); } catch (e) { /* ignore */ }
   if (VO.stream) VO.stream.getTracks().forEach((t) => t.stop());
   if (VO.inCtx) VO.inCtx.close().catch(() => {});
-  VO.stream = null; VO.inCtx = null; VO.proc = null; VO.level = 0;
+  VO.stream = null; VO.inCtx = null; VO.proc = null; VO.src = null; VO.level = 0;
 }
 function vB64(buf) {
   const b = new Uint8Array(buf); let s = '';
@@ -232,7 +254,7 @@ function vB64(buf) {
 
 /* ---------- speaker out (24 kHz PCM) ---------- */
 function vOutOn() {
-  if (VO.outCtx) return;
+  if (VO.outCtx && VO.outCtx.state !== 'closed') return;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   try { VO.outCtx = new Ctx({ sampleRate: 24000 }); } catch (e) { VO.outCtx = new Ctx(); }
   VO.outGain = VO.outCtx.createGain();
@@ -293,8 +315,8 @@ async function vConnect() {
       systemInstruction: { parts: [{ text: vSystem() }] },
       tools: [{ functionDeclarations: vDecls() }],
       inputAudioTranscription: {}, outputAudioTranscription: {},
-      // answer ~0.6 s after you stop talking (default waits longer)
-      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 20, silenceDurationMs: 600 } }
+      // answer ~0.5 s after you stop talking (default waits longer)
+      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 20, silenceDurationMs: 500 } }
     } });
     ws.onmessage = (ev) => {
       (typeof ev.data === 'string' ? Promise.resolve(ev.data) : ev.data.text()).then((txt) => {
@@ -316,7 +338,7 @@ function vMsg(m) {
   const sc = m.serverContent;
   if (sc) {
     if (sc.interrupted) vStopOut();
-    if (sc.inputTranscription && sc.inputTranscription.text) vLine('me', sc.inputTranscription.text);
+    if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text); }
     if (sc.modelTurn) (sc.modelTurn.parts || []).forEach((p) => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) vPlay(p.inlineData.data, p.inlineData.mimeType); });
     if (sc.outputTranscription && sc.outputTranscription.text) vLine('ai', sc.outputTranscription.text);
     if (sc.turnComplete) { VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); }
@@ -360,7 +382,11 @@ HOW THE APP COUNTS
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
 
+OPENERS AND SUMMARIES
+- "إيه الأخبار"، "طمّني"، "ملخص اليوم/الأسبوع"، "إيه اللي ورايا"، "النهارده فيه إيه" or any vague opener about work → call briefing right away and give the 2–3 things that matter most (who is over, what is due or waiting, today's meetings), then offer next steps.
+
 FEEL HUMAN, NOT A BOT
+- Never answer "مش فاهم" or ask them to repeat. Even if the words were garbled, pick the most likely meaning, act on it, and say what you understood in a few words so they can correct you.
 - Be natural: short acknowledgements ("تمام"، "ماشي"، "ثانية أشوف…"), use their first name now and then, vary your wording. Light humour is fine; never stiff.
 - Understand what they MEAN even when it is vague, half a sentence, mixed Arabic/English or misheard. Make your best guess from the context and the lists below, act on it, and say the guess in a few words ("قصدك سارة عادل؟"). Only ask when a wrong guess would cost something.
 - Always leave them with a choice: end most answers with 2–3 short options or a suggestion ("أوزّعها على عمر؟ ولا أأجلها للأسبوع الجاي؟").
@@ -428,6 +454,34 @@ const VTOOLS = {
       return { week_start: d.week, load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct),
         breakdown_h: { tasks: s.tasks, meetings: s.meetings, outside_work: s.extra, business_development: s.bd, event_days: s.event, days_off: s.leaveDays },
         last_weeks_pct: d.myHistory, tasks: (d.myTasks || []).map(vTask), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end, note: e.reason })) };
+    }
+  },
+  briefing: {
+    ok: () => true, read: true,
+    d: { description: 'Everything that matters right now in one call — use for "إيه الأخبار", "ملخص اليوم/الأسبوع", "طمّني", "إيه اللي ورايا": today, the user\'s load and open/due tasks, today\'s meetings, and for managers the team (who is over / has room) and waiting requests.', parameters: { type: 'OBJECT', properties: { scope: { type: 'STRING', enum: ['today', 'week'] } } } },
+    run: async () => {
+      const d = S.data; const out = { today: todayYmd() + ' ' + new Date().toLocaleDateString('en-GB', { weekday: 'long' }), role: role() };
+      if (vDoer()) {
+        const s = d.mySummary; const mine = d.myTasks || [];
+        const open = mine.filter((t) => t.status === 'open'); const waiting = mine.filter((t) => t.status === 'notdone');
+        const soon = open.filter((t) => t.due && t.due <= ymd(new Date(Date.now() + 2 * 86400000)));
+        out.me = { load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct), open_tasks: open.length, waiting_tasks: waiting.length, done_this_week: mine.filter((t) => t.status === 'done' || t.status === 'longer').length,
+          due_soon: soon.map(vTask).slice(0, 6), urgent: open.filter((t) => prioOf(t) === 'urgent').map(vTask).slice(0, 6), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end })) };
+        const ev = (S.meet && S.meet.events) || []; const t0 = todayYmd();
+        out.meetings_today = ev.filter((e) => ymd(new Date(e.start)) === t0).map((e) => ({ time: new Date(e.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), title: e.title }));
+        out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings;
+      }
+      if (vMgr()) {
+        try {
+          const dash = await vDash();
+          const ppl = dash.people.map((p) => { const w = p.weeks[p.weeks.length - 1] || {}; return { name: cleanName(p.name), demo: /\.demo@/.test(p.email) || undefined, pct: w.pct }; });
+          out.team = { over_100: ppl.filter((p) => p.pct > 100), near_full: ppl.filter((p) => p.pct >= 85 && p.pct <= 100), has_room: ppl.filter((p) => p.pct < 60).slice(0, 5), average_pct: ppl.length ? Math.round(ppl.reduce((a, p) => a + (p.pct || 0), 0) / ppl.length) : 0 };
+        } catch (e) { out.team = { error: 'team numbers still loading' }; }
+        out.tasks_waiting_on_your_projects = (d.managedTasks || []).filter((t) => t.status === 'notdone').length;
+        out.time_requests_for_you = (d.pendingRequests || []).length;
+      }
+      if (vHeadish()) out.requests_waiting = { leave: d.pendingLeaves || 0, extra_hours: d.pendingExtra || 0 };
+      return out;
     }
   },
   my_time_off: {

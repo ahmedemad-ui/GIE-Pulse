@@ -618,3 +618,4 @@ body.mode-extra .band .ecg{opacity:.5}
 .vsend{width:42px;height:42px;flex:none;border-radius:12px;border:0;background:#22302C;color:#C9F26A;display:grid;place-items:center}
 .vsend:hover{background:#2C3D38}
 @media (prefers-reduced-motion:reduce){.vbtn.live::after,.vdot{animation:none!important}.vdock{transition:none}}
+.vstate span.warn{color:#F5C85F}
