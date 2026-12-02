@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://*.googleusercontent.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://*.googleusercontent.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' wss://generativelanguage.googleapis.com; media-src 'self' blob:">
 <title>GIE Pulse</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -57,6 +57,7 @@
   <script src="defaults.js"></script>
   <script src="packs.js"></script>
   <script src="leave.js"></script>
+  <script src="voice.js"></script>
   <script src="reports.js"></script>
 </body>
 </html>

@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('pulse', {
   },
   splashStatus: (text) => ipcRenderer.invoke('splash:status', text),
   version: () => ipcRenderer.invoke('app:version'),
+  micAccess: () => ipcRenderer.invoke('voice:mic'),
   onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
   onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (_e, v) => cb(v)),
   onManualUpdate: (cb) => ipcRenderer.on('update:manual', (_e, v) => cb(v)),

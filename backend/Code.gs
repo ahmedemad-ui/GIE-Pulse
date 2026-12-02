@@ -43,7 +43,7 @@ const DEFAULT_SETTINGS = {
     chill: ['#في_الرايق']
   },
   tagline: 'Every hour, accounted for.',
-  hrEmail: '',
+  hrEmail: 'hasnaa.salah@gie.xyz',
   casualPerYear: 7,
   leaveNoticeDays: 3,
   eventHoursPerDay: 12, // each event final day counts as a long day
@@ -217,7 +217,32 @@ function doPost(e) {
     return json_({ ok: false, error: String(err.message || err) });
   }
 }
-function doGet() { return json_({ ok: true, app: 'GIE Pulse backend' }); }
+function doGet(e) {
+  // ?voicetest=1 — a protocol check page for the voice assistant, only for the super admin (opened from the editor's test URL)
+  if (e && e.parameter && e.parameter.voicetest && String(Session.getActiveUser().getEmail()).toLowerCase() === SUPER_ADMIN) return HtmlService.createHtmlOutput(VOICE_TEST_HTML).setTitle('Pulse voice test');
+  return json_({ ok: true, app: 'GIE Pulse backend' });
+}
+// Used only by the voice test page: a one-time Live token (never shown on the page).
+function voiceTestToken() {
+  if (String(Session.getActiveUser().getEmail()).toLowerCase() !== SUPER_ADMIN) throw new Error('not_allowed');
+  return ACTIONS.voiceSession({ email: SUPER_ADMIN });
+}
+const VOICE_TEST_HTML = '<!doctype html><meta charset="utf-8"><body style="font:13px monospace;padding:16px"><h3>Pulse voice protocol test</h3><pre id="o"></pre><script>'
+  + 'var o=document.getElementById("o");function log(x){o.textContent+=x+"\\n";}'
+  + 'google.script.run.withFailureHandler(function(e){log("TOKEN ERROR "+e.message);}).withSuccessHandler(function(s){log("model "+s.model);'
+  + 'var ws=new WebSocket(s.url+"?access_token="+encodeURIComponent(s.token));var said="",heard="",audio=0;'
+  + 'ws.onopen=function(){log("open");ws.send(JSON.stringify({setup:{model:s.model,generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:s.voice}}}},'
+  + 'systemInstruction:{parts:[{text:"You are a voice assistant. Reply in Egyptian Arabic, one short sentence. Always use the tool for workload numbers."}]},'
+  + 'tools:[{functionDeclarations:[{name:"team_load",description:"Workload of each person this week",parameters:{type:"OBJECT",properties:{week:{type:"STRING",enum:["this","last"]}}}}]}],'
+  + 'inputAudioTranscription:{},outputAudioTranscription:{}}}));};'
+  + 'ws.onmessage=function(ev){(typeof ev.data==="string"?Promise.resolve(ev.data):ev.data.text()).then(function(t){var m=JSON.parse(t);var k=Object.keys(m).join(",");'
+  + 'if(m.setupComplete){log("setupComplete");ws.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"مين مضغوط الأسبوع ده؟"}]}],turnComplete:true}}));return;}'
+  + 'if(m.toolCall){log("toolCall "+JSON.stringify(m.toolCall));var f=m.toolCall.functionCalls[0];ws.send(JSON.stringify({toolResponse:{functionResponses:[{id:f.id,name:f.name,response:{people:[{name:"Sara",pct:112},{name:"Omar",pct:40}]}}]}}));return;}'
+  + 'var sc=m.serverContent;if(sc){if(sc.modelTurn)(sc.modelTurn.parts||[]).forEach(function(p){if(p.inlineData){audio++;if(audio===1)log("audio mime "+p.inlineData.mimeType);}if(p.text)log("text "+p.text);});'
+  + 'if(sc.outputTranscription)said+=sc.outputTranscription.text||"";if(sc.inputTranscription)heard+=sc.inputTranscription.text||"";'
+  + 'if(sc.turnComplete){log("turnComplete audioChunks="+audio+" said="+said+" heard="+heard);if(audio>0)ws.close();}return;}log("msg "+k+" "+t.slice(0,200));});};'
+  + 'ws.onclose=function(e){log("close "+e.code+" "+e.reason);};ws.onerror=function(){log("ws error");};'
+  + '}).voiceTestToken();</script></body>';
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 function verify_(idToken) {
@@ -681,7 +706,7 @@ const ACTIONS = {
     const dec = users.find((u) => String(u.email).toLowerCase() === String(l.decidedBy).toLowerCase()) || {};
     const appr = users.find((u) => String(u.email).toLowerCase() === String(l.otApprover).toLowerCase()) || {};
     const hr = users.find((u) => String(u.email).toLowerCase() === String(s.hrEmail).toLowerCase());
-    return { leave: Object.assign({}, l, { _row: undefined }), hr: s.hrEmail, hrName: (hr && hr.name) || s.hrName || '', decidedBy: l.decidedBy, decidedByName: dec.name || l.decidedBy, approverName: appr.name || l.otApprover, title: titleOf_(user) };
+    return { leave: Object.assign({}, l, { _row: undefined }), hr: s.hrEmail, hrName: (hr && hr.name) || s.hrName || 'Hasnaa Salah', decidedBy: l.decidedBy, decidedByName: dec.name || l.decidedBy, approverName: appr.name || l.otApprover, title: titleOf_(user) };
   },
 
   // ---------- extra hours (logged by the person, approved by the head of PMO) ----------
@@ -720,11 +745,81 @@ const ACTIONS = {
     return { base64: Utilities.base64Encode(blob.getBytes()) };
   },
 
+  // ---------- voice assistant (Gemini Live) ----------
+  // One short-lived token for one Live session. The Gemini key (Script property GEMINI_KEY) never leaves this script.
+  voiceSession(user) {
+    const props = PropertiesService.getScriptProperties();
+    const key = props.getProperty('GEMINI_KEY');
+    if (!key) throw new Error('voice_not_configured');
+    voiceQuota_(user.email);
+    const model = liveModel_(key);
+    const now = Date.now();
+    const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+      payload: JSON.stringify({ uses: 1, expireTime: new Date(now + 30 * 60000).toISOString(), newSessionExpireTime: new Date(now + 2 * 60000).toISOString() })
+    });
+    if (res.getResponseCode() !== 200) throw new Error('voice_token_failed ' + res.getResponseCode() + ' ' + String(res.getContentText()).slice(0, 180));
+    const t = JSON.parse(res.getContentText());
+    return {
+      token: t.name, model,
+      url: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained',
+      voice: props.getProperty('GEMINI_VOICE') || 'Charon'
+    };
+  },
+
   markNotificationsRead(user) {
     rows_('Notifications').forEach((n) => { if (String(n.email).toLowerCase() === user.email && !(n.read === true || String(n.read).toUpperCase() === 'TRUE')) update_('Notifications', n._row, { read: true }); });
     return true;
   }
 };
+
+/* ------------------------------------------------------------------ voice helpers */
+// Fair use on the free tier: a daily number of voice sessions per person (Script property VOICE_DAILY, default 80).
+function voiceQuota_(email) {
+  const cache = CacheService.getScriptCache();
+  const k = 'vq_' + Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyyMMdd') + '_' + email;
+  const n = Number(cache.get(k) || 0);
+  const max = Number(PropertiesService.getScriptProperties().getProperty('VOICE_DAILY') || 80);
+  if (n >= max) throw new Error('voice_daily_limit');
+  cache.put(k, String(n + 1), 21600);
+}
+// The newest Live (real-time voice) model this key can use. Script property GEMINI_LIVE_MODEL overrides it.
+function liveModel_(key) {
+  const fixed = PropertiesService.getScriptProperties().getProperty('GEMINI_LIVE_MODEL');
+  if (fixed) return fixed.indexOf('models/') === 0 ? fixed : 'models/' + fixed;
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('live_model'); if (hit) return hit;
+  const list = liveModels_(key);
+  if (!list.length) throw new Error('voice_no_live_model');
+  cache.put('live_model', list[0], 21600);
+  return list[0];
+}
+function liveModels_(key) {
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { muteHttpExceptions: true, headers: { 'x-goog-api-key': key } });
+  if (res.getResponseCode() !== 200) throw new Error('voice_models_failed ' + res.getResponseCode());
+  const ver = (n) => { const m = String(n).match(/(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; };
+  return (JSON.parse(res.getContentText()).models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).indexOf('bidiGenerateContent') >= 0)
+    .map((m) => m.name)
+    .filter((n) => !/translate|transcribe|embedding|tts|image|music|lyria|robotics/i.test(n))
+    // newest version first; plain Live before "thinking" (faster answers); stable before preview
+    .sort((a, b) => (ver(b) - ver(a)) || (/think/i.test(a) - /think/i.test(b)) || (/preview|exp/i.test(a) - /preview|exp/i.test(b)) || a.length - b.length);
+}
+// Run once from the editor after setting GEMINI_KEY: lists the Live models and checks a token can be made.
+function voiceSelfTest() {
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!key) { console.log('GEMINI_KEY is missing in Script properties'); return; }
+  CacheService.getScriptCache().remove('live_model');
+  const list = liveModels_(key);
+  console.log('Live models: ' + (list.join(', ') || 'none'));
+  console.log('Chosen: ' + liveModel_(key));
+  const now = Date.now();
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+    payload: JSON.stringify({ uses: 1, expireTime: new Date(now + 30 * 60000).toISOString(), newSessionExpireTime: new Date(now + 2 * 60000).toISOString() })
+  });
+  console.log('Token: ' + res.getResponseCode() + (res.getResponseCode() === 200 ? ' OK' : ' ' + String(res.getContentText()).slice(0, 300)));
+}
 
 function heads_() { return rows_('Users').filter((u) => /(^|,)\s*head\s*(,|$)/.test(String(u.roles))).map((u) => String(u.email).toLowerCase()); }
 function notify_(email, title, body, kind, refId) {

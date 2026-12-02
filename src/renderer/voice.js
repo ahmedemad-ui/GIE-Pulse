@@ -1,0 +1,716 @@
+'use strict';
+/* GIE Pulse — Pulse Voice. Talk to the app in Egyptian Arabic: it answers out loud with the app's own numbers,
+   pushes back when someone is too loaded, and only DOES things (assign, email, requests…) after "تمام" or the Confirm button.
+   Gemini Live over a WebSocket. The backend hands out a one-time token, so the Gemini key never reaches this computer. */
+
+const VO = {
+  open: false, ws: null, ready: false, state: 'off', note: '', lines: [], cur: {}, pending: null, muted: false, greeted: false,
+  inCtx: null, outCtx: null, stream: null, proc: null, outGain: null, analyser: null, playAt: 0, sources: [],
+  level: 0, outLevel: 0, lastAct: 0, raf: 0, seq: 0, idleT: 0, pts: [], phase: 0, renderQ: false
+};
+const VSTATE = {
+  off: ['Ready', 'دوس على المايك واتكلم'],
+  connecting: ['Connecting', 'ثانية واحدة…'],
+  listening: ['Listening', 'سامعك، اتكلم براحتك'],
+  thinking: ['Thinking', 'بشوف الأرقام…'],
+  speaking: ['Speaking', 'بتكلم — قاطعني عادي'],
+  ended: ['Paused', 'وقفت عشان الهدوء — دوس المايك وكمّل'],
+  error: ['Not connected', '']
+};
+const VCOLOR = { off: '#6E7A75', connecting: '#ECE9DF', listening: '#C9F26A', thinking: '#ECE9DF', speaking: '#F5C85F', ended: '#6E7A75', error: '#E0533D' };
+
+/* ---------- the floating button (every screen once signed in) ---------- */
+function voiceButton() {
+  if ($('#vBtn')) return;
+  const b = document.createElement('button');
+  b.id = 'vBtn'; b.className = 'vbtn'; b.type = 'button';
+  b.setAttribute('aria-label', 'Pulse Voice — talk to GIE Pulse');
+  b.title = 'Pulse Voice · Ctrl/⌘ + Shift + Space';
+  b.innerHTML = `${vMicIcon(20)}<span>Voice</span><i class="vbtn-ar" dir="rtl">كلّمني</i>`;
+  b.onclick = () => (VO.open ? vClose() : vOpen());
+  document.body.appendChild(b);
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'Space') { e.preventDefault(); if (VO.open) vClose(); else vOpen(); }
+  });
+}
+const vMicIcon = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+const vMuteIcon = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M4 3l16 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+
+/* ---------- open / close ---------- */
+function vOpen() {
+  if (!S.data) return;
+  VO.open = true;
+  $('#vBtn').classList.add('on');
+  let dock = $('#vDock');
+  if (!dock) {
+    dock = document.createElement('section');
+    dock.id = 'vDock'; dock.className = 'vdock'; dock.setAttribute('role', 'dialog'); dock.setAttribute('aria-label', 'Pulse Voice');
+    dock.innerHTML = `
+      <header class="vhead">
+        <div class="vbrand"><span class="vdot" aria-hidden="true"></span>PULSE VOICE</div>
+        <div class="vstate" aria-live="polite"><b id="vStEn"></b><span id="vStAr" dir="rtl"></span></div>
+        <button class="vx" type="button" id="vX" aria-label="Close Pulse Voice"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3 L13 13 M13 3 L3 13"/></svg></button>
+      </header>
+      <canvas id="vWave" class="vwave" aria-hidden="true"></canvas>
+      <div class="vlog" id="vLog"></div>
+      <footer class="vfoot">
+        <button type="button" class="vmic" id="vMic" aria-label="Microphone"></button>
+        <input class="vtext" id="vText" type="text" dir="auto" autocomplete="off" placeholder="Type instead · أو اكتب هنا" aria-label="Type a message">
+        <button type="button" class="vsend" id="vSend" aria-label="Send"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+      </footer>`;
+    document.body.appendChild(dock);
+    $('#vX').onclick = vClose;
+    $('#vMic').onclick = () => {
+      if (!VO.ready && VO.state !== 'connecting') return vStart();
+      VO.muted = !VO.muted; vMicBtn(); vState(VO.state);
+    };
+    const send = () => { const i = $('#vText'); const t = i.value.trim(); if (!t) return; i.value = ''; vTyped(t); };
+    $('#vSend').onclick = send;
+    $('#vText').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } e.stopPropagation(); };
+  }
+  dock.hidden = false;
+  requestAnimationFrame(() => dock.classList.add('in'));
+  vRender(); vMicBtn();
+  vWaveStart();
+  vStart();
+}
+function vClose() {
+  VO.open = false;
+  const b = $('#vBtn'); if (b) b.classList.remove('on', 'live');
+  vEnd(1000, 'closed');
+  const dock = $('#vDock'); if (dock) { dock.classList.remove('in'); setTimeout(() => { if (!VO.open) dock.hidden = true; }, 220); }
+  cancelAnimationFrame(VO.raf); VO.raf = 0;
+  if (VO.pending && VO.pending.card.state === 'pending') { VO.pending.card.state = 'cancelled'; VO.pending = null; }
+  VO.lines = VO.lines.slice(-40);
+  VO.greeted = false;
+}
+// Ends the live session (mic + socket + speaker) but keeps the panel.
+function vEnd(code, why) {
+  clearInterval(VO.idleT); VO.idleT = 0;
+  const ws = VO.ws; VO.ws = null; VO.ready = false;
+  if (ws) { try { ws.onclose = null; ws.close(code || 1000, why || ''); } catch (e) { /* closed */ } }
+  vStopOut(); vStopMic();
+  const b = $('#vBtn'); if (b) b.classList.remove('live');
+}
+
+async function vStart() {
+  if (VO.state === 'connecting') return;
+  VO.note = ''; vState('connecting');
+  try {
+    if (!VO.stream) await vMicOn();
+    await vConnect();
+    VO.lastAct = Date.now();
+    clearInterval(VO.idleT);
+    // quiet for 2 minutes → pause (saves the free quota); one tap brings it back
+    VO.idleT = setInterval(() => {
+      if (VO.ready && !VO.sources.length && Date.now() - VO.lastAct > 120000) { vEnd(1000, 'idle'); vState('ended'); }
+    }, 5000);
+    vState('listening');
+    const b = $('#vBtn'); if (b) b.classList.add('live');
+    if (!VO.greeted) {
+      VO.greeted = true;
+      vSendText(`[The user just opened Pulse Voice. Greet ${firstName(S.data.me.name) || 'them'} in a few warm Egyptian Arabic words and ask what they need. No numbers yet.]`);
+    }
+  } catch (e) {
+    vEnd(1000, 'error');
+    vState('error', vErrText(e));
+  }
+}
+function vErrText(e) {
+  const m = String((e && e.message) || e || '');
+  if (/mic_denied|NotAllowed|Permission/i.test(m)) return 'مش قادر أوصل للمايك. على الماك: System Settings ← Privacy & Security ← Microphone ← فعّل GIE Pulse.';
+  if (/NotFound|no.*device/i.test(m)) return 'مفيش مايك متوصل بالجهاز.';
+  if (/voice_not_configured/.test(m)) return 'الصوت لسه مش متفعّل على السيرفر (GEMINI_KEY).';
+  if (/voice_daily_limit/.test(m)) return 'خلصت عدد جلسات الصوت المسموح النهارده. تقدر تكتب هنا أو تكمل من الشاشة.';
+  if (/voice_token_failed|voice_models_failed|voice_no_live_model/.test(m)) return 'خدمة الصوت مش متاحة دلوقتي. جرّب كمان شوية.';
+  return 'حصلت مشكلة في الاتصال. دوس المايك وجرّب تاني. (' + m.slice(0, 80) + ')';
+}
+
+/* ---------- state + render ---------- */
+function vState(st, note) {
+  VO.state = st; if (note !== undefined) VO.note = note;
+  const [en, ar] = VSTATE[st] || ['', ''];
+  const muted = VO.muted && VO.ready;
+  const e1 = $('#vStEn'); if (e1) e1.textContent = muted ? 'Muted' : en;
+  const e2 = $('#vStAr'); if (e2) e2.textContent = muted ? 'المايك مقفول — دوس عليه تاني' : (st === 'error' ? VO.note : ar);
+  const dock = $('#vDock'); if (dock) dock.dataset.state = st;
+  vMicBtn();
+}
+function vMicBtn() {
+  const b = $('#vMic'); if (!b) return;
+  const live = VO.ready;
+  b.innerHTML = live && VO.muted ? vMuteIcon(20) : vMicIcon(20);
+  b.classList.toggle('hot', live && !VO.muted);
+  b.classList.toggle('muted', live && VO.muted);
+  b.setAttribute('aria-label', !live ? 'Start talking' : VO.muted ? 'Unmute microphone' : 'Mute microphone');
+  b.title = !live ? 'Start talking · ابدأ' : VO.muted ? 'Unmute' : 'Mute';
+}
+function vLine(who, text) {
+  if (!text) return;
+  let l = VO.cur[who];
+  if (!l) { l = { who, text: '' }; VO.lines.push(l); VO.cur = {}; VO.cur[who] = l; }
+  l.text += text;
+  vRender();
+}
+function vRender() {
+  if (VO.renderQ) return; VO.renderQ = true;
+  requestAnimationFrame(() => { VO.renderQ = false; vRenderNow(); });
+}
+function vHints() {
+  const r = role();
+  const list = r === 'head'
+    ? ['مين مضغوط الأسبوع ده؟', 'في طلبات مستنياني؟', 'مين فاضي ياخد شغل؟', 'ابعتلي ملخص الأسبوع']
+    : r === 'coordinator'
+      ? ['اللود بتاعي كام الأسبوع ده؟', 'إيه التاسكات اللي فاضلة عليا؟', 'سجّل ٣ ساعات إكسترا امبارح', 'رصيد إجازاتي كام؟']
+      : ['الفريق عامل إيه الأسبوع ده؟', 'مين فاضي ياخد تاسك ٦ ساعات؟', 'عايز أدي تاسكات لحد على مشروع', 'اللود بتاعي كام؟'];
+  return `<div class="vhints"><p>Ask anything about the week, or tell it what to do. It checks the load before it assigns, and asks before it sends or changes anything.</p>
+    <p dir="rtl" class="ar">اسأل عن أي حاجة في الأسبوع، أو قوله يعمل حاجة. بيشيّك على اللود قبل ما يدّي شغل، ومش بيبعت أو يغيّر حاجة غير لما تقوله «تمام».</p>
+    <div class="vchips">${list.map((x) => `<button type="button" class="vchip" dir="rtl" data-vq="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
+}
+function vRenderNow() {
+  const el = $('#vLog'); if (!el) return;
+  const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  el.innerHTML = VO.lines.length ? VO.lines.map((l) => (l.who === 'card' ? vCardHtml(l) : `<div class="vl ${l.who}" dir="auto">${esc(l.text.trim())}</div>`)).join('') : vHints();
+  el.querySelectorAll('[data-vq]').forEach((b) => (b.onclick = () => vTyped(b.dataset.vq)));
+  el.querySelectorAll('[data-vok]').forEach((b) => (b.onclick = () => vCardClick(b.dataset.vok, true)));
+  el.querySelectorAll('[data-vno]').forEach((b) => (b.onclick = () => vCardClick(b.dataset.vno, false)));
+  el.querySelectorAll('[data-valt]').forEach((b) => (b.onclick = () => vTyped('خليها لـ' + b.dataset.valt + ' بدل كده')));
+  if (near || VO.lines.length < 3) el.scrollTop = el.scrollHeight;
+}
+function vCardHtml(c) {
+  const st = { pending: '', working: '<span class="vcst">Working… · بنفّذ</span>', done: `<span class="vcst ok">✓ Done · اتعمل${c.result ? ' — ' + esc(c.result) : ''}</span>`, failed: `<span class="vcst bad">Didn't go through · ما اتعملش — ${esc(c.result || '')}</span>`, cancelled: '<span class="vcst">Cancelled · اتلغى</span>', replaced: '<span class="vcst">Changed below · اتعدّل تحت</span>' }[c.state] || '';
+  return `<article class="vcard ${c.warn ? (c.over ? 'over' : 'near') : ''} ${c.state}" aria-label="${esc(c.title)}">
+    <div class="vctitle">${esc(c.title)}</div>
+    ${(c.rows || []).length ? `<dl>${c.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join('')}</dl>` : ''}
+    ${c.warn ? `<div class="vwarn" dir="rtl">${esc(c.warn)}</div>` : ''}
+    ${c.alt && c.alt.length && c.state === 'pending' ? `<div class="valt"><span>Has room · فاضيين</span>${c.alt.map((a) => `<button type="button" data-valt="${esc(a.first)}">${esc(a.name)} <b>${a.now}% → ${a.after}%</b></button>`).join('')}</div>` : ''}
+    ${c.state === 'pending' ? `<div class="vcbtns"><button type="button" class="vno" data-vno="${c.id}">Cancel · لأ</button><button type="button" class="vok" data-vok="${c.id}">Confirm · تمام</button></div>` : st}
+  </article>`;
+}
+
+/* ---------- microphone in (16 kHz PCM) ---------- */
+async function vMicOn() {
+  if (window.pulse.micAccess) { const ok = await window.pulse.micAccess(); if (!ok) throw new Error('mic_denied'); }
+  VO.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  let ctx; try { ctx = new Ctx({ sampleRate: 16000 }); } catch (e) { ctx = new Ctx(); }
+  VO.inCtx = ctx;
+  const src = ctx.createMediaStreamSource(VO.stream);
+  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  const ratio = ctx.sampleRate / 16000;
+  proc.onaudioprocess = (e) => {
+    const x = e.inputBuffer.getChannelData(0);
+    let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+    VO.level = VO.muted ? 0 : Math.sqrt(sum / x.length);
+    if (VO.level > 0.03) VO.lastAct = Date.now();
+    if (!VO.ready || VO.muted || !VO.ws || VO.ws.readyState !== 1) return;
+    const n = Math.floor(x.length / ratio); const pcm = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * ratio); const b = Math.max(a + 1, Math.floor((i + 1) * ratio));
+      let s = 0; for (let j = a; j < b && j < x.length; j++) s += x[j];
+      const v = Math.max(-1, Math.min(1, s / (b - a)));
+      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    vSend({ realtimeInput: { audio: { data: vB64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } });
+  };
+  src.connect(proc);
+  const silent = ctx.createGain(); silent.gain.value = 0; proc.connect(silent); silent.connect(ctx.destination);
+  VO.proc = proc;
+}
+function vStopMic() {
+  try { if (VO.proc) VO.proc.onaudioprocess = null; } catch (e) { /* ignore */ }
+  if (VO.stream) VO.stream.getTracks().forEach((t) => t.stop());
+  if (VO.inCtx) VO.inCtx.close().catch(() => {});
+  VO.stream = null; VO.inCtx = null; VO.proc = null; VO.level = 0;
+}
+function vB64(buf) {
+  const b = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/* ---------- speaker out (24 kHz PCM) ---------- */
+function vOutOn() {
+  if (VO.outCtx) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  try { VO.outCtx = new Ctx({ sampleRate: 24000 }); } catch (e) { VO.outCtx = new Ctx(); }
+  VO.outGain = VO.outCtx.createGain();
+  VO.analyser = VO.outCtx.createAnalyser(); VO.analyser.fftSize = 512;
+  VO.outGain.connect(VO.analyser); VO.analyser.connect(VO.outCtx.destination);
+}
+function vPlay(data, mime) {
+  vOutOn();
+  const rate = Number((/rate=(\d+)/.exec(mime || '') || [])[1]) || 24000;
+  const bin = atob(data); const n = bin.length >> 1; if (!n) return;
+  const f = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v >= 0x8000) v -= 0x10000; f[i] = v / 0x8000; }
+  const ctx = VO.outCtx; if (ctx.state === 'suspended') ctx.resume();
+  const buf = ctx.createBuffer(1, n, rate); buf.copyToChannel(f, 0);
+  const s = ctx.createBufferSource(); s.buffer = buf; s.connect(VO.outGain);
+  const t = Math.max(ctx.currentTime + 0.04, VO.playAt);
+  s.start(t); VO.playAt = t + buf.duration;
+  VO.sources.push(s);
+  s.onended = () => {
+    VO.sources = VO.sources.filter((x) => x !== s);
+    if (!VO.sources.length && VO.state === 'speaking') { VO.lastAct = Date.now(); vState('listening'); }
+  };
+  VO.lastAct = Date.now();
+  if (VO.state !== 'speaking') vState('speaking');
+}
+function vStopOut() {
+  VO.sources.forEach((s) => { try { s.onended = null; s.stop(); } catch (e) { /* done */ } });
+  VO.sources = []; VO.playAt = 0;
+}
+
+/* ---------- Gemini Live session ---------- */
+function vSend(o) { if (VO.ws && VO.ws.readyState === 1) VO.ws.send(JSON.stringify(o)); }
+function vSendText(t) { vSend({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
+async function vTyped(t) {
+  if (!VO.ready) { await vStart(); if (!VO.ready) return; }
+  VO.cur = {}; vLine('me', t); VO.cur = {};
+  vState('thinking');
+  vSendText(t);
+}
+async function vConnect() {
+  const sess = await api('voiceSession');
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const ws = new WebSocket(sess.url + '?access_token=' + encodeURIComponent(sess.token));
+    VO.ws = ws; VO.ready = false;
+    const fail = (why) => { if (!settled) { settled = true; reject(new Error(why || 'voice_closed')); } };
+    const timer = setTimeout(() => { fail('voice_timeout'); try { ws.close(); } catch (e) { /* ignore */ } }, 15000);
+    ws.onopen = () => vSend({ setup: {
+      model: sess.model,
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: sess.voice || 'Charon' } } } },
+      systemInstruction: { parts: [{ text: vSystem() }] },
+      tools: [{ functionDeclarations: vDecls() }],
+      inputAudioTranscription: {}, outputAudioTranscription: {}
+    } });
+    ws.onmessage = (ev) => {
+      (typeof ev.data === 'string' ? Promise.resolve(ev.data) : ev.data.text()).then((txt) => {
+        let m; try { m = JSON.parse(txt); } catch (e) { return; }
+        if (m.setupComplete) { VO.ready = true; clearTimeout(timer); if (!settled) { settled = true; resolve(); } return; }
+        vMsg(m);
+      });
+    };
+    ws.onerror = () => {};
+    ws.onclose = (e) => {
+      clearTimeout(timer);
+      const was = VO.ready; VO.ready = false; if (VO.ws === ws) VO.ws = null;
+      if (!settled) return fail(e.reason || 'voice_closed_' + e.code);
+      if (was && VO.open) { vStopOut(); vStopMic(); clearInterval(VO.idleT); const b = $('#vBtn'); if (b) b.classList.remove('live'); vState('ended'); }
+    };
+  });
+}
+function vMsg(m) {
+  const sc = m.serverContent;
+  if (sc) {
+    if (sc.interrupted) vStopOut();
+    if (sc.inputTranscription && sc.inputTranscription.text) vLine('me', sc.inputTranscription.text);
+    if (sc.modelTurn) (sc.modelTurn.parts || []).forEach((p) => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) vPlay(p.inlineData.data, p.inlineData.mimeType); });
+    if (sc.outputTranscription && sc.outputTranscription.text) vLine('ai', sc.outputTranscription.text);
+    if (sc.turnComplete) { VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); }
+    VO.lastAct = Date.now();
+  }
+  if (m.toolCall) vTools(m.toolCall.functionCalls || []);
+}
+async function vTools(calls) {
+  VO.toolBusy = true; vState('thinking'); VO.lastAct = Date.now();
+  const out = [];
+  for (const c of calls) {
+    let res;
+    try { res = await vRun(c.name, c.args || {}); } catch (e) { res = { error: String((e && e.message) || e) }; }
+    if (!res || typeof res !== 'object' || Array.isArray(res)) res = { result: res };
+    out.push({ id: c.id, name: c.name, response: res });
+  }
+  VO.lastAct = Date.now(); VO.toolBusy = false;
+  vSend({ toolResponse: { functionResponses: out } });
+}
+
+/* ---------- what the assistant knows up front ---------- */
+function vSystem() {
+  const d = S.data; const me = d.me; const r = role();
+  const roleTxt = { admin: 'super admin — also a project manager and a coordinator', head: 'Head of PMO — approves leave and extra hours, sees the whole department, assigns work', pm: 'project manager — assigns work on the projects they manage', coordinator: 'coordinator — does the tasks, logs extra hours, asks for time off' }[r];
+  const days = []; const t0 = new Date();
+  for (let i = -7; i <= 21; i++) { const x = new Date(t0); x.setDate(t0.getDate() + i); days.push(ymd(x) + ' ' + x.toLocaleDateString('en-GB', { weekday: 'short' }) + (i === 0 ? ' (today)' : '')); }
+  const managed = (d.managedProjectIds || []).map(String);
+  const people = (d.users || []).map((u) => `- ${u.name} · ${String(u.email).toLowerCase()} · ${u.title || (u.roles || []).join('/')}${/\.demo@/.test(u.email) ? ' · DEMO person (sample data for presentations)' : ''}`).join('\n');
+  const projects = (d.projects || []).filter(vIsLeaf).map((p) => `- ${p.id} · ${projectLabel(p.id)}${managed.includes(String(p.id)) ? ' · you manage it' : ''}`).join('\n');
+  const s = d.settings || {}; const z = s.sizes || {};
+  return `You are "Pulse", the voice assistant inside GIE Pulse — the PMO workload app at GIE (Egypt). You are talking with ${cleanName(me.name)} (${me.title || ''}; ${roleTxt}). Their email: ${me.email}.
+
+LANGUAGE AND STYLE
+- Speak Egyptian Arabic (عامية مصرية), warm and quick, like a sharp colleague who knows the numbers. If the user speaks English, answer in English.
+- 1–3 short spoken sentences per reply. Say numbers naturally ("تسعين في المية"، "تلات ساعات"). People and project names can stay in English. Never read out ids or emails.
+- Never invent numbers or facts: get them from a tool every time. If a tool returns an error, say it simply and suggest the next step.
+
+HOW THE APP COUNTS
+- Load = done task hours + work outside tasks + meetings (Google Calendar) + business development + event final days, against capacity ${s.hoursPerDay || 8} h × ${s.workDays || 5} days = ${(s.hoursPerDay || 8) * (s.workDays || 5)} h a week (less on approved days off). Under 70% calm, 70–100% busy, over 100% over capacity.
+- Task sizes: easy ${z.easy} h, medium ${z.medium} h, hard ${z.hard} h, very large ${z.veryLarge} h, grand day ${z.grandDay} h — or any custom hours. Priorities: urgent (عاجل), high (مهم), normal (عادي).
+- Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
+- Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
+
+BE A THINKING PARTNER
+- When asked to assign work: if the person, project, task names or size/hours are missing, ask — one short question at a time. Check the load. If the person would reach 85% or more, say so plainly and suggest someone with room (the tool gives you who), then let the user decide.
+- Offer a useful next step when it is obvious (e.g. after "who is overloaded", offer to move work or check who has room), but don't lecture.
+
+ACTIONS — ALWAYS CONFIRM FIRST
+- Tools that change something (assign_tasks, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_weekly_summary): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
+- Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
+- Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
+- Emails are written in clear, polite English unless the user asks for Arabic. Sign-off is added automatically.
+
+PEOPLE (name · email · title)
+${people}
+
+PROJECTS you can use (id · name)
+${projects}`;
+}
+
+/* ---------- tools ---------- */
+const vMgr = () => has('pm') || has('head');
+const vDoer = () => role() !== 'head';
+const vHeadish = () => has('head');
+const vIsLeaf = (p) => !(S.data.projects || []).some((c) => String(c.parent) === String(p.id));
+const vYmd = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '');
+const vWord = (pc) => (pc > 100 ? 'over capacity' : pc >= 90 ? 'full' : pc >= 70 ? 'busy' : 'has room');
+function vEmail(x) {
+  const q = String(x || '').trim().toLowerCase(); if (!q) return '';
+  if (q === 'me' || q === 'myself' || q === 'انا' || q === 'أنا') return S.data.me.email;
+  const us = S.data.users || []; const nm = (u) => cleanName(u.name).toLowerCase();
+  const u = us.find((v) => String(v.email).toLowerCase() === q) || us.find((v) => nm(v) === q) || us.find((v) => nm(v).split(' ')[0] === q) || us.find((v) => nm(v).includes(q)) || us.find((v) => String(v.email).toLowerCase().split('@')[0].includes(q.replace(/\s+/g, '.')));
+  return u ? String(u.email).toLowerCase() : '';
+}
+function vProj(x) {
+  const q = String(x || '').trim().toLowerCase(); if (!q) return null;
+  const ps = S.data.projects || [];
+  return ps.find((p) => String(p.id).toLowerCase() === q) || ps.find((p) => String(p.name).toLowerCase() === q) || ps.find((p) => projectLabel(p.id).toLowerCase() === q) || ps.find((p) => String(p.name).toLowerCase().includes(q)) || ps.find((p) => q.includes(String(p.name).toLowerCase()));
+}
+async function vDash() { if (!S.dash || S.dashStale) await loadDash(); if (!S.dash) throw new Error('team_numbers_not_available'); return S.dash; }
+function vLoadOf(email) {
+  const p = S.dash && S.dash.people.find((x) => x.email === email);
+  const w = p && p.weeks[p.weeks.length - 1];
+  return { total: w ? Number(w.total) || 0 : 0, cap: w && w.capacity != null ? Number(w.capacity) : 40, pct: w ? w.pct : 0 };
+}
+function vRoom(hours, except) {
+  return (S.dash ? S.dash.people : []).filter((p) => p.email !== except && (p.roles || []).some((r) => /coordinator|pm/.test(r)) && /\.demo@/.test(p.email) === /\.demo@/.test(except || ''))
+    .map((p) => { const L = vLoadOf(p.email); return { name: cleanName(p.name), first: firstName(p.name), email: p.email, now: L.pct, after: L.cap ? Math.round((L.total + hours) / L.cap * 100) : 999 }; })
+    .filter((x) => x.after < 85).sort((a, b) => a.now - b.now).slice(0, 3);
+}
+const vTask = (t) => ({ id: t.id, title: t.title, project: projectLabel(t.projectId), hours: Number(t.actualHours || t.hours) || 0, status: { open: 'open', notdone: 'not done (waiting)', done: 'done', longer: 'done, took longer', dropped: 'dropped' }[t.status] || t.status, priority: prioOf(t), due: t.due || null });
+
+const VTOOLS = {
+  my_week: {
+    ok: vDoer, read: true,
+    d: { description: "The user's own week: load %, hours, breakdown (tasks, meetings, outside work, business development, event days), last weeks, and their tasks with ids and status." },
+    run: async () => {
+      const d = S.data; const s = d.mySummary;
+      return { week_start: d.week, load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct),
+        breakdown_h: { tasks: s.tasks, meetings: s.meetings, outside_work: s.extra, business_development: s.bd, event_days: s.event, days_off: s.leaveDays },
+        last_weeks_pct: d.myHistory, tasks: (d.myTasks || []).map(vTask), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end, note: e.reason })) };
+    }
+  },
+  my_time_off: {
+    ok: vDoer, read: true,
+    d: { description: "The user's leave and extra hours: casual days used/left this year, extra-hours balance, and their recent requests with status." },
+    run: async () => {
+      const d = S.data; const per = d.settings.casualPerYear || 7;
+      return { casual_used: d.casualUsed, casual_left: Math.max(per - (d.casualUsed || 0), 0), extra_hours: d.extraBalance,
+        recent_leave: (d.myLeaves || []).slice(0, 6).map((l) => ({ type: l.type, from: l.start, to: l.end, days: l.days, status: l.status })),
+        recent_extra_hours: (d.myExtra || []).slice(0, 6).map((x) => ({ day: x.workDate, hours: x.hours, reason: x.reason, status: x.status })) };
+    }
+  },
+  team_load: {
+    ok: vMgr, read: true,
+    d: { description: 'Load of everyone in the department (coordinators and managers): % of capacity, hours, meetings, days off. Use for "who is overloaded / مين مضغوط", "how is the team".', parameters: { type: 'OBJECT', properties: { week: { type: 'STRING', enum: ['this', 'last'], description: 'this week (default) or last week' } } } },
+    run: async (a) => {
+      const d = await vDash(); const i = a.week === 'last' ? d.weeks.length - 2 : d.weeks.length - 1;
+      const people = d.people.map((p) => { const w = p.weeks[i] || {}; return { name: cleanName(p.name), demo: /\.demo@/.test(p.email) || undefined, title: p.title, load_pct: w.pct, hours: w.total, capacity: w.capacity, meetings_h: w.meetings, tasks_h: w.tasks, outside_h: w.extra, event_h: w.event, days_off: w.leaveDays, status: vWord(w.pct) }; })
+        .sort((x, y) => (y.load_pct || 0) - (x.load_pct || 0));
+      return { week_start: d.weeks[i], people, over_100: people.filter((p) => p.load_pct > 100).map((p) => p.name), has_room: people.filter((p) => p.load_pct < 60).map((p) => p.name) };
+    }
+  },
+  person_details: {
+    ok: vMgr, read: true,
+    d: { description: "One person's detail: load over the last 4 weeks, this week's breakdown and hours by project, and their open / waiting / done tasks.", parameters: { type: 'OBJECT', properties: { person: { type: 'STRING', description: 'Name or email' } }, required: ['person'] } },
+    run: async (a) => {
+      const email = vEmail(a.person); if (!email) return { error: 'person_not_found' };
+      const d = await vDash(); const p = d.people.find((x) => x.email === email);
+      if (!p) return { error: 'not_in_department_view' };
+      const w = p.weeks[p.weeks.length - 1];
+      let tasks = [];
+      try { const r = await api('reportData', { scope: 'person', target: email, weeks: 1, noLog: true }); tasks = (r.tasks || []).filter((t) => String(t.assignee).toLowerCase() === email).map(vTask); } catch (e) { /* numbers still useful */ }
+      return { name: cleanName(p.name), title: p.title, weeks_pct: p.weeks.map((x) => ({ week: x.week, load_pct: x.pct })), this_week: { load_pct: w.pct, hours: w.total, capacity: w.capacity, tasks_h: w.tasks, meetings_h: w.meetings, outside_h: w.extra, event_h: w.event, days_off: w.leaveDays },
+        by_project_h: (p.byProject || []).map((x) => ({ project: x.name, hours: x.hours })), tasks: tasks.slice(0, 30) };
+    }
+  },
+  who_has_room: {
+    ok: vMgr, read: true,
+    d: { description: 'Who can take more work this week, lightest first, with their load now and after adding the given hours.', parameters: { type: 'OBJECT', properties: { hours: { type: 'NUMBER', description: 'Hours of the new work (0 if unknown)' } } } },
+    run: async (a) => {
+      await vDash(); const h = Number(a.hours) || 0;
+      const list = S.dash.people.filter((p) => (p.roles || []).some((r) => /coordinator|pm/.test(r)))
+        .map((p) => { const L = vLoadOf(p.email); return { name: cleanName(p.name), demo: /\.demo@/.test(p.email) || undefined, load_now_pct: L.pct, load_after_pct: L.cap ? Math.round((L.total + h) / L.cap * 100) : null }; })
+        .sort((x, y) => x.load_now_pct - y.load_now_pct);
+      return { hours: h, people: list.slice(0, 8) };
+    }
+  },
+  pending_requests: {
+    ok: vHeadish, read: true,
+    d: { description: 'Leave and extra-hours requests waiting for the Head of PMO, with ids for decide_request.' },
+    run: async () => {
+      let R = S.data.requests; if (!R) R = await api('leaveRequests');
+      return {
+        leave: (R.list || []).filter((l) => l.status === 'pending').map((l) => ({ id: l.id, name: cleanName(l.name), type: l.type, from: l.start, to: l.end, days: l.days, reason: l.reason, short_notice: !!l.late, casual_used_this_year: l.casualUsed })),
+        extra_hours: (R.extra || []).filter((x) => x.status === 'pending').map((x) => ({ id: x.id, name: cleanName(x.name), day: x.workDate, hours: x.hours, reason: x.reason, balance_h: x.bal }))
+      };
+    }
+  },
+  open_page: {
+    ok: () => true, read: true,
+    d: { description: 'Open a page of the app on screen.', parameters: { type: 'OBJECT', properties: { page: { type: 'STRING', enum: ['tasks', 'project', 'department', 'reports', 'leave', 'requests'] } }, required: ['page'] } },
+    run: async (a) => { if (!views().some(([k]) => k === a.page)) return { error: 'page_not_available_for_this_user' }; go(a.page); return { status: 'done' }; }
+  },
+
+  /* --- actions: confirmed=false → card + summary; confirmed=true (after a yes) → done --- */
+  assign_tasks: {
+    ok: vMgr,
+    d: { description: 'Assign one or more tasks to a person on a project (managers / head). Checks the load first.', parameters: { type: 'OBJECT', properties: {
+      person: { type: 'STRING', description: 'Name or email of who does the work' },
+      project: { type: 'STRING', description: 'Project id or name (a track for projects with tracks)' },
+      tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER', description: 'Custom hours instead of a size' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, priority: { type: 'STRING', enum: ['urgent', 'high', 'normal'] }, description: { type: 'STRING' } }, required: ['title'] } },
+      confirmed: { type: 'BOOLEAN' } }, required: ['person', 'project', 'tasks'] } },
+    plan: async (a) => {
+      const email = vEmail(a.person); if (!email) return { error: 'person_not_found' };
+      const pr = vProj(a.project); if (!pr) return { error: 'project_not_found' };
+      if (!vIsLeaf(pr)) return { ask: 'This project has tracks — ask which one.', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
+      if (!(S.data.managedProjectIds || []).map(String).includes(String(pr.id))) return { error: 'not_your_project' };
+      const z = S.data.settings.sizes;
+      const list = (a.tasks || []).filter((t) => t && String(t.title || '').trim()).slice(0, 20).map((t) => {
+        const custom = Number(t.hours) > 0; const hours = custom ? Math.round(Number(t.hours) * 4) / 4 : (z[t.size] || 3);
+        return { title: String(t.title).trim().slice(0, 200), hours, size: !custom && z[t.size] ? t.size : sizeFor(hours), due: vYmd(t.due), priority: PRIO[t.priority] ? t.priority : 'normal', desc: String(t.description || '').slice(0, 2000) };
+      });
+      if (!list.length) return { ask: 'Which tasks? I need at least a title for each.' };
+      await vDash();
+      const total = list.reduce((s, t) => s + t.hours, 0); const L = vLoadOf(email);
+      const after = L.cap ? Math.round((L.total + total) / L.cap * 100) : 999;
+      const name = cleanName(userBy(email).name); const first = firstName(userBy(email).name);
+      const alt = after >= 85 ? vRoom(total, email) : [];
+      const warn = after > 100 ? `${first} هيبقى فوق طاقته (${after}%) لو أخد الشغل ده.` : after >= 85 ? `${first} هيقرب من آخر طاقته (${after}%).` : '';
+      return {
+        key: [email, pr.id, list.map((t) => t.title + ':' + t.hours + ':' + t.due + ':' + t.priority).join('|')].join('#'),
+        card: { title: `Assign ${list.length} task${list.length > 1 ? 's' : ''} · ${name}`, warn, over: after > 100, alt,
+          rows: [['Project', projectLabel(pr.id)], ...list.map((t) => [t.title, r1(t.hours) + ' h' + (t.priority !== 'normal' ? ' · ' + PRIO[t.priority].en : '') + (t.due ? ' · due ' + fmtDate(t.due) : '')]), ['Load', `${L.pct}% → ${after}%`]] },
+        facts: { assignee: name, project: projectLabel(pr.id), tasks: list.length, total_hours: total, load_now_pct: L.pct, load_after_pct: after, warning: warn || null, people_with_room: alt.map((x) => ({ name: x.name, now_pct: x.now, after_pct: x.after })) },
+        data: { email, pr, list, after }
+      };
+    },
+    exec: async ({ email, pr, list, after }) => {
+      await call('createTasks', { list: list.map((t) => ({ projectId: pr.id, title: t.title, size: t.size, hours: t.hours, assignee: email, due: t.due, desc: t.desc, attachments: [], priority: t.priority })) });
+      S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
+      return { note: `${list.length} → ${firstName(userBy(email).name)}`, load_after_pct: after };
+    }
+  },
+  add_my_task: {
+    ok: vDoer,
+    d: { description: 'Add a task for the user themselves (it counts in their load).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, priority: { type: 'STRING', enum: ['urgent', 'high', 'normal'] }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['title', 'project'] } },
+    plan: async (a) => {
+      const pr = vProj(a.project); if (!pr) return { error: 'project_not_found' };
+      if (!vIsLeaf(pr)) return { ask: 'Which track?', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
+      const z = S.data.settings.sizes; const custom = Number(a.hours) > 0; const hours = custom ? Math.round(Number(a.hours) * 4) / 4 : (z[a.size] || 3);
+      const t = { title: String(a.title || '').trim().slice(0, 200), hours, size: !custom && z[a.size] ? a.size : sizeFor(hours), due: vYmd(a.due), priority: PRIO[a.priority] ? a.priority : 'normal', desc: String(a.note || '').slice(0, 2000) };
+      if (!t.title) return { ask: 'What is the task called?' };
+      return { key: [pr.id, t.title, t.hours, t.due, t.priority].join('#'),
+        card: { title: 'Add to my tasks', rows: [['Task', t.title], ['Project', projectLabel(pr.id)], ['Time', r1(t.hours) + ' h'], t.due ? ['Due', fmtDate(t.due)] : null, t.priority !== 'normal' ? ['Priority', PRIO[t.priority].en] : null].filter(Boolean) },
+        facts: { task: t.title, project: projectLabel(pr.id), hours: t.hours }, data: { pr, t } };
+    },
+    exec: async ({ pr, t }) => { await call('createTask', { projectId: pr.id, title: t.title, size: t.size, hours: t.hours, assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority }); render(); return { note: t.title }; }
+  },
+  update_my_task: {
+    ok: vDoer,
+    d: { description: "Mark one of the user's own tasks done, not done (with a reason), or open again.", parameters: { type: 'OBJECT', properties: { task: { type: 'STRING', description: 'Task id (from my_week) or its title' }, status: { type: 'STRING', enum: ['done', 'not_done', 'reopen'] }, reason: { type: 'STRING', description: 'Why it is not done' }, confirmed: { type: 'BOOLEAN' } }, required: ['task', 'status'] } },
+    plan: async (a) => {
+      const q = String(a.task || '').trim().toLowerCase(); const mine = S.data.myTasks || [];
+      const t = mine.find((x) => String(x.id).toLowerCase() === q) || mine.find((x) => String(x.title).toLowerCase() === q) || mine.find((x) => String(x.title).toLowerCase().includes(q));
+      if (!t) return { error: 'task_not_found', open_tasks: mine.filter((x) => x.status === 'open' || x.status === 'notdone').map((x) => x.title).slice(0, 12) };
+      const st = { done: 'done', not_done: 'notdone', reopen: 'open' }[a.status]; if (!st) return { error: 'bad_status' };
+      if (st === 'notdone' && !String(a.reason || '').trim()) return { ask: 'Why is it not done? (e.g. waiting for a reply, need data, other tasks)' };
+      const label = { done: 'Done', notdone: 'Not done', open: 'Open again' }[st];
+      return { key: [t.id, st, a.reason || ''].join('#'), card: { title: label + ' · ' + t.title, rows: [['Project', projectLabel(t.projectId)], ['Time', r1(t.hours) + ' h'], a.reason ? ['Reason', a.reason] : null].filter(Boolean) },
+        facts: { task: t.title, new_status: label }, data: { t, st, reason: String(a.reason || '').trim() } };
+    },
+    exec: async ({ t, st, reason }) => { await call('setTaskStatus', { taskId: t.id, status: st, reason, note: '' }); render(); return { note: t.title }; }
+  },
+  request_leave: {
+    ok: vDoer,
+    d: { description: 'Ask for time off (annual, casual, or overtime leave = taking back approved extra hours). Emails the Head of PMO from the user\'s Gmail.', parameters: { type: 'OBJECT', properties: { type: { type: 'STRING', enum: ['annual', 'casual', 'overtime'] }, start: { type: 'STRING', description: 'YYYY-MM-DD' }, end: { type: 'STRING', description: 'YYYY-MM-DD (same as start for one day)' }, reason: { type: 'STRING', description: 'Reason; for overtime leave: what the extra hours were for' }, worked_on: { type: 'STRING', description: 'Overtime only: YYYY-MM-DD of the day the extra hours were worked' }, confirmed: { type: 'BOOLEAN' } }, required: ['type', 'start'] } },
+    plan: async (a) => {
+      const type = { annual: 'annual', casual: 'casual', overtime: 'ot', ot: 'ot' }[a.type]; if (!type) return { error: 'bad_type' };
+      const start = vYmd(a.start); const end = vYmd(a.end) || start; if (!start || end < start) return { ask: 'Which dates exactly?' };
+      const days = workDays(start, end); if (!days) return { error: 'no_working_days_in_these_dates' };
+      if (type === 'ot' && (!vYmd(a.worked_on) || !String(a.reason || '').trim())) return { ask: 'For overtime leave: which day were the extra hours, and what were they for?' };
+      const late = (type === 'annual' || type === 'ot') && leadDays(start) < (S.data.settings.leaveNoticeDays || 3);
+      const per = S.data.settings.casualPerYear || 7; const left = Math.max(per - (S.data.casualUsed || 0), 0);
+      const warn = late ? 'أقل من ٣ أيام قبل الإجازة، فهتتحسب عارضة.' : (type === 'casual' && days > left ? `فاضلك ${left} يوم عارضة بس.` : '');
+      return { key: [type, start, end, a.reason || '', a.worked_on || ''].join('#'),
+        card: { title: (LEAVE_TYPES[type] || {}).en + ' · ' + days + ' day' + (days > 1 ? 's' : ''), warn, rows: [['From', fmtDate(start)], ['To', fmtDate(end)], a.reason ? [type === 'ot' ? 'Extra hours were for' : 'Reason', a.reason] : null, type === 'ot' ? ['Extra hours on', fmtDate(a.worked_on)] : null, ['Goes to', headNames().join(', ') || 'Head of PMO']].filter(Boolean) },
+        facts: { type, from: start, to: end, working_days: days, counted_as_casual: late, casual_left: left }, data: { type, start, end, reason: String(a.reason || '').trim(), otDate: vYmd(a.worked_on) } };
+    },
+    exec: async (p) => {
+      const res = await call('submitLeave', { type: p.type, start: p.start, end: p.end, reason: p.reason, otDate: p.otDate, otApprover: '', projectId: '' });
+      if (res.heads && res.heads.length) leaveRequestEmail(res.leave, res).catch(() => toast('Request saved, but the email did not send'));
+      render(); return { note: res.late ? 'counted as casual' : 'sent to the Head of PMO' };
+    }
+  },
+  log_extra_hours: {
+    ok: vDoer,
+    d: { description: 'Log extra hours the user worked beyond a normal day, for the Head of PMO to approve. Emails the head from the user\'s Gmail.', parameters: { type: 'OBJECT', properties: { work_date: { type: 'STRING', description: 'YYYY-MM-DD, today or earlier' }, hours: { type: 'NUMBER' }, reason: { type: 'STRING' }, project: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['work_date', 'hours', 'reason'] } },
+    plan: async (a) => {
+      const day = vYmd(a.work_date); const h = Math.round(Number(a.hours) * 4) / 4;
+      if (!day || day > todayYmd()) return { ask: 'Which day were the extra hours (today or before)?' };
+      if (!(h > 0 && h <= 24)) return { ask: 'How many hours?' };
+      if (!String(a.reason || '').trim()) return { ask: 'What were the extra hours for?' };
+      const pr = a.project ? vProj(a.project) : null;
+      return { key: [day, h, a.reason, pr ? pr.id : ''].join('#'),
+        card: { title: `Extra hours · ${r1(h)} h`, rows: [['Day', fmtDate(day)], ['For', a.reason], pr ? ['Project', projectLabel(pr.id)] : null, ['Goes to', headNames().join(', ') || 'Head of PMO']].filter(Boolean) },
+        facts: { day, hours: h, reason: a.reason }, data: { day, h, reason: String(a.reason).trim(), projectId: pr ? pr.id : '' } };
+    },
+    exec: async (p) => {
+      const res = await call('submitExtraHours', { workDate: p.day, hours: p.h, reason: p.reason, projectId: p.projectId });
+      if (res.heads && res.heads.length) extraRequestEmail(res.rec, res).catch(() => toast('Saved, but the email did not send'));
+      render(); return { note: 'sent for approval' };
+    }
+  },
+  decide_request: {
+    ok: vHeadish,
+    d: { description: 'Approve or decline a pending leave or extra-hours request (Head of PMO). The person is notified and emailed.', parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['leave', 'extra_hours'] }, id: { type: 'STRING', description: 'Request id from pending_requests' }, decision: { type: 'STRING', enum: ['approve', 'decline'] }, note: { type: 'STRING', description: 'Optional note to the person' }, confirmed: { type: 'BOOLEAN' } }, required: ['kind', 'id', 'decision'] } },
+    plan: async (a) => {
+      let R = S.data.requests; if (!R) R = await api('leaveRequests');
+      const ok = a.decision === 'approve'; const extra = a.kind === 'extra_hours';
+      const it = (extra ? R.extra : R.list || []).find((x) => String(x.id) === String(a.id) && x.status === 'pending');
+      if (!it) return { error: 'request_not_found_or_already_decided' };
+      const who = cleanName(it.name);
+      return { key: [a.kind, a.id, a.decision, a.note || ''].join('#'),
+        card: { title: (ok ? 'Approve · ' : 'Decline · ') + who, rows: extra ? [['Extra hours', r1(it.hours) + ' h on ' + fmtDate(it.workDate)], ['For', it.reason]] : [['Leave', (LEAVE_TYPES[it.type] || {}).en + ' · ' + it.days + ' day' + (it.days > 1 ? 's' : '')], ['Dates', fmtDate(it.start) + (it.end !== it.start ? ' → ' + fmtDate(it.end) : '')]].concat(a.note ? [['Note', a.note]] : []) },
+        facts: { person: who, decision: a.decision }, data: { extra, id: it.id, dec: ok ? 'approve' : 'reject', note: String(a.note || '') } };
+    },
+    exec: async (p) => { await (p.extra ? decideExtra(p.id, p.dec, p.note) : decide(p.id, p.dec, p.note)); return { note: p.dec === 'approve' ? 'approved + emailed' : 'declined + emailed' }; }
+  },
+  send_email: {
+    ok: () => true,
+    d: { description: 'Send an email from the user\'s own Gmail (default: to the user themselves). Use for "ابعتلي إيميل عن…". Write the body from tool data — never invent numbers.', parameters: { type: 'OBJECT', properties: { to: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Names or emails; "me" for the user' }, subject: { type: 'STRING' }, body: { type: 'STRING', description: 'Plain text; blank lines between paragraphs; no greeting line needed if it is to the user' }, confirmed: { type: 'BOOLEAN' } }, required: ['subject', 'body'] } },
+    plan: async (a) => {
+      const raw = [].concat(a.to || ['me']).filter(Boolean); const to = [];
+      for (const x of raw) { const e = vEmail(x) || (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(x).trim()) ? String(x).trim().toLowerCase() : ''); if (!e) return { error: 'unknown_recipient: ' + x }; if (!to.includes(e)) to.push(e); }
+      if (!to.length) to.push(S.data.me.email);
+      const subject = String(a.subject || '').trim().slice(0, 200); const body = String(a.body || '').trim().slice(0, 8000);
+      if (!subject || !body) return { ask: 'What should the email say?' };
+      const self = to.length === 1 && to[0] === S.data.me.email;
+      return { key: [to.join(','), subject, body.length].join('#'),
+        card: { title: 'Email · ' + subject, rows: [['To', self ? 'You (' + to[0] + ')' : to.map((e) => nameForEmail(e) + ' <' + e + '>').join(', ')], ['Message', body.length > 420 ? body.slice(0, 420) + '…' : body]] },
+        facts: { to: to.map(nameForEmail), subject }, data: { to, subject, body, self } };
+    },
+    exec: async (p) => {
+      const paras = p.body.split(/\n\s*\n/).map((x) => esc(x.trim()).replace(/\n/g, '<br>')).filter(Boolean);
+      await sendMail({ to: p.to.join(','), subject: p.subject, html: letterHtml(p.self ? paras : [esc(dear(p.to))].concat(paras)) });
+      return { note: 'sent' };
+    }
+  },
+  send_weekly_summary: {
+    ok: vHeadish,
+    d: { description: 'Email the one-page PMO weekly summary PDF (everyone\'s load, projects, done and open tasks) — to the Head of PMO, or a test copy to the super admin.', parameters: { type: 'OBJECT', properties: { confirmed: { type: 'BOOLEAN' } } } },
+    plan: async () => {
+      const realHead = (S.data.me.roles || []).includes('head');
+      return { key: 'summary', card: { title: 'Weekly summary PDF', rows: [['To', realHead ? 'You + Head of PMO' : 'You (test copy, includes the demo people)'], ['Week of', fmtDate(S.data.week)]] }, facts: { to: realHead ? 'heads' : 'you, as a test copy' }, data: { test: !realHead } };
+    },
+    exec: async (p) => { await call('sendWeeklySummary', { test: p.test }); return { note: 'sent' }; }
+  }
+};
+function vDecls() {
+  return Object.keys(VTOOLS).filter((k) => VTOOLS[k].ok()).map((k) => Object.assign({ name: k }, VTOOLS[k].d));
+}
+
+async function vRun(name, args) {
+  const T = VTOOLS[name];
+  if (!T || !T.ok()) return { error: 'not_available_for_this_user' };
+  if (T.read) return T.run(args || {});
+  const plan = await T.plan(args || {});
+  if (plan.error || plan.ask) return plan;
+  const p = VO.pending;
+  if (args.confirmed === true && p && p.name === name && p.key === plan.key && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000) {
+    return vExec(p);
+  }
+  if (p && p.card.state === 'pending') p.card.state = 'replaced';
+  const card = Object.assign({ who: 'card', id: 'vc' + (++VO.seq), state: 'pending' }, plan.card);
+  VO.lines.push(card); VO.cur = {};
+  VO.pending = { name, key: plan.key, plan, card, at: Date.now() };
+  vRender();
+  return { status: 'needs_confirmation', summary: plan.facts, note: 'A confirmation card is on screen. Read the summary in one short Egyptian Arabic sentence (mention any warning) and ask "أنفّذ؟". Call again with confirmed=true only after a clear yes.' };
+}
+async function vExec(p) {
+  p.card.state = 'working'; vRender();
+  VO.pending = null;
+  try {
+    const r = await VTOOLS[p.name].exec(p.plan.data);
+    p.card.state = 'done'; p.card.result = (r && r.note) || ''; vRender();
+    return Object.assign({ status: 'done' }, r || {});
+  } catch (e) {
+    p.card.state = 'failed'; p.card.result = String((e && e.message) || e).slice(0, 120); vRender();
+    return { status: 'failed', error: p.card.result };
+  }
+}
+// The on-screen buttons on a confirmation card do the same as saying "تمام" / "لأ".
+async function vCardClick(id, yes) {
+  const p = VO.pending; if (!p || p.card.id !== id) return;
+  if (!yes) {
+    p.card.state = 'cancelled'; VO.pending = null; vRender();
+    if (VO.ready) vSendText('[On screen: the user pressed Cancel. It was not done.]');
+    return;
+  }
+  const r = await vExec(p);
+  if (VO.ready) vSendText('[On screen: the user pressed Confirm. Result: ' + JSON.stringify(r) + ']');
+}
+
+/* ---------- the live line: an ECG trace that follows your voice (lime) and its voice (gold) ---------- */
+function vBeat(p) {
+  if (p < 0.1) return 0.12 * Math.sin(p / 0.1 * Math.PI);
+  if (p < 0.16) return 0;
+  if (p < 0.19) return -0.22 * ((p - 0.16) / 0.03);
+  if (p < 0.22) return -0.22 + 1.22 * ((p - 0.19) / 0.03);
+  if (p < 0.26) return 1 - 1.42 * ((p - 0.22) / 0.04);
+  if (p < 0.29) return -0.42 + 0.42 * ((p - 0.26) / 0.03);
+  if (p < 0.45) return 0;
+  if (p < 0.62) return 0.26 * Math.sin((p - 0.45) / 0.17 * Math.PI);
+  return 0;
+}
+function vWaveStart() {
+  cancelAnimationFrame(VO.raf);
+  const cv = $('#vWave'); if (!cv) return;
+  const tick = () => {
+    if (!VO.open) return;
+    const dpr = window.devicePixelRatio || 1; const w = cv.clientWidth; const h = cv.clientHeight;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    if (VO.analyser && VO.sources.length) {
+      const a = new Float32Array(VO.analyser.fftSize); VO.analyser.getFloatTimeDomainData(a);
+      let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; VO.outLevel = Math.sqrt(s / a.length);
+    } else VO.outLevel *= 0.85;
+    const st = VO.state;
+    const lvl = st === 'speaking' ? VO.outLevel * 5 : st === 'listening' ? VO.level * 9 : 0;
+    const amp = st === 'listening' || st === 'speaking' ? Math.min(0.15 + lvl, 1) : st === 'thinking' || st === 'connecting' ? 0.22 : 0.05;
+    const speed = st === 'speaking' ? 0.03 : st === 'thinking' || st === 'connecting' ? 0.024 : st === 'listening' ? 0.014 + Math.min(lvl, 1) * 0.02 : 0.006;
+    const N = Math.max(60, Math.round(w / 3));
+    VO.phase = (VO.phase + speed) % 1;
+    VO.pts.push(vBeat(VO.phase) * amp);
+    while (VO.pts.length > N) VO.pts.shift();
+    const col = VO.muted && VO.ready ? '#6E7A75' : VCOLOR[st] || '#C9F26A';
+    g.lineWidth = 2; g.lineJoin = 'round'; g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = st === 'off' || st === 'ended' ? 0 : 10;
+    g.beginPath();
+    VO.pts.forEach((v, i) => { const x = (i / (N - 1)) * w; const y = h * 0.58 - v * h * 0.46; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+    g.stroke();
+    const last = VO.pts.length ? VO.pts[VO.pts.length - 1] : 0;
+    g.shadowBlur = 16; g.fillStyle = col; g.beginPath(); g.arc(((VO.pts.length - 1) / (N - 1)) * w, h * 0.58 - last * h * 0.46, 3, 0, Math.PI * 2); g.fill();
+    VO.raf = requestAnimationFrame(tick);
+  };
+  VO.raf = requestAnimationFrame(tick);
+}

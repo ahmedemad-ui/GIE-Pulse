@@ -189,6 +189,7 @@ function showApp() {
   $('#meAvatar').innerHTML = avatar(me);
   viewAsBar();
   render();
+  if (typeof voiceButton === 'function') voiceButton();
 }
 
 /* ---------- update bar (top of the window) ---------- */

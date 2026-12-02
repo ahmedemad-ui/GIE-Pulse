@@ -291,8 +291,8 @@ function renderExtraRequests(xlist, xpending) {
 }
 
 // Decisions feel instant: the card leaves right away, the save and the email happen in the background.
-async function decide(id, decision) {
-  const note = ($('#note_' + id) || {}).value || '';
+async function decide(id, decision, noteArg) {
+  const note = noteArg != null ? noteArg : (($('#note_' + id) || {}).value || '');
   const R = S.data.requests || S.req; const item = R && R.list.find((l) => l.id === id);
   if (item) { item.status = decision === 'approve' ? 'approved' : 'rejected'; if (S.data.pendingLeaves) S.data.pendingLeaves--; render(); }
   const ok = decision === 'approve';
@@ -317,8 +317,8 @@ async function decide(id, decision) {
   ]);
   sendMail({ to: res.email, subject: (ok ? 'Leave approved · ' : 'Leave request · not approved · ') + dRange(l), html }).catch(() => {});
 }
-async function decideExtra(id, decision) {
-  const note = ($('#xnote_' + id) || {}).value || '';
+async function decideExtra(id, decision, noteArg) {
+  const note = noteArg != null ? noteArg : (($('#xnote_' + id) || {}).value || '');
   const R = S.data.requests || S.req; const item = R && (R.extra || []).find((x) => x.id === id);
   if (item) { item.status = decision === 'approve' ? 'approved' : 'rejected'; if (S.data.pendingExtra) S.data.pendingExtra--; render(); }
   const ok = decision === 'approve';

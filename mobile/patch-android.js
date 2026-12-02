@@ -30,4 +30,8 @@ for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
 const styles = path.join(res, 'values', 'styles.xml'); let st = fs.readFileSync(styles, 'utf8');
 st = st.replace(/(<style name="AppTheme.NoActionBar"[^>]*>)/, '$1\n        <item name="android:statusBarColor">#0E1817</item>\n        <item name="android:navigationBarColor">#0E1817</item>');
 fs.writeFileSync(styles, st);
+// Pulse Voice: microphone
+const man = path.join(A, 'app', 'src', 'main', 'AndroidManifest.xml'); let mf = fs.readFileSync(man, 'utf8');
+for (const pm of ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS']) if (!mf.includes(pm)) mf = mf.replace('</manifest>', `    <uses-permission android:name="${pm}" />\n</manifest>`);
+fs.writeFileSync(man, mf);
 console.log('android patched', V, code);

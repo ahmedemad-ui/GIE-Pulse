@@ -107,3 +107,11 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - **Load check popup** when the person reaches 85%+ with the new work: now → after bar, people with room to pick instead, "Assign anyway".
 - **Edit a task** (✏️) for its creator or a manager of the project (`updateTask`).
 - Backend code pasted (Version 7 pending Ahmed's Deploy click); `setup()` run for the new columns.
+
+## 0.8.0 — Pulse Voice (2 Dec 2026)
+- **Voice button** bottom-left on every screen (or Ctrl/⌘ + Shift + Space). Dark panel with an ECG line that follows your voice (lime) and its voice (gold), the conversation as text, and a box to type instead.
+- **Gemini Live** (`models/gemini-3.8-live`, free tier, no daily limit) over a WebSocket from the renderer. Backend action `voiceSession` mints a one-time token (`v1alpha/auth_tokens`); the key stays in Script property `GEMINI_KEY`. Optional properties: `GEMINI_LIVE_MODEL` (force a model), `GEMINI_VOICE` (default Charon), `VOICE_DAILY` (sessions per person per day, default 80).
+- **Tools** (`src/renderer/voice.js`, filtered by role): my_week, my_time_off, team_load, person_details, who_has_room, pending_requests, open_page; actions assign_tasks (load check + who has room), add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_weekly_summary.
+- **Every action needs a yes**: first call shows a confirmation card; it runs only after "تمام" (same tool, confirmed=true, same plan) or the Confirm button. Emails/requests reuse the existing letters and PDFs.
+- Pauses after 2 quiet minutes; one tap resumes. Mic: macOS asks once (NSMicrophoneUsageDescription); Android gets RECORD_AUDIO.
+- Editor helpers: `voiceSelfTest()` (lists Live models, checks the token); test page `<dev URL>?voicetest=1` (super admin only).

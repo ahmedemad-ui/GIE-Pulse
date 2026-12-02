@@ -1,6 +1,6 @@
 // GIE Pulse — main process
 // Splash first, main window loads hidden, then fades in. Single instance. Auto-update.
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const google = require('./google');
@@ -99,6 +99,14 @@ ipcMain.handle('report:pdf', async (_e, { html, fileName, action }) => {
 });
 ipcMain.handle('splash:status', (_e, text) => setSplashStatus(text));
 ipcMain.handle('app:version', () => app.getVersion());
+// Pulse Voice: macOS asks once for the microphone (Windows uses its own privacy switch).
+ipcMain.handle('voice:mic', async () => {
+  if (process.platform !== 'darwin') return true;
+  const st = systemPreferences.getMediaAccessStatus('microphone');
+  if (st === 'granted') return true;
+  if (st === 'denied' || st === 'restricted') return false;
+  return systemPreferences.askForMediaAccess('microphone');
+});
 
 // ---------- auto update ----------
 async function checkMacUpdate() {
