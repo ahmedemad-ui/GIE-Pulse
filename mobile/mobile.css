@@ -72,7 +72,6 @@ html.mobile body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-ar
 #mSplash.first .by em{display:block;font-size:30px;letter-spacing:.08em;margin-top:4px;text-shadow:0 0 18px rgba(201,242,106,.45)}
 /* Pulse Voice on the phone: a bottom sheet */
 @media (max-width:760px){
-  .vbtn{left:14px;bottom:calc(16px + env(safe-area-inset-bottom));height:46px;padding:0 15px}
-  .vbtn .vbtn-ar{display:none}
-  .vdock{left:8px;right:8px;width:auto;max-width:none;bottom:calc(72px + env(safe-area-inset-bottom));height:min(70vh,560px)}
+  .vbtn{left:14px;bottom:calc(16px + env(safe-area-inset-bottom));height:56px;padding:0 18px 0 6px}
+  .vdock{left:8px;right:8px;width:auto;max-width:none;bottom:calc(84px + env(safe-area-inset-bottom));height:min(72vh,580px)}
 }

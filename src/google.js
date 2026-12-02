@@ -276,6 +276,24 @@ async function driveUpload({ name, mime, base64, access, shareWith }) {
 }
 
 // Gmail send: { to, cc?, subject, html, pdfBase64?, pdfName? } — goes from the signed-in person's own Gmail, written as a normal email.
+// Pulse Voice: read a Google Doc / Sheet / Slides as text (or a Word/Excel/CSV file kept in Drive as raw bytes).
+const GEXPORT = { 'application/vnd.google-apps.document': 'text/plain', 'application/vnd.google-apps.spreadsheet': 'text/csv', 'application/vnd.google-apps.presentation': 'text/plain' };
+async function driveRead({ url }) {
+  const id = driveId(url); if (!id) throw new Error('not_a_drive_link');
+  const { t, api } = await driveApi();
+  const f = await api(`https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=name,mimeType,size`);
+  const auth = { Authorization: 'Bearer ' + t.access_token };
+  if (GEXPORT[f.mimeType]) {
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}/export?mimeType=${encodeURIComponent(GEXPORT[f.mimeType])}`, { headers: auth });
+    if (!r.ok) throw new Error('drive_export_failed');
+    return { name: f.name, mime: f.mimeType, text: (await r.text()).slice(0, 120000) };
+  }
+  if (Number(f.size || 0) > 15 * 1024 * 1024) throw new Error('file_too_big');
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, { headers: auth });
+  if (!r.ok) throw new Error('drive_download_failed');
+  return { name: f.name, mime: f.mimeType, base64: Buffer.from(await r.arrayBuffer()).toString('base64') };
+}
+
 async function sendMail({ to, cc, subject, html, pdfBase64, pdfName }) {
   const t = await freshTokens();
   const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
@@ -307,4 +325,4 @@ async function chatSend({ space, text }) {
   return { name: j.name };
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, contactsSearch, chatSend, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, contactsSearch, chatSend, ALLOWED_DOMAINS };

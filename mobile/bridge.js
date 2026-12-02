@@ -90,6 +90,17 @@
     return { id, name: f.name, canEdit: best === 'editor', currentRole: best, canShare: !!(f.capabilities && f.capabilities.canShare) };
   }
   async function driveGrant({ url, email, role }) { const id = driveId(url); await dapi('https://www.googleapis.com/drive/v3/files/' + id + '/permissions?supportsAllDrives=true&sendNotificationEmail=false', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'user', role: role === 'reader' ? 'reader' : 'writer', emailAddress: email }) }); return true; }
+  async function driveRead({ url }) {
+    const id = driveId(url); if (!id) throw new Error('not_a_drive_link');
+    const f = await dapi('https://www.googleapis.com/drive/v3/files/' + id + '?supportsAllDrives=true&fields=name,mimeType,size');
+    const X = { 'application/vnd.google-apps.document': 'text/plain', 'application/vnd.google-apps.spreadsheet': 'text/csv', 'application/vnd.google-apps.presentation': 'text/plain' };
+    const h = await auth();
+    if (X[f.mimeType]) { const r = await fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=' + encodeURIComponent(X[f.mimeType]), { headers: h }); if (!r.ok) throw new Error('drive_export_failed'); return { name: f.name, mime: f.mimeType, text: (await r.text()).slice(0, 120000) }; }
+    if (Number(f.size || 0) > 15 * 1024 * 1024) throw new Error('file_too_big');
+    const r = await fetch('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media&supportsAllDrives=true', { headers: h }); if (!r.ok) throw new Error('drive_download_failed');
+    const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    return { name: f.name, mime: f.mimeType, base64: btoa(s) };
+  }
   let warmed = false;
   async function contacts(q) {
     const h = await auth(); const get = (u) => fetch(u, { headers: h }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -137,7 +148,7 @@
       signOut: async () => { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } T = null; save(); return { signedIn: false }; }
     },
     chatSend: async ({ space, text }) => { const r = await fetch('https://chat.googleapis.com/v1/' + space + '/messages', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify({ text }) }); const j = await r.json().catch(() => ({})); if (r.status === 403) throw new Error('needs_chat'); if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error'); return { name: j.name }; },
-    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, contacts, reportPdf,
+    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, contacts, reportPdf,
     cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
     splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },
     version: async () => CFG.version,

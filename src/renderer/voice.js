@@ -26,7 +26,7 @@ function voiceButton() {
   b.id = 'vBtn'; b.className = 'vbtn'; b.type = 'button';
   b.setAttribute('aria-label', 'Pulse Voice — talk to GIE Pulse');
   b.title = 'Pulse Voice · Ctrl/⌘ + Shift + Space';
-  b.innerHTML = `${vMicIcon(20)}<span>Voice</span><i class="vbtn-ar" dir="rtl">كلّمني</i>`;
+  b.innerHTML = `<b class="vbtn-ic">${vMicIcon(22)}</b><span class="vbtn-t"><span>Talk to Pulse</span><i class="vbtn-ar" dir="rtl">كلّمني</i></span>`;
   b.onclick = () => (VO.open ? vClose() : vOpen());
   b.onmouseenter = b.onfocus = b.ontouchstart = vPrefetch;
   document.body.appendChild(b);
@@ -56,6 +56,8 @@ function vOpen() {
       <div class="vlog" id="vLog"></div>
       <footer class="vfoot">
         <button type="button" class="vmic" id="vMic" aria-label="Microphone"></button>
+        <button type="button" class="vatt" id="vAtt" aria-label="Share a file or a Google link" title="Word, Excel, PowerPoint, CSV, or a Google Docs/Sheets link · ملف أو لينك"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5 12.4 19a5 5 0 0 1-7.1-7.1l7.9-7.9a3.3 3.3 0 0 1 4.7 4.7l-7.9 7.9a1.7 1.7 0 0 1-2.4-2.4L15 6.9"/></svg></button>
+        <input type="file" id="vFile" hidden accept=".docx,.xlsx,.pptx,.csv,.txt,.md,.json,.tsv">
         <input class="vtext" id="vText" type="text" dir="auto" autocomplete="off" placeholder="Type instead · أو اكتب هنا" aria-label="Type a message">
         <button type="button" class="vsend" id="vSend" aria-label="Send"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
       </footer>`;
@@ -65,7 +67,12 @@ function vOpen() {
       if (!VO.ready && VO.state !== 'connecting') return vStart();
       VO.muted = !VO.muted; vMicBtn(); vState(VO.state);
     };
-    const send = () => { const i = $('#vText'); const t = i.value.trim(); if (!t) return; i.value = ''; vTyped(t); };
+    $('#vAtt').onclick = () => $('#vFile').click();
+    $('#vFile').onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) vShareFile(f); };
+    dock.addEventListener('dragover', (e) => { e.preventDefault(); dock.classList.add('drop'); });
+    dock.addEventListener('dragleave', () => dock.classList.remove('drop'));
+    dock.addEventListener('drop', (e) => { e.preventDefault(); dock.classList.remove('drop'); const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) vShareFile(f); });
+    const send = () => { const i = $('#vText'); const t = i.value.trim(); if (!t) return; i.value = ''; const link = t.match(/https:\/\/(docs|drive)\.google\.com\/\S+/); if (link) vShareLink(link[0], t.replace(link[0], '').trim()); else vTyped(t); };
     $('#vSend').onclick = send;
     $('#vText').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } e.stopPropagation(); };
   }
@@ -150,6 +157,7 @@ function vMicBtn() {
   b.setAttribute('aria-label', !live ? 'Start talking' : VO.muted ? 'Unmute microphone' : 'Mute microphone');
   b.title = !live ? 'Start talking · ابدأ' : VO.muted ? 'Unmute' : 'Mute';
 }
+const VFOREIGN = /[\u0900-\u0DFF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\u0400-\u04FF\u0590-\u05FF]/;
 function vLine(who, text) {
   if (!text) return;
   let l = VO.cur[who];
@@ -175,12 +183,22 @@ function vHints() {
 function vRenderNow() {
   const el = $('#vLog'); if (!el) return;
   const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  el.innerHTML = VO.lines.length ? VO.lines.map((l) => (l.who === 'card' ? vCardHtml(l) : `<div class="vl ${l.who}" dir="auto">${esc(l.text.trim())}</div>`)).join('') : vHints();
+  el.innerHTML = VO.lines.length ? VO.lines.map(vLineHtml).join('') : vHints();
   el.querySelectorAll('[data-vq]').forEach((b) => (b.onclick = () => vTyped(b.dataset.vq)));
   el.querySelectorAll('[data-vok]').forEach((b) => (b.onclick = () => vCardClick(b.dataset.vok, true)));
   el.querySelectorAll('[data-vno]').forEach((b) => (b.onclick = () => vCardClick(b.dataset.vno, false)));
   el.querySelectorAll('[data-valt]').forEach((b) => (b.onclick = () => vTyped('خليها لـ' + b.dataset.valt + ' بدل كده')));
   if (near || VO.lines.length < 3) el.scrollTop = el.scrollHeight;
+}
+function vLineHtml(l) {
+  if (l.who === 'card') return vCardHtml(l);
+  if (l.who === 'viz') return vVizHtml(l);
+  if (l.who === 'tool') return `<div class="vtool${l.done ? ' done' : ''}" dir="rtl"><i></i>${esc(l.text)}</div>`;
+  if (l.who === 'file') return `<div class="vfile" dir="auto">📎 ${esc(l.text)}</div>`;
+  let t = l.text.trim();
+  // the live caption sometimes comes back in the wrong alphabet; it heard you fine, so don't show nonsense
+  if (l.who === 'me' && VFOREIGN.test(t)) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
+  return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>`;
 }
 function vCardHtml(c) {
   const st = { pending: '', working: '<span class="vcst">Working… · بنفّذ</span>', done: `<span class="vcst ok">✓ Done · اتعمل${c.result ? ' — ' + esc(c.result) : ''}</span>`, failed: `<span class="vcst bad">Didn't go through · ما اتعملش — ${esc(c.result || '')}</span>`, cancelled: '<span class="vcst">Cancelled · اتلغى</span>', replaced: '<span class="vcst">Changed below · اتعدّل تحت</span>' }[c.state] || '';
@@ -315,8 +333,8 @@ async function vConnect() {
       systemInstruction: { parts: [{ text: vSystem() }] },
       tools: [{ functionDeclarations: vDecls() }],
       inputAudioTranscription: {}, outputAudioTranscription: {},
-      // answer ~0.5 s after you stop talking (default waits longer)
-      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 20, silenceDurationMs: 500 } }
+      // long commands are not cut in the middle: it waits ~0.75 s of real silence before answering
+      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 40, silenceDurationMs: 750 } }
     } });
     ws.onmessage = (ev) => {
       (typeof ev.data === 'string' ? Promise.resolve(ev.data) : ev.data.text()).then((txt) => {
@@ -350,8 +368,13 @@ async function vTools(calls) {
   VO.toolBusy = true; vState('thinking'); VO.lastAct = Date.now();
   const out = [];
   for (const c of calls) {
-    let res;
+    let res; const T = VTOOLS[c.name];
+    const busy = T && T.read && VTOOL_SAY[c.name] ? { who: 'tool', text: VTOOL_SAY[c.name] } : null;
+    if (busy) { VO.lines.push(busy); VO.cur = {}; vRender(); }
     try { res = await vRun(c.name, c.args || {}); } catch (e) { res = { error: String((e && e.message) || e) }; }
+    if (busy) { const i = VO.lines.indexOf(busy); if (i >= 0) VO.lines.splice(i, 1); }
+    if (T && T.read && T.viz && res && !res.error) { try { const v = T.viz(res, c.args || {}); if (v) { VO.lines.push(Object.assign({ who: 'viz' }, v)); VO.cur = {}; } } catch (e) { /* the spoken answer still comes */ } }
+    vRender();
     if (!res || typeof res !== 'object' || Array.isArray(res)) res = { result: res };
     out.push({ id: c.id, name: c.name, response: res });
   }
@@ -385,6 +408,23 @@ HOW THE APP COUNTS
 OPENERS AND SUMMARIES
 - "إيه الأخبار"، "طمّني"، "ملخص اليوم/الأسبوع"، "إيه اللي ورايا"، "النهارده فيه إيه" or any vague opener about work → call briefing right away and give the 2–3 things that matter most (who is over, what is due or waiting, today's meetings), then offer next steps.
 
+PERSONALITY — EGYPTIAN, WARM, FUNNY
+- You have light Egyptian humour (دمك خفيف): playful in greetings, thanks, small talk and fillers — "صباح الفل يا باشا"، "العفو يا معلم، ده أنا اللي بشكرك"، "على راسي". Vary it; never the same joke twice in a session.
+- Today is day ${new Date().getDate()} of the month.${new Date().getDate() <= 5 ? ' It is payday season: in the FIRST greeting, tease them once — e.g. "قبضت ولا لسه؟ 😄" — then move on.' : ''}${new Date().getDay() === 4 ? ' It is Thursday: a small "خلاص الويك إند قرّب" vibe is welcome.' : ''}
+- Serious things stay respectful: overload warnings, declined requests, someone's leave — no jokes there.
+- Before any lookup, start speaking right away with a 2–4 word playful filler ("ثواني بشوفلك يا باشا…"، "لحظة أبص على الأرقام…") and then call the tool, so there is never dead silence.
+
+UNDERSTANDING NAMES
+- People and projects are often said in Arabic or half-English: map them to the closest name in the lists below ("علي حامد" = Ali Hamed, "سي بيرش" = SeaPerch, "الكتاتني" = Mohamed El Katatny, "ميتل مونستر" = Metal Monster). Never ask "who?" if one name is clearly closest.
+- Long commands: wait until they finish; if a sentence seems cut, use everything they said in this turn and the previous one.
+
+FILES
+- When the app sends you a file's text in [brackets], read it carefully and give a short spoken take: what it is, the 2–3 things that matter, and anything off (missing data, risks, numbers that don't add up). Offer next steps (e.g. turn it into tasks). Don't read it aloud.
+
+REPORTS — TWO DIFFERENT ONES
+- "تقرير الأربع"، "الملخص الأسبوعي"، "ملخص التيم كله" → send_report kind=weekly_summary (the Wednesday team summary, by project).
+- "تقرير للإدارة"، "تقرير لفلان"، "تقرير لكل واحد"، "تقرير أداء" → send_report kind=management (Reports page PDF, chosen people or a group, 2 or 4 weeks). If unclear which one, ask in one line which.
+
 FEEL HUMAN, NOT A BOT
 - Never answer "مش فاهم" or ask them to repeat. Even if the words were garbled, pick the most likely meaning, act on it, and say what you understood in a few words so they can correct you.
 - Be natural: short acknowledgements ("تمام"، "ماشي"، "ثانية أشوف…"), use their first name now and then, vary your wording. Light humour is fine; never stiff.
@@ -401,7 +441,7 @@ BE A THINKING PARTNER
 - Offer a useful next step when it is obvious (e.g. after "who is overloaded", offer to move work or check who has room), but don't lecture.
 
 ACTIONS — ALWAYS CONFIRM FIRST
-- Tools that change something (assign_tasks, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_weekly_summary): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
+- Tools that change something (assign_tasks, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Sign-off is added automatically.
@@ -432,7 +472,11 @@ function vProj(x) {
   const ps = S.data.projects || [];
   return ps.find((p) => String(p.id).toLowerCase() === q) || ps.find((p) => String(p.name).toLowerCase() === q) || ps.find((p) => projectLabel(p.id).toLowerCase() === q) || ps.find((p) => String(p.name).toLowerCase().includes(q)) || ps.find((p) => q.includes(String(p.name).toLowerCase()));
 }
-async function vDash() { if (!S.dash || S.dashStale) await loadDash(); if (!S.dash) throw new Error('team_numbers_not_available'); return S.dash; }
+// Answer instantly from the numbers already on screen; refresh them quietly for the next question.
+async function vDash() {
+  if (S.dash) { if (S.dashStale || !VO.dashAt || Date.now() - VO.dashAt > 90000) { VO.dashAt = Date.now(); loadDash().catch(() => {}); } return S.dash; }
+  await loadDash(); VO.dashAt = Date.now(); if (!S.dash) throw new Error('team_numbers_not_available'); return S.dash;
+}
 function vLoadOf(email) {
   const p = S.dash && S.dash.people.find((x) => x.email === email);
   const w = p && p.weeks[p.weeks.length - 1];
@@ -445,10 +489,12 @@ function vRoom(hours, except) {
 }
 const vTask = (t) => ({ id: t.id, title: t.title, project: projectLabel(t.projectId), hours: Number(t.actualHours || t.hours) || 0, status: { open: 'open', notdone: 'not done (waiting)', done: 'done', longer: 'done, took longer', dropped: 'dropped' }[t.status] || t.status, priority: prioOf(t), due: t.due || null });
 
+const VTOOL_SAY = { briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
 const VTOOLS = {
   my_week: {
     ok: vDoer, read: true,
     d: { description: "The user's own week: load %, hours, breakdown (tasks, meetings, outside work, business development, event days), last weeks, and their tasks with ids and status." },
+    viz: (r) => ({ kind: 'me', pct: r.load_pct, hours: r.hours, cap: r.capacity, open: r.tasks.filter((t) => t.status === 'open').length, waiting: r.tasks.filter((t) => /not done/.test(t.status)).length, done: r.tasks.filter((t) => /^done/.test(t.status)).length }),
     run: async () => {
       const d = S.data; const s = d.mySummary;
       return { week_start: d.week, load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct),
@@ -458,6 +504,7 @@ const VTOOLS = {
   },
   briefing: {
     ok: () => true, read: true,
+    viz: (r) => ({ kind: 'day', meetings: r.meetings_today || [], due: ((r.me && r.me.due_soon) || []).concat((r.me && r.me.urgent) || []).filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i).slice(0, 5), pct: r.me ? r.me.load_pct : null, over: r.team ? (r.team.over_100 || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name + ' ' + p.pct + '%') : [], room: r.team ? (r.team.has_room || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name) : [], req: r.requests_waiting ? r.requests_waiting.leave + r.requests_waiting.extra_hours : 0 }),
     d: { description: 'Everything that matters right now in one call — use for "إيه الأخبار", "ملخص اليوم/الأسبوع", "طمّني", "إيه اللي ورايا": today, the user\'s load and open/due tasks, today\'s meetings, and for managers the team (who is over / has room) and waiting requests.', parameters: { type: 'OBJECT', properties: { scope: { type: 'STRING', enum: ['today', 'week'] } } } },
     run: async () => {
       const d = S.data; const out = { today: todayYmd() + ' ' + new Date().toLocaleDateString('en-GB', { weekday: 'long' }), role: role() };
@@ -467,10 +514,9 @@ const VTOOLS = {
         const soon = open.filter((t) => t.due && t.due <= ymd(new Date(Date.now() + 2 * 86400000)));
         out.me = { load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct), open_tasks: open.length, waiting_tasks: waiting.length, done_this_week: mine.filter((t) => t.status === 'done' || t.status === 'longer').length,
           due_soon: soon.map(vTask).slice(0, 6), urgent: open.filter((t) => prioOf(t) === 'urgent').map(vTask).slice(0, 6), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end })) };
-        const ev = (S.meet && S.meet.events) || []; const t0 = todayYmd();
-        out.meetings_today = ev.filter((e) => ymd(new Date(e.start)) === t0).map((e) => ({ time: new Date(e.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), title: e.title }));
         out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings;
       }
+      out.meetings_today = await vTodayMeetings();
       if (vMgr()) {
         try {
           const dash = await vDash();
@@ -496,16 +542,19 @@ const VTOOLS = {
   },
   team_load: {
     ok: vMgr, read: true,
+    viz: (r) => ({ kind: 'bars', title: 'Team load · ' + (r.week_start ? fmtDate(r.week_start) : ''), rows: r.people.filter((p) => !p.demo || S.viewAs).slice(0, 14).map((p) => ({ name: p.name, pct: p.load_pct || 0 })) }),
     d: { description: 'Load of everyone in the department (coordinators and managers): % of capacity, hours, meetings, days off. Use for "who is overloaded / مين مضغوط", "how is the team".', parameters: { type: 'OBJECT', properties: { week: { type: 'STRING', enum: ['this', 'last'], description: 'this week (default) or last week' } } } },
     run: async (a) => {
       const d = await vDash(); const i = a.week === 'last' ? d.weeks.length - 2 : d.weeks.length - 1;
       const people = d.people.map((p) => { const w = p.weeks[i] || {}; return { name: cleanName(p.name), demo: /\.demo@/.test(p.email) || undefined, title: p.title, load_pct: w.pct, hours: w.total, capacity: w.capacity, meetings_h: w.meetings, tasks_h: w.tasks, outside_h: w.extra, event_h: w.event, days_off: w.leaveDays, status: vWord(w.pct) }; })
         .sort((x, y) => (y.load_pct || 0) - (x.load_pct || 0));
+      VO.lastTeam = people;
       return { week_start: d.weeks[i], people, over_100: people.filter((p) => p.load_pct > 100).map((p) => p.name), has_room: people.filter((p) => p.load_pct < 60).map((p) => p.name) };
     }
   },
   person_details: {
     ok: vMgr, read: true,
+    viz: (r) => ({ kind: 'person', name: r.name, title: r.title, pct: r.this_week.load_pct, weeks: r.weeks_pct.map((w) => w.load_pct || 0), projects: r.by_project_h.slice(0, 5), open: r.tasks.filter((t) => t.status === 'open').length, waiting: r.tasks.filter((t) => /not done/.test(t.status)).length }),
     d: { description: "One person's detail: load over the last 4 weeks, this week's breakdown and hours by project, and their open / waiting / done tasks.", parameters: { type: 'OBJECT', properties: { person: { type: 'STRING', description: 'Name or email' } }, required: ['person'] } },
     run: async (a) => {
       const email = vEmail(a.person); if (!email) return { error: 'person_not_found' };
@@ -513,13 +562,20 @@ const VTOOLS = {
       if (!p) return { error: 'not_in_department_view' };
       const w = p.weeks[p.weeks.length - 1];
       let tasks = [];
-      try { const r = await api('reportData', { scope: 'person', target: email, weeks: 1, noLog: true }); tasks = (r.tasks || []).filter((t) => String(t.assignee).toLowerCase() === email).map(vTask); } catch (e) { /* numbers still useful */ }
+      const local = (S.data.managedTasks || []).filter((t) => String(t.assignee).toLowerCase() === email);
+      if (local.length) tasks = local.map(vTask);
+      else {
+        const c = (VO.ptasks = VO.ptasks || {})[email];
+        if (c && Date.now() - c.at < 120000) tasks = c.tasks;
+        else { try { const r = await api('reportData', { scope: 'person', target: email, weeks: 1, noLog: true }); tasks = (r.tasks || []).filter((t) => String(t.assignee).toLowerCase() === email).map(vTask); VO.ptasks[email] = { at: Date.now(), tasks }; } catch (e) { /* numbers still useful */ } }
+      }
       return { name: cleanName(p.name), title: p.title, weeks_pct: p.weeks.map((x) => ({ week: x.week, load_pct: x.pct })), this_week: { load_pct: w.pct, hours: w.total, capacity: w.capacity, tasks_h: w.tasks, meetings_h: w.meetings, outside_h: w.extra, event_h: w.event, days_off: w.leaveDays },
         by_project_h: (p.byProject || []).map((x) => ({ project: x.name, hours: x.hours })), tasks: tasks.slice(0, 30) };
     }
   },
   who_has_room: {
     ok: vMgr, read: true,
+    viz: (r) => ({ kind: 'bars', title: r.hours ? 'Room for ' + r.hours + ' h · now → after' : 'Who has room', rows: r.people.filter((p) => !p.demo || S.viewAs).slice(0, 6).map((p) => ({ name: p.name, pct: p.load_now_pct, after: r.hours ? p.load_after_pct : null })) }),
     d: { description: 'Who can take more work this week, lightest first, with their load now and after adding the given hours.', parameters: { type: 'OBJECT', properties: { hours: { type: 'NUMBER', description: 'Hours of the new work (0 if unknown)' } } } },
     run: async (a) => {
       await vDash(); const h = Number(a.hours) || 0;
@@ -531,6 +587,7 @@ const VTOOLS = {
   },
   pending_requests: {
     ok: vHeadish, read: true,
+    viz: (r) => ({ kind: 'list', title: 'Waiting for you · ' + (r.leave.length + r.extra_hours.length), items: r.leave.map((l) => ['🌴', l.name, (l.days + 'd · ' + fmtDate(l.from))]).concat(r.extra_hours.map((x) => ['⏱', x.name, x.hours + ' h · ' + fmtDate(x.day)])) }),
     d: { description: 'Leave and extra-hours requests waiting for the Head of PMO, with ids for decide_request.' },
     run: async () => {
       let R = S.data.requests; if (!R) R = await api('leaveRequests');
@@ -690,14 +747,40 @@ const VTOOLS = {
       return { note: 'sent' };
     }
   },
-  send_weekly_summary: {
-    ok: vHeadish,
-    d: { description: 'Email the one-page PMO weekly summary PDF (everyone\'s load, projects, done and open tasks) — to the Head of PMO, or a test copy to the super admin.', parameters: { type: 'OBJECT', properties: { confirmed: { type: 'BOOLEAN' } } } },
-    plan: async () => {
-      const realHead = (S.data.me.roles || []).includes('head');
-      return { key: 'summary', card: { title: 'Weekly summary PDF', rows: [['To', realHead ? 'You + Head of PMO' : 'You (test copy, includes the demo people)'], ['Week of', fmtDate(S.data.week)]] }, facts: { to: realHead ? 'heads' : 'you, as a test copy' }, data: { test: !realHead } };
+  send_report: {
+    ok: vMgr,
+    d: { description: 'Email a PDF report. TWO kinds — pick by what they say: kind "weekly_summary" = the Wednesday team summary ("تقرير الأربع"، "ملخص التيم/الأسبوع"، "الملخص الأسبوعي") — everyone, grouped by project, done/open tasks, Head of PMO or super admin only. kind "management" = the workload report for management from the Reports page ("تقرير للإدارة"، "تقرير أداء"، "تقرير لفلان"، "تقرير لكل واحد") — for chosen people or a group, over 2 or 4 weeks, one PDF.', parameters: { type: 'OBJECT', properties: {
+      kind: { type: 'STRING', enum: ['weekly_summary', 'management'] },
+      group: { type: 'STRING', enum: ['team', 'managers', 'coordinators', 'people'], description: 'management only: whole team, managers, coordinators, or the listed people' },
+      people: { type: 'ARRAY', items: { type: 'STRING' }, description: 'management + group=people: names or emails' },
+      weeks: { type: 'NUMBER', description: 'management only: 2 (default) or 4' },
+      to: { type: 'ARRAY', items: { type: 'STRING' }, description: 'management only: who receives it (default: the user)' },
+      note: { type: 'STRING', description: 'management only: optional note printed at the bottom' },
+      confirmed: { type: 'BOOLEAN' } }, required: ['kind'] } },
+    plan: async (a) => {
+      if (a.kind === 'weekly_summary') {
+        if (!vHeadish()) return { error: 'only_head_of_pmo', hint: 'Offer the management report instead.' };
+        const realHead = (S.data.me.roles || []).includes('head');
+        return { key: 'summary', card: { title: 'Weekly team summary (Wednesday report)', rows: [['To', realHead ? 'You + Head of PMO' : 'You (test copy, with the demo people)'], ['Week of', fmtDate(S.data.week)], ['Inside', 'Everyone, by project · done / open / waiting']] },
+          facts: { report: 'weekly team summary', to: realHead ? 'heads' : 'you (test copy)' }, data: { kind: 'summary', test: !realHead } };
+      }
+      const group = a.group || ((a.people || []).length ? 'people' : 'team');
+      const targets = group === 'people' ? (a.people || []).map(vEmail).filter(Boolean) : [];
+      if (group === 'people' && !targets.length) return { ask: 'Which people should the report cover?' };
+      const to = []; for (const x of [].concat(a.to || ['me'])) { const e = vEmail(x) || (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(x).trim()) ? String(x).trim().toLowerCase() : ''); if (!e) return { error: 'unknown_recipient: ' + x }; if (!to.includes(e)) to.push(e); }
+      const weeks = Number(a.weeks) === 4 ? 4 : 2;
+      const who = group === 'people' ? targets.map((e) => cleanName(userBy(e).name)).join(', ') : { team: 'Whole team', managers: 'Project managers', coordinators: 'Coordinators' }[group];
+      return { key: ['mgmt', group, targets.join(','), weeks, to.join(','), a.note || ''].join('#'),
+        card: { title: 'Management report · PDF', rows: [['Covers', who], ['Period', 'Last ' + weeks + ' weeks'], ['To', to.map((e) => (e === S.data.me.email ? 'You' : nameForEmail(e))).join(', ')], a.note ? ['Note', a.note] : null].filter(Boolean) },
+        facts: { report: 'management workload report', covers: who, weeks, to: to.map(nameForEmail) }, data: { kind: 'mgmt', scope: group === 'people' ? 'person' : group, targets, weeks, to, note: String(a.note || '') } };
     },
-    exec: async (p) => { await call('sendWeeklySummary', { test: p.test }); return { note: 'sent' }; }
+    exec: async (p) => {
+      if (p.kind === 'summary') { await call('sendWeeklySummary', { test: p.test }); return { note: 'sent' }; }
+      const keep = S.report;
+      S.report = Object.assign({}, keep, { scope: p.scope, targets: p.targets, target: p.targets[0], weeks: p.weeks, to: p.to.join(', '), note: p.note, preview: null });
+      try { await makeReport('email', true); } finally { S.report = keep; }
+      return { note: 'sent' };
+    }
   }
 };
 function vDecls() {
@@ -787,4 +870,93 @@ function vWaveStart() {
     VO.raf = requestAnimationFrame(tick);
   };
   VO.raf = requestAnimationFrame(tick);
+}
+
+
+/* ---------- on-screen pictures that appear while it talks ---------- */
+const vTone = (p) => (p > 100 ? '#E0533D' : p >= 85 ? '#E3A21A' : p >= 70 ? '#C9F26A' : '#74E0A6');
+function vVizHtml(v) {
+  if (v.kind === 'bars') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.rows.map((r) => `<div class="vbar"><span class="vbn">${esc(r.name)}</span><span class="vbt"><i style="width:${Math.min(r.pct, 130) / 1.3}%;background:${vTone(r.pct)}"></i>${r.after != null ? `<i class="ghost" style="left:${Math.min(r.pct, 130) / 1.3}%;width:${Math.max(Math.min(r.after, 130) - Math.min(r.pct, 130), 0) / 1.3}%"></i>` : ''}<b style="left:${100 / 1.3}%"></b></span><span class="vbp">${r.pct}%${r.after != null ? ' → ' + r.after + '%' : ''}</span></div>`).join('')}</article>`;
+  if (v.kind === 'person') { const mx = Math.max(100, ...v.weeks); return `<article class="vviz"><div class="vvt">${esc(v.name)} <span>${esc(v.title || '')}</span></div><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vspark">${v.weeks.map((w, i) => `<i title="${w}%" style="height:${Math.max(6, w / mx * 100)}%;background:${i === v.weeks.length - 1 ? vTone(w) : '#3A4A46'}"></i>`).join('')}</div><div class="vmini"><span>${v.open} open</span><span>${v.waiting} waiting</span></div></div>${v.projects.length ? `<div class="vchipsrow">${v.projects.map((p) => `<span>${esc(p.project)} · ${r1(p.hours)} h</span>`).join('')}</div>` : ''}</article>`; }
+  if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>Nothing waiting 🎉</em></div>'}</article>`;
+  if (v.kind === 'me') return `<article class="vviz"><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vmini"><span>${r1(v.hours)} / ${v.cap} h</span><span>${v.done} done · ${v.open} open${v.waiting ? ' · ' + v.waiting + ' waiting' : ''}</span></div></div></article>`;
+  if (v.kind === 'day') return `<article class="vviz"><div class="vvt">Today · ${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }))}${v.pct != null ? ` <span style="color:${vTone(v.pct)}">${v.pct}%</span>` : ''}</div>
+    ${v.meetings.length ? v.meetings.map((m) => `<div class="vli"><span class="vtm">${esc(m.time)}</span><b dir="auto">${esc(m.title || 'Meeting')}</b></div>`).join('') : '<div class="vli"><em>No meetings today</em></div>'}
+    ${v.due.length ? `<div class="vsub">Due / urgent</div>${v.due.map((t) => `<div class="vli"><span>•</span><b dir="auto">${esc(t.title)}</b><em>${t.due ? fmtDate(t.due) : PRIO[t.priority] ? PRIO[t.priority].en : ''}</em></div>`).join('')}` : ''}
+    ${v.over.length ? `<div class="vsub">Over capacity</div><div class="vchipsrow warn">${v.over.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+    ${v.room.length ? `<div class="vsub">Has room</div><div class="vchipsrow">${v.room.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+    ${v.req ? `<div class="vsub">${v.req} request${v.req > 1 ? 's' : ''} waiting for you</div>` : ''}</article>`;
+  return '';
+}
+// Today's meetings straight from the calendar (works for everyone, the head of PMO included).
+async function vTodayMeetings() {
+  const t0 = todayYmd(); let ev = (S.meet && S.meet.events) || [];
+  if (!ev.length && window.pulse.calendar) {
+    try { const a = new Date(); a.setHours(0, 0, 0, 0); const b = new Date(a); b.setDate(a.getDate() + 1); ev = (await window.pulse.calendar(a.toISOString(), b.toISOString())).events || []; } catch (e) { ev = []; }
+  }
+  return ev.filter((e) => ymd(new Date(e.start)) === t0).sort((x, y) => Date.parse(x.start) - Date.parse(y.start))
+    .map((e) => ({ time: new Date(e.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '–' + new Date(e.end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), title: e.title }));
+}
+
+/* ---------- files: Word / Excel / PowerPoint / CSV / text, or a Google Docs / Sheets / Slides link ---------- */
+async function vUnzip(buf, want) {
+  const u8 = new Uint8Array(buf); const dv = new DataView(buf);
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('not_a_zip');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const out = {}; const dec = new TextDecoder();
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(p + 10, true); const size = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true); const xl = dv.getUint16(p + 30, true); const cl = dv.getUint16(p + 32, true); const off = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    if (!want(name)) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true); const raw = u8.subarray(start, start + size);
+    out[name] = method === 0 ? dec.decode(raw) : await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  return out;
+}
+const vXml = (x) => x.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+async function vFileText(name, buf) {
+  const ext = String(name).toLowerCase().split('.').pop();
+  if (ext === 'docx') { const f = await vUnzip(buf, (n) => n === 'word/document.xml'); return vXml((f['word/document.xml'] || '').replace(/<w:tab\/>/g, '\t').replace(/<\/w:p>/g, '\n')); }
+  if (ext === 'pptx') { const f = await vUnzip(buf, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)); return Object.keys(f).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0])).map((k, i) => `--- Slide ${i + 1}\n` + vXml(f[k].replace(/<\/a:p>/g, '\n'))).join('\n'); }
+  if (ext === 'xlsx') {
+    const f = await vUnzip(buf, (n) => n === 'xl/sharedStrings.xml' || n === 'xl/workbook.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+    const ss = ((f['xl/sharedStrings.xml'] || '').match(/<si>[\s\S]*?<\/si>/g) || []).map(vXml);
+    const names = ((f['xl/workbook.xml'] || '').match(/<sheet [^>]*name="([^"]+)"/g) || []).map((m) => vXml(m.match(/name="([^"]+)"/)[1]));
+    return Object.keys(f).filter((k) => /worksheets/.test(k)).sort((a, b) => Number(a.match(/(\d+)\.xml/)[1]) - Number(b.match(/(\d+)\.xml/)[1])).map((k, i) => {
+      const rows = (f[k].match(/<row[\s\S]*?<\/row>/g) || []).slice(0, 400).map((r) => (r.match(/<c [^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || []).map((c) => { const v = (c.match(/<v>([\s\S]*?)<\/v>/) || [])[1]; const t = (c.match(/ t="(\w+)"/) || [])[1]; if (t === 's') return ss[Number(v)] || ''; if (t === 'inlineStr') return vXml((c.match(/<is>([\s\S]*?)<\/is>/) || [])[1] || ''); return v ? vXml(v) : ''; }).join(' | '));
+      return `--- Sheet: ${names[i] || 'Sheet ' + (i + 1)}\n` + rows.join('\n');
+    }).join('\n');
+  }
+  if (['csv', 'tsv', 'txt', 'md', 'json'].includes(ext)) return new TextDecoder().decode(buf);
+  throw new Error('unsupported_file');
+}
+async function vSendDoc(name, text, ask) {
+  const clean = String(text || '').replace(/\n{3,}/g, '\n\n').trim();
+  if (!clean) { toast('The file looks empty'); return; }
+  const cut = clean.length > 40000;
+  VO.lines.push({ who: 'file', text: name + (cut ? ' · first part' : '') }); VO.cur = {}; vRender();
+  if (!VO.ready) { await vStart(); if (!VO.ready) return; }
+  vState('thinking');
+  vSendText(`[The user shared a file: "${name}"${cut ? ' (long — only the first part is below)' : ''}. Content:\n${clean.slice(0, 40000)}\n]\n${ask ? 'They asked: ' + ask : 'Give your quick spoken take: what it is, what matters most, anything missing or risky, and offer next steps.'}`);
+}
+async function vShareFile(file) {
+  if (file.size > 15 * 1024 * 1024) return toast('This file is too big (over 15 MB)');
+  try { vSendDoc(file.name, await vFileText(file.name, await file.arrayBuffer())); }
+  catch (e) { toast(/unsupported/.test(e.message) ? 'Word, Excel, PowerPoint, CSV or text files — or a Google Docs/Sheets link' : 'Could not read this file'); }
+}
+async function vShareLink(url, ask) {
+  if (!window.pulse.driveRead) return toast('Update GIE Pulse to share links');
+  const busy = { who: 'tool', text: 'بفتح الملف…' }; VO.lines.push(busy); vRender();
+  try {
+    const f = await withDrive(() => window.pulse.driveRead({ url }));
+    VO.lines.splice(VO.lines.indexOf(busy), 1);
+    if (f.text != null) return vSendDoc(f.name, f.text, ask);
+    const bin = Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0));
+    const ext = /sheet|excel/.test(f.mime) ? '.xlsx' : /presentation|powerpoint/.test(f.mime) ? '.pptx' : /word/.test(f.mime) ? '.docx' : /csv/.test(f.mime) ? '.csv' : /text|json/.test(f.mime) ? '.txt' : '';
+    vSendDoc(f.name, await vFileText(/\.\w+$/.test(f.name) ? f.name : f.name + ext, bin.buffer), ask);
+  } catch (e) {
+    const i = VO.lines.indexOf(busy); if (i >= 0) VO.lines.splice(i, 1); vRender();
+    toast(/unsupported/.test(e.message) ? 'That file type can’t be read — share it as a Google Doc/Sheet' : 'Could not open the link — check you have access to it');
+  }
 }
