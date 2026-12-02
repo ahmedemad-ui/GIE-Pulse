@@ -142,3 +142,6 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - Offline bar: last saved copy + time; refreshes when the connection is back.
 - Android: @capacitor/local-notifications + @capacitor/preferences; home-screen widget (PulseWidget.java, load % + mic that opens Pulse Voice via MainActivity VOICE intent) written by patch-android.js.
 - Not done on purpose (Ahmed): automatic monthly report, hiding people at 0%.
+
+## 0.9.2
+- Voice emails (reply_email, send_email to others) end with the person's real Gmail signature (users.settings.sendAs, primary address; works with gmail.readonly). "Best regards," is added only when the signature has no closing of its own. The app's own sign-off stays as the fallback.

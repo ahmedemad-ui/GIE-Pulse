@@ -461,7 +461,7 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - Tools that change something (assign_tasks, reply_email, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
-- Emails are written in clear, polite English unless the user asks for Arabic. Sign-off is added automatically.
+- Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
 
 PEOPLE (name · email · title)
 ${people}
@@ -816,7 +816,7 @@ const VTOOLS = {
     },
     exec: async (p) => {
       const paras = p.body.split(/\n\s*\n/).map((x) => esc(x.trim()).replace(/\n/g, '<br>')).filter(Boolean);
-      await sendMail({ to: p.to.join(','), cc: p.cc.join(','), subject: p.subject, html: letterHtml(paras), threadId: p.thread, inReplyTo: p.inReplyTo, references: p.references });
+      await sendMail({ to: p.to.join(','), cc: p.cc.join(','), subject: p.subject, html: await vMailHtml(paras), threadId: p.thread, inReplyTo: p.inReplyTo, references: p.references });
       return { note: 'replied in the same thread' };
     }
   },
@@ -836,7 +836,7 @@ const VTOOLS = {
     },
     exec: async (p) => {
       const paras = p.body.split(/\n\s*\n/).map((x) => esc(x.trim()).replace(/\n/g, '<br>')).filter(Boolean);
-      await sendMail({ to: p.to.join(','), subject: p.subject, html: letterHtml(p.self ? paras : [esc(dear(p.to))].concat(paras)) });
+      await sendMail({ to: p.to.join(','), subject: p.subject, html: p.self ? letterHtml(paras) : await vMailHtml(paras, esc(dear(p.to))) });
       return { note: 'sent' };
     }
   },
@@ -984,6 +984,16 @@ function vVizHtml(v) {
   return '';
 }
 // Today's meetings straight from the calendar (works for everyone, the head of PMO included).
+// An email body that ends with the person's real Gmail signature; the app's own sign-off only when there is none.
+async function vMailHtml(paras, greet) {
+  let sig = '';
+  if (!S.viewAs && window.pulse.gmailSignature) { try { sig = String(await window.pulse.gmailSignature() || '').trim(); } catch (e) { sig = ''; } }
+  if (!sig) return letterHtml(greet ? [greet].concat(paras) : paras);
+  const plain = sig.replace(/<[^>]+>/g, ' ');
+  const close = /regards|thanks|thank you|cheers|best,|تحياتي|شكرا|شكرًا|مع خالص/i.test(plain) ? '' : '<p style="margin:18px 0 0">Best regards,</p>';
+  return `<div style="font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.6;color:#1F2523">${(greet ? [greet] : []).concat(paras).filter(Boolean).map((p) => `<p style="margin:0 0 13px">${p}</p>`).join('')}${close}</div><br><div class="gmail_signature" data-smartmail="gmail_signature">${sig}</div>`;
+}
+
 async function vTodayMeetings() {
   const t0 = todayYmd(); let ev = (S.meet && S.meet.events) || [];
   if (!ev.length && window.pulse.calendar) {

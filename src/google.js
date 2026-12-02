@@ -326,6 +326,18 @@ async function gmailThread({ thread, full }) {
   return { thread: j.id, me: t.email, messages: msgs };
 }
 
+// The person's own Gmail signature (Settings → Signature), so replies end exactly like the ones they write by hand.
+let sigCache = null;
+async function gmailSignature() {
+  if (sigCache && Date.now() - sigCache.at < 30 * 60000) return sigCache.html;
+  const t = await freshTokens();
+  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', { headers: { Authorization: 'Bearer ' + t.access_token } });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'gmail_error');
+  const list = j.sendAs || []; const me = list.find((x) => x.isPrimary) || list.find((x) => x.isDefault) || list[0] || {};
+  sigCache = { at: Date.now(), html: me.signature || '' };
+  return sigCache.html;
+}
+
 async function sendMail({ to, cc, subject, html, pdfBase64, pdfName, threadId, inReplyTo, references }) {
   const t = await freshTokens();
   const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
@@ -357,4 +369,4 @@ async function chatSend({ space, text }) {
   return { name: j.name };
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, contactsSearch, chatSend, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contactsSearch, chatSend, ALLOWED_DOMAINS };

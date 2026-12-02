@@ -122,6 +122,14 @@
     const msgs = (j.messages || []).map((m) => { const hd = (n) => { const x = ((m.payload && m.payload.headers) || []).find((y) => y.name.toLowerCase() === n.toLowerCase()); return x ? x.value : ''; }; return { from: hd('From'), to: hd('To'), cc: hd('Cc'), replyTo: hd('Reply-To'), subject: hd('Subject'), messageId: hd('Message-ID'), references: hd('References'), date: hd('Date'), snippet: m.snippet || '', sent: (m.labelIds || []).includes('SENT'), body: full ? mailText(m.payload).slice(0, 6000) : undefined }; });
     return { thread: j.id, me: T.email, messages: msgs };
   }
+  let sigCache = null;
+  async function gmailSignature() {
+    if (sigCache && Date.now() - sigCache.at < 30 * 60000) return sigCache.html;
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', { headers: await auth() }); const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.message) || 'gmail_error');
+    const list = j.sendAs || []; const me = list.find((x) => x.isPrimary) || list.find((x) => x.isDefault) || list[0] || {};
+    sigCache = { at: Date.now(), html: me.signature || '' }; return sigCache.html;
+  }
   let warmed = false;
   async function contacts(q) {
     const h = await auth(); const get = (u) => fetch(u, { headers: h }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -169,7 +177,7 @@
       signOut: async () => { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } T = null; save(); return { signedIn: false }; }
     },
     chatSend: async ({ space, text }) => { const r = await fetch('https://chat.googleapis.com/v1/' + space + '/messages', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify({ text }) }); const j = await r.json().catch(() => ({})); if (r.status === 403) throw new Error('needs_chat'); if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error'); return { name: j.name }; },
-    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, contacts, reportPdf,
+    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contacts, reportPdf,
     cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
     splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },
     version: async () => CFG.version,
