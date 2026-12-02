@@ -101,6 +101,13 @@
     const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
     return { name: f.name, mime: f.mimeType, base64: btoa(s) };
   }
+  async function gmailList({ q, max }) {
+    const h = await auth();
+    const get = async (u) => { const r = await fetch(u, { headers: h }); const j = await r.json().catch(() => ({})); if (r.status === 403 || r.status === 401) throw new Error('needs_gmail'); if (!r.ok) throw new Error((j.error && j.error.message) || 'gmail_error'); return j; };
+    const list = await get('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=' + Math.min(Number(max) || 15, 25) + '&q=' + encodeURIComponent(q || 'is:unread newer_than:2d'));
+    const msgs = await Promise.all((list.messages || []).map((m) => get('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + m.id + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date').catch(() => null)));
+    return msgs.filter(Boolean).map((m) => { const hd = (n) => { const x = ((m.payload && m.payload.headers) || []).find((y) => y.name === n); return x ? x.value : ''; }; const L = m.labelIds || []; return { id: m.id, thread: m.threadId, from: hd('From'), subject: hd('Subject'), date: hd('Date'), snippet: m.snippet || '', unread: L.includes('UNREAD'), important: L.includes('IMPORTANT'), starred: L.includes('STARRED') }; });
+  }
   let warmed = false;
   async function contacts(q) {
     const h = await auth(); const get = (u) => fetch(u, { headers: h }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -148,7 +155,7 @@
       signOut: async () => { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } T = null; save(); return { signedIn: false }; }
     },
     chatSend: async ({ space, text }) => { const r = await fetch('https://chat.googleapis.com/v1/' + space + '/messages', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify({ text }) }); const j = await r.json().catch(() => ({})); if (r.status === 403) throw new Error('needs_chat'); if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error'); return { name: j.name }; },
-    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, contacts, reportPdf,
+    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, contacts, reportPdf,
     cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
     splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },
     version: async () => CFG.version,

@@ -83,6 +83,7 @@ ipcMain.handle('drive:upload', async (_e, f) => google.driveUpload(f));
 ipcMain.handle('drive:check', async (_e, q) => google.driveCheck(q));
 ipcMain.handle('drive:grant', async (_e, q) => google.driveGrant(q));
 ipcMain.handle('drive:read', async (_e, q) => google.driveRead(q));
+ipcMain.handle('gmail:list', async (_e, q) => google.gmailList(q));
 ipcMain.handle('contacts:search', async (_e, q) => google.contactsSearch(q));
 ipcMain.handle('chat:send', async (_e, q) => google.chatSend(q));
 // Reports: render the report HTML off-screen and print it to an A4 PDF.

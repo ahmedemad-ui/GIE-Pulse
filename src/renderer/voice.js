@@ -172,10 +172,10 @@ function vRender() {
 function vHints() {
   const r = role();
   const list = r === 'head'
-    ? ['مين مضغوط الأسبوع ده؟', 'في طلبات مستنياني؟', 'مين فاضي ياخد شغل؟', 'ابعتلي ملخص الأسبوع']
+    ? ['إيه الأخبار النهارده؟', 'مين مضغوط الأسبوع ده؟', 'في طلبات مستنياني؟', 'إيه أهم الإيميلات؟']
     : r === 'coordinator'
-      ? ['اللود بتاعي كام الأسبوع ده؟', 'إيه التاسكات اللي فاضلة عليا؟', 'سجّل ٣ ساعات إكسترا امبارح', 'رصيد إجازاتي كام؟']
-      : ['الفريق عامل إيه الأسبوع ده؟', 'مين فاضي ياخد تاسك ٦ ساعات؟', 'عايز أدي تاسكات لحد على مشروع', 'اللود بتاعي كام؟'];
+      ? ['ملخص اليوم', 'اللود بتاعي كام؟', 'حد عملي منشن؟', 'سجّل ٣ ساعات إكسترا امبارح']
+      : ['إيه الأخبار النهارده؟', 'الفريق عامل إيه؟', 'مين فاضي ياخد تاسك ٦ ساعات؟', 'إيه أهم الإيميلات؟'];
   return `<div class="vhints"><p>Ask anything about the week, or tell it what to do. It checks the load before it assigns, and asks before it sends or changes anything.</p>
     <p dir="rtl" class="ar">اسأل عن أي حاجة في الأسبوع، أو قوله يعمل حاجة. بيشيّك على اللود قبل ما يدّي شغل، ومش بيبعت أو يغيّر حاجة غير لما تقوله «تمام».</p>
     <div class="vchips">${list.map((x) => `<button type="button" class="vchip" dir="rtl" data-vq="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
@@ -418,6 +418,10 @@ UNDERSTANDING NAMES
 - People and projects are often said in Arabic or half-English: map them to the closest name in the lists below ("علي حامد" = Ali Hamed, "سي بيرش" = SeaPerch, "الكتاتني" = Mohamed El Katatny, "ميتل مونستر" = Metal Monster). Never ask "who?" if one name is clearly closest.
 - Long commands: wait until they finish; if a sentence seems cut, use everything they said in this turn and the previous one.
 
+EMAIL
+- "إيه أهم الإيميلات"، "جالي إيميل مهم؟"، "حد بعتلي حاجة؟" → my_inbox (important). "حد عملي منشن"، "حد عمل تاج عليا في شيت/دوك" → my_inbox focus=mentions. Mail from a person/topic → focus=search.
+- Summarise like a smart assistant: who wants what, any deadline, what needs a reply first. Never read whole emails aloud. Offer a next step (reply, turn it into a task, remind later).
+
 FILES
 - When the app sends you a file's text in [brackets], read it carefully and give a short spoken take: what it is, the 2–3 things that matter, and anything off (missing data, risks, numbers that don't add up). Offer next steps (e.g. turn it into tasks). Don't read it aloud.
 
@@ -489,7 +493,7 @@ function vRoom(hours, except) {
 }
 const vTask = (t) => ({ id: t.id, title: t.title, project: projectLabel(t.projectId), hours: Number(t.actualHours || t.hours) || 0, status: { open: 'open', notdone: 'not done (waiting)', done: 'done', longer: 'done, took longer', dropped: 'dropped' }[t.status] || t.status, priority: prioOf(t), due: t.due || null });
 
-const VTOOL_SAY = { briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
+const VTOOL_SAY = { my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
 const VTOOLS = {
   my_week: {
     ok: vDoer, read: true,
@@ -504,7 +508,7 @@ const VTOOLS = {
   },
   briefing: {
     ok: () => true, read: true,
-    viz: (r) => ({ kind: 'day', meetings: r.meetings_today || [], due: ((r.me && r.me.due_soon) || []).concat((r.me && r.me.urgent) || []).filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i).slice(0, 5), pct: r.me ? r.me.load_pct : null, over: r.team ? (r.team.over_100 || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name + ' ' + p.pct + '%') : [], room: r.team ? (r.team.has_room || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name) : [], req: r.requests_waiting ? r.requests_waiting.leave + r.requests_waiting.extra_hours : 0 }),
+    viz: (r) => ({ kind: 'day', meetings: r.meetings_today || [], due: ((r.me && r.me.due_soon) || []).concat((r.me && r.me.urgent) || []).filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i).slice(0, 5), pct: r.me ? r.me.load_pct : null, over: r.team ? (r.team.over_100 || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name + ' ' + p.pct + '%') : [], room: r.team ? (r.team.has_room || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name) : [], req: r.requests_waiting ? r.requests_waiting.leave + r.requests_waiting.extra_hours : 0, mail: (r.important_mail || []).slice(0, 3) }),
     d: { description: 'Everything that matters right now in one call — use for "إيه الأخبار", "ملخص اليوم/الأسبوع", "طمّني", "إيه اللي ورايا": today, the user\'s load and open/due tasks, today\'s meetings, and for managers the team (who is over / has room) and waiting requests.', parameters: { type: 'OBJECT', properties: { scope: { type: 'STRING', enum: ['today', 'week'] } } } },
     run: async () => {
       const d = S.data; const out = { today: todayYmd() + ' ' + new Date().toLocaleDateString('en-GB', { weekday: 'long' }), role: role() };
@@ -517,6 +521,7 @@ const VTOOLS = {
         out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings;
       }
       out.meetings_today = await vTodayMeetings();
+      if (window.pulse.gmailList) { try { const m = await window.pulse.gmailList({ q: 'is:unread (is:important OR is:starred) newer_than:1d -category:promotions -category:social', max: 5 }); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
       if (vMgr()) {
         try {
           const dash = await vDash();
@@ -528,6 +533,20 @@ const VTOOLS = {
       }
       if (vHeadish()) out.requests_waiting = { leave: d.pendingLeaves || 0, extra_hours: d.pendingExtra || 0 };
       return out;
+    }
+  },
+  my_inbox: {
+    ok: () => !!window.pulse.gmailList, read: true,
+    d: { description: 'Read the user\'s Gmail (read only): the newest mail that matters. focus: "important" (default — unread mail Gmail marks important or starred, last 2 days), "unread" (all unread, last 2 days), "mentions" (someone @-mentioned them or assigned them something in a Google Doc / Sheet / Slides, last 7 days), "search" (Gmail search in query, e.g. from:katatny or subject:SeaPerch).', parameters: { type: 'OBJECT', properties: { focus: { type: 'STRING', enum: ['important', 'unread', 'mentions', 'search'] }, query: { type: 'STRING', description: 'Gmail search words (focus=search)' }, days: { type: 'NUMBER' } } } },
+    viz: (r) => ({ kind: 'mail', title: r.title, items: r.emails.slice(0, 8) }),
+    run: async (a) => {
+      const f = a.focus || 'important'; const days = Math.min(Math.max(Number(a.days) || (f === 'mentions' ? 7 : 2), 1), 30);
+      const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social`, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
+      let list = await vWithGmail(() => window.pulse.gmailList({ q, max: 15 }));
+      if (f === 'important' && !list.length) list = await window.pulse.gmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social`, max: 10 });
+      const who = (x) => String(x).replace(/<[^>]+>/, '').replace(/"/g, '').trim() || x;
+      return { title: { important: 'Important mail', unread: 'Unread mail', mentions: 'Mentions in Docs & Sheets', search: 'Mail · ' + (a.query || '') }[f], count: list.length,
+        emails: list.map((m) => ({ from: who(m.from), subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', gist: m.snippet.slice(0, 220), unread: m.unread, important: m.important || m.starred, thread: m.thread })) };
     }
   },
   my_time_off: {
@@ -878,6 +897,7 @@ const vTone = (p) => (p > 100 ? '#E0533D' : p >= 85 ? '#E3A21A' : p >= 70 ? '#C9
 function vVizHtml(v) {
   if (v.kind === 'bars') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.rows.map((r) => `<div class="vbar"><span class="vbn">${esc(r.name)}</span><span class="vbt"><i style="width:${Math.min(r.pct, 130) / 1.3}%;background:${vTone(r.pct)}"></i>${r.after != null ? `<i class="ghost" style="left:${Math.min(r.pct, 130) / 1.3}%;width:${Math.max(Math.min(r.after, 130) - Math.min(r.pct, 130), 0) / 1.3}%"></i>` : ''}<b style="left:${100 / 1.3}%"></b></span><span class="vbp">${r.pct}%${r.after != null ? ' → ' + r.after + '%' : ''}</span></div>`).join('')}</article>`;
   if (v.kind === 'person') { const mx = Math.max(100, ...v.weeks); return `<article class="vviz"><div class="vvt">${esc(v.name)} <span>${esc(v.title || '')}</span></div><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vspark">${v.weeks.map((w, i) => `<i title="${w}%" style="height:${Math.max(6, w / mx * 100)}%;background:${i === v.weeks.length - 1 ? vTone(w) : '#3A4A46'}"></i>`).join('')}</div><div class="vmini"><span>${v.open} open</span><span>${v.waiting} waiting</span></div></div>${v.projects.length ? `<div class="vchipsrow">${v.projects.map((p) => `<span>${esc(p.project)} · ${r1(p.hours)} h</span>`).join('')}</div>` : ''}</article>`; }
+  if (v.kind === 'mail') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<a class="vmail" href="https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.thread)}" target="_blank" rel="noopener"><span class="vmdot${m.important ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(m.subject || '(no subject)')}</span></a>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
   if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>Nothing waiting 🎉</em></div>'}</article>`;
   if (v.kind === 'me') return `<article class="vviz"><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vmini"><span>${r1(v.hours)} / ${v.cap} h</span><span>${v.done} done · ${v.open} open${v.waiting ? ' · ' + v.waiting + ' waiting' : ''}</span></div></div></article>`;
   if (v.kind === 'day') return `<article class="vviz"><div class="vvt">Today · ${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }))}${v.pct != null ? ` <span style="color:${vTone(v.pct)}">${v.pct}%</span>` : ''}</div>
@@ -885,6 +905,7 @@ function vVizHtml(v) {
     ${v.due.length ? `<div class="vsub">Due / urgent</div>${v.due.map((t) => `<div class="vli"><span>•</span><b dir="auto">${esc(t.title)}</b><em>${t.due ? fmtDate(t.due) : PRIO[t.priority] ? PRIO[t.priority].en : ''}</em></div>`).join('')}` : ''}
     ${v.over.length ? `<div class="vsub">Over capacity</div><div class="vchipsrow warn">${v.over.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
     ${v.room.length ? `<div class="vsub">Has room</div><div class="vchipsrow">${v.room.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+    ${(v.mail || []).length ? `<div class="vsub">Important mail</div>${v.mail.map((m) => `<div class="vli"><span>✉</span><b dir="auto">${esc(m.subject || '(no subject)')}</b><em>${esc(m.from)}</em></div>`).join('')}` : ''}
     ${v.req ? `<div class="vsub">${v.req} request${v.req > 1 ? 's' : ''} waiting for you</div>` : ''}</article>`;
   return '';
 }
@@ -958,5 +979,18 @@ async function vShareLink(url, ask) {
   } catch (e) {
     const i = VO.lines.indexOf(busy); if (i >= 0) VO.lines.splice(i, 1); vRender();
     toast(/unsupported/.test(e.message) ? 'That file type can’t be read — share it as a Google Doc/Sheet' : 'Could not open the link — check you have access to it');
+  }
+}
+
+// Gmail reading needs one extra "Allow" from people who signed in before this feature.
+async function vWithGmail(fn) {
+  try { return await fn(); }
+  catch (e) {
+    if (!/needs_gmail/.test(e.message || '')) throw e;
+    const ok = await new Promise((res) => modal(`<h2>Let Pulse read your inbox</h2><p class="muted" style="margin:6px 0 0;line-height:1.6">To tell you which emails matter and who mentioned you in a Doc or Sheet, GIE Pulse needs to <b>read</b> your Gmail (it never deletes or changes anything). Google will ask you once.</p><p class="muted" dir="rtl" style="margin:6px 0 0">عشان يقولك أهم الإيميلات ومين عملك منشن، محتاج صلاحية قراءة Gmail بس — مش بيمسح ولا يغيّر حاجة. جوجل هتسألك مرة واحدة.</p>
+      <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn link" type="button" data-close>Not now</button><button class="btn dark" type="button" id="goGmail">Continue</button></div>`, (dlg, close) => { modal.onClose = () => res(false); dlg.querySelector('#goGmail').onclick = () => { modal.onClose = null; close(); res(true); }; }));
+    if (!ok) throw new Error('gmail_not_allowed_by_user');
+    await window.pulse.auth.signIn();
+    return fn();
   }
 }
