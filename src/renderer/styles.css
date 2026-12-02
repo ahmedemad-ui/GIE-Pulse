@@ -697,3 +697,4 @@ body.mode-extra .band .ecg{opacity:.5}
 .roomtip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);background:var(--paper);border-radius:12px;padding:8px 10px}
 .roomtip .chip{border:1px solid var(--line-2);background:var(--card);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink)}
 .roomtip .chip:hover{border-color:var(--ink)}
+body:has(.modal) .vnudge,body:has(.guard) .vnudge{display:none}

@@ -34,6 +34,7 @@ function nLink(url) { const a = document.createElement('a'); a.href = url; a.tar
 function nPush(n) { if (nWas(n.key) || NU.q.some((x) => x.key === n.key) || (NU.shown && NU.shown.key === n.key)) return; NU.q.push(n); nShow(); }
 function nShow() {
   if (NU.shown || !NU.q.length || VO.open || !$('#vBtn')) return;
+  if (String($('#modalRoot').innerHTML).trim() || document.querySelector('.guard')) { clearTimeout(NU.waitT); NU.waitT = setTimeout(nShow, 4000); return; } // never over a form
   const n = NU.q.shift(); NU.shown = n; nMark(n.key);
   const el = document.createElement('div'); el.className = 'vnudge' + (n.tone ? ' ' + n.tone : ''); el.id = 'vNudge'; el.setAttribute('role', 'status');
   el.innerHTML = `<span class="vn-ic" aria-hidden="true">${n.icon || '🎙️'}</span><div class="vn-tx" dir="rtl"><b>${esc(n.title)}</b>${n.sub ? `<span>${esc(n.sub)}</span>` : ''}</div>
