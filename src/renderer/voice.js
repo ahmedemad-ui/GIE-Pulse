@@ -196,8 +196,9 @@ function vLineHtml(l) {
   if (l.who === 'tool') return `<div class="vtool${l.done ? ' done' : ''}" dir="rtl"><i></i>${esc(l.text)}</div>`;
   if (l.who === 'file') return `<div class="vfile" dir="auto">📎 ${esc(l.text)}</div>`;
   let t = l.text.trim();
-  // the live caption sometimes comes back in the wrong alphabet; it heard you fine, so don't show nonsense
-  if (l.who === 'me' && VFOREIGN.test(t)) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
+  // the live caption sometimes comes back in the wrong alphabet (Hindi, Chinese, or German like "nach Feierabend");
+  // it heard you fine, so a line of yours with no Arabic at all is shown as "heard" rather than nonsense
+  if (l.who === 'me' && (VFOREIGN.test(t) || !/[\u0600-\u06FF]/.test(t))) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
   return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>`;
 }
 function vCardHtml(c) {
@@ -508,7 +509,7 @@ const VTOOLS = {
   },
   briefing: {
     ok: () => true, read: true,
-    viz: (r) => ({ kind: 'day', meetings: r.meetings_today || [], due: ((r.me && r.me.due_soon) || []).concat((r.me && r.me.urgent) || []).filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i).slice(0, 5), pct: r.me ? r.me.load_pct : null, over: r.team ? (r.team.over_100 || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name + ' ' + p.pct + '%') : [], room: r.team ? (r.team.has_room || []).filter((p) => !p.demo || S.viewAs).map((p) => p.name) : [], req: r.requests_waiting ? r.requests_waiting.leave + r.requests_waiting.extra_hours : 0, mail: (r.important_mail || []).slice(0, 3) }),
+    viz: (r) => ({ kind: 'day', meetings: r.meetings_today || [], due: ((r.me && r.me.due_soon) || []).concat((r.me && r.me.urgent) || []).filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i).slice(0, 5), pct: r.me ? r.me.load_pct : null, over: r.team ? (r.team.over_100 || []).map((p) => p.name + ' ' + p.pct + '%') : [], room: r.team ? (r.team.has_room || []).map((p) => p.name) : [], req: r.requests_waiting ? r.requests_waiting.leave + r.requests_waiting.extra_hours : 0, mail: (r.important_mail || []).slice(0, 3) }),
     d: { description: 'Everything that matters right now in one call — use for "إيه الأخبار", "ملخص اليوم/الأسبوع", "طمّني", "إيه اللي ورايا": today, the user\'s load and open/due tasks, today\'s meetings, and for managers the team (who is over / has room) and waiting requests.', parameters: { type: 'OBJECT', properties: { scope: { type: 'STRING', enum: ['today', 'week'] } } } },
     run: async () => {
       const d = S.data; const out = { today: todayYmd() + ' ' + new Date().toLocaleDateString('en-GB', { weekday: 'long' }), role: role() };
@@ -561,7 +562,7 @@ const VTOOLS = {
   },
   team_load: {
     ok: vMgr, read: true,
-    viz: (r) => ({ kind: 'bars', title: 'Team load · ' + (r.week_start ? fmtDate(r.week_start) : ''), rows: r.people.filter((p) => !p.demo || S.viewAs).slice(0, 14).map((p) => ({ name: p.name, pct: p.load_pct || 0 })) }),
+    viz: (r) => ({ kind: 'bars', title: 'Team load · ' + (r.week_start ? fmtDate(r.week_start) : ''), rows: r.people.slice(0, 14).map((p) => ({ name: p.name, pct: p.load_pct || 0, demo: !!p.demo })) }),
     d: { description: 'Load of everyone in the department (coordinators and managers): % of capacity, hours, meetings, days off. Use for "who is overloaded / مين مضغوط", "how is the team".', parameters: { type: 'OBJECT', properties: { week: { type: 'STRING', enum: ['this', 'last'], description: 'this week (default) or last week' } } } },
     run: async (a) => {
       const d = await vDash(); const i = a.week === 'last' ? d.weeks.length - 2 : d.weeks.length - 1;
@@ -594,7 +595,7 @@ const VTOOLS = {
   },
   who_has_room: {
     ok: vMgr, read: true,
-    viz: (r) => ({ kind: 'bars', title: r.hours ? 'Room for ' + r.hours + ' h · now → after' : 'Who has room', rows: r.people.filter((p) => !p.demo || S.viewAs).slice(0, 6).map((p) => ({ name: p.name, pct: p.load_now_pct, after: r.hours ? p.load_after_pct : null })) }),
+    viz: (r) => ({ kind: 'bars', title: r.hours ? 'Room for ' + r.hours + ' h · now → after' : 'Who has room', rows: r.people.slice(0, 6).map((p) => ({ name: p.name, pct: p.load_now_pct, after: r.hours ? p.load_after_pct : null, demo: !!p.demo })) }),
     d: { description: 'Who can take more work this week, lightest first, with their load now and after adding the given hours.', parameters: { type: 'OBJECT', properties: { hours: { type: 'NUMBER', description: 'Hours of the new work (0 if unknown)' } } } },
     run: async (a) => {
       await vDash(); const h = Number(a.hours) || 0;
@@ -895,7 +896,7 @@ function vWaveStart() {
 /* ---------- on-screen pictures that appear while it talks ---------- */
 const vTone = (p) => (p > 100 ? '#E0533D' : p >= 85 ? '#E3A21A' : p >= 70 ? '#C9F26A' : '#74E0A6');
 function vVizHtml(v) {
-  if (v.kind === 'bars') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.rows.map((r) => `<div class="vbar"><span class="vbn">${esc(r.name)}</span><span class="vbt"><i style="width:${Math.min(r.pct, 130) / 1.3}%;background:${vTone(r.pct)}"></i>${r.after != null ? `<i class="ghost" style="left:${Math.min(r.pct, 130) / 1.3}%;width:${Math.max(Math.min(r.after, 130) - Math.min(r.pct, 130), 0) / 1.3}%"></i>` : ''}<b style="left:${100 / 1.3}%"></b></span><span class="vbp">${r.pct}%${r.after != null ? ' → ' + r.after + '%' : ''}</span></div>`).join('')}</article>`;
+  if (v.kind === 'bars') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.rows.map((r) => `<div class="vbar"><span class="vbn">${esc(r.name)}${r.demo ? '<em class="vdemo">demo</em>' : ''}</span><span class="vbt"><i style="width:${Math.min(r.pct, 130) / 1.3}%;background:${vTone(r.pct)}"></i>${r.after != null ? `<i class="ghost" style="left:${Math.min(r.pct, 130) / 1.3}%;width:${Math.max(Math.min(r.after, 130) - Math.min(r.pct, 130), 0) / 1.3}%"></i>` : ''}<b style="left:${100 / 1.3}%"></b></span><span class="vbp">${r.pct}%${r.after != null ? ' → ' + r.after + '%' : ''}</span></div>`).join('')}</article>`;
   if (v.kind === 'person') { const mx = Math.max(100, ...v.weeks); return `<article class="vviz"><div class="vvt">${esc(v.name)} <span>${esc(v.title || '')}</span></div><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vspark">${v.weeks.map((w, i) => `<i title="${w}%" style="height:${Math.max(6, w / mx * 100)}%;background:${i === v.weeks.length - 1 ? vTone(w) : '#3A4A46'}"></i>`).join('')}</div><div class="vmini"><span>${v.open} open</span><span>${v.waiting} waiting</span></div></div>${v.projects.length ? `<div class="vchipsrow">${v.projects.map((p) => `<span>${esc(p.project)} · ${r1(p.hours)} h</span>`).join('')}</div>` : ''}</article>`; }
   if (v.kind === 'mail') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<a class="vmail" href="https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.thread)}" target="_blank" rel="noopener"><span class="vmdot${m.important ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(m.subject || '(no subject)')}</span></a>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
   if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>Nothing waiting 🎉</em></div>'}</article>`;

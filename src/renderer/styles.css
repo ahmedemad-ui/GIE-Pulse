@@ -665,3 +665,4 @@ body.mode-extra .band .ecg{opacity:.5}
 .vmail b{font-size:13px;color:#ECE9DF;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vmail em{font-style:normal;font-size:11px;color:#6E7A75;white-space:nowrap}
 .vms{grid-column:2/4;font-size:12.5px;color:#B6C2BE;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vbn .vdemo{font-style:normal;font-size:9px;letter-spacing:.06em;text-transform:uppercase;opacity:.55;margin-inline-start:5px;border:1px solid currentColor;border-radius:3px;padding:0 3px}
