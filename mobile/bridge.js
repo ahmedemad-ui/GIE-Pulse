@@ -101,6 +101,28 @@
     const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
     return { name: f.name, mime: f.mimeType, base64: btoa(s) };
   }
+  // Google Chat (same shapes as the desktop app)
+  async function chatFetch(url, opts) {
+    opts = opts || {}; const r = await fetch(url, Object.assign({}, opts, { headers: Object.assign({}, await auth(), opts.headers || {}) })); const j = await r.json().catch(() => ({}));
+    if (r.status === 403 || r.status === 401) throw new Error('needs_chat'); if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error'); return j;
+  }
+  const chatNames = {}; let chatMe = '';
+  async function chatList({ space, hours, max }) {
+    const since = new Date(Date.now() - Math.min(Math.max(Number(hours) || 24, 1), 24 * 14) * 3600000).toISOString();
+    const j = await chatFetch('https://chat.googleapis.com/v1/' + space + '/messages?pageSize=' + Math.min(Number(max) || 30, 100) + '&orderBy=' + encodeURIComponent('createTime desc') + '&filter=' + encodeURIComponent('createTime > "' + since + '"'));
+    const msgs = j.messages || []; const h = await auth();
+    if (!chatMe) { try { const r = await fetch('https://people.googleapis.com/v1/people/me?personFields=names', { headers: h }); chatMe = String((await r.json()).resourceName || '').replace('people/', 'users/'); } catch (e) { /* ignore */ } }
+    const ids = []; msgs.forEach((m) => { if (m.sender && m.sender.type !== 'BOT') ids.push(m.sender.name); (m.annotations || []).forEach((a) => { if (a.userMention && a.userMention.user) ids.push(a.userMention.user.name); }); });
+    const need = [...new Set(ids)].filter((x) => x && !(x in chatNames));
+    for (let i = 0; i < need.length; i += 50) {
+      const part = need.slice(i, i + 50);
+      try { const r = await fetch('https://people.googleapis.com/v1/people:batchGet?personFields=names,emailAddresses&' + part.map((x) => 'resourceNames=' + encodeURIComponent(x.replace('users/', 'people/'))).join('&'), { headers: h }); const jj = await r.json();
+        (jj.responses || []).forEach((x) => { const p = x.person || {}; chatNames[String(x.requestedResourceName || '').replace('people/', 'users/')] = { name: (p.names && p.names[0] && p.names[0].displayName) || '', email: ((p.emailAddresses && p.emailAddresses[0] && p.emailAddresses[0].value) || '').toLowerCase() }; }); } catch (e) { /* names are a nicety */ }
+      part.forEach((x) => { if (!(x in chatNames)) chatNames[x] = { name: '', email: '' }; });
+    }
+    return { me: chatMe, messages: msgs.map((m) => { const s = m.sender || {}; const n = chatNames[s.name] || {}; const men = (m.annotations || []).filter((a) => a.userMention && a.userMention.user).map((a) => a.userMention.user.name);
+      return { name: m.name, thread: m.thread && m.thread.name, from: s.displayName || n.name || (s.type === 'BOT' ? 'App' : 'Someone'), fromEmail: n.email || '', mine: s.name === chatMe, bot: s.type === 'BOT', time: m.createTime, text: String(m.text || m.formattedText || (m.attachment && m.attachment.length ? '[attachment]' : '') || (m.cardsV2 ? '[card]' : '')).slice(0, 1500), mentionsMe: !!chatMe && men.includes(chatMe), mentionsAll: men.includes('users/all'), replies: m.threadReply || false }; }) };
+  }
   async function gmailList({ q, max }) {
     const h = await auth();
     const get = async (u) => { const r = await fetch(u, { headers: h }); const j = await r.json().catch(() => ({})); if (r.status === 403 || r.status === 401) throw new Error('needs_gmail'); if (!r.ok) throw new Error((j.error && j.error.message) || 'gmail_error'); return j; };
@@ -176,7 +198,9 @@
       },
       signOut: async () => { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } T = null; save(); return { signedIn: false }; }
     },
-    chatSend: async ({ space, text }) => { const r = await fetch('https://chat.googleapis.com/v1/' + space + '/messages', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify({ text }) }); const j = await r.json().catch(() => ({})); if (r.status === 403) throw new Error('needs_chat'); if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error'); return { name: j.name }; },
+    chatSend: async ({ space, text, thread }) => { const j = await chatFetch('https://chat.googleapis.com/v1/' + space + '/messages' + (thread ? '?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ text }, thread ? { thread: { name: thread } } : {})) }); return { name: j.name }; },
+    chatSpaces: async () => { const j = await chatFetch('https://chat.googleapis.com/v1/spaces?pageSize=200'); return (j.spaces || []).map((x) => ({ name: x.name, title: x.displayName || '', type: x.spaceType || x.type || '', last: x.lastActiveTime || '' })); },
+    chatList,
     api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contacts, reportPdf,
     cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
     splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },

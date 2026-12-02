@@ -88,6 +88,8 @@ ipcMain.handle('gmail:thread', async (_e, q) => google.gmailThread(q));
 ipcMain.handle('gmail:signature', async () => google.gmailSignature());
 ipcMain.handle('contacts:search', async (_e, q) => google.contactsSearch(q));
 ipcMain.handle('chat:send', async (_e, q) => google.chatSend(q));
+ipcMain.handle('chat:spaces', async () => google.chatSpaces());
+ipcMain.handle('chat:list', async (_e, q) => google.chatList(q));
 // Reports: render the report HTML off-screen and print it to an A4 PDF.
 ipcMain.handle('report:pdf', async (_e, { html, fileName, action }) => {
   const w = new BrowserWindow({ show: false, width: 794, height: 1123, webPreferences: { sandbox: true, javascript: false } });

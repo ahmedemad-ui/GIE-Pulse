@@ -145,3 +145,8 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 
 ## 0.9.2
 - Voice emails (reply_email, send_email to others) end with the person's real Gmail signature (users.settings.sendAs, primary address; works with gmail.readonly). "Best regards," is added only when the signature has no closing of its own. The app's own sign-off stays as the fallback.
+
+## 0.9.3 — Google Chat in Pulse Voice
+- New scopes: chat.messages.readonly + chat.spaces.readonly (with chat.messages.create). Existing users see Google's Allow once (on the next Check in, or the first time Pulse reads the chat).
+- `read_chat`: a group by name (default PMO TEAM), space=all (every group/DM with new activity), focus=mentions. Sender names come from the People API (users/N = people/N). `reply_chat`: posts from the person's own account, inside the thread when answering a message — confirmation card first.
+- Check in / Check out already post as the person (user auth). Google Chat always shows the app name ("GIE Pulse") next to the person's name for API messages; that label is the Chat app name in Google Cloud → Google Chat API → Configuration, not something the code controls.

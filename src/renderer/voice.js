@@ -431,6 +431,11 @@ EMAIL
 - "اقراه"، "فيه إيه بالظبط"، "اقرالي الإيميل ده" → read_email with its thread id, then read it out naturally in Arabic: a faithful short version of what it says (translate if it is English), not word for word unless they ask. Then offer to reply.
 - When you read a reply card back, name the people it goes to exactly as the tool gives them (To and Cc) — never the name from the subject line.
 
+GOOGLE CHAT
+- "إيه آخر حاجة اتقالت في الجروب"، "فيه جديد في PMO TEAM؟"، "لخصلي الشات" → read_chat (default space PMO TEAM). "حد بعتلي على الشات؟"، "فيه رسايل جديدة؟" → read_chat space=all. "حد عملي منشن على الشات؟" → read_chat focus=mentions space=all. A named group → read_chat with its name.
+- Summarise like a teammate: who said what, what needs an answer from the user first, anything urgent or a deadline. Don't read every message; offer to read one fully or reply.
+- "رد عليه في الشات"، "قوله…"، "اكتب في الجروب إن…" → reply_chat (with the thread and space_id from read_chat when answering a message). It posts from the user's own account, so it needs the confirmation card first like email.
+
 REMINDERS
 - "فكّرني"، "افتكرلي"، "نبّهني" + something + a time → set_reminder (no confirmation needed). Resolve the time from the calendar above and the current time ("كمان ساعة"، "بكرة الساعة ١١"، "قبل الاجتماع بربع ساعة"). Say back the time in one line. "إيه اللي مفكرني بيه؟" → set_reminder action=list; "الغي التفكير" → action=cancel.
 
@@ -458,7 +463,7 @@ BE A THINKING PARTNER
 
 ACTIONS — ALWAYS CONFIRM FIRST
 - Replying to a mail they got ("رد عليه"، "رحّب بيه"، "ابعتله رد") → reply_email with that mail's thread id. It goes back to the people on the mail (reply all) inside the same thread. NEVER send_email for that, and never guess a teammate with the same first name — the sender of the mail is a different person from a teammate who shares his name. When you read the card back, say who it goes to.
-- Tools that change something (assign_tasks, reply_email, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
+- Tools that change something (assign_tasks, reply_email, reply_chat, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
@@ -509,7 +514,7 @@ function vRoom(hours, except) {
 }
 const vTask = (t) => ({ id: t.id, title: t.title, project: projectLabel(t.projectId), hours: Number(t.actualHours || t.hours) || 0, status: { open: 'open', notdone: 'not done (waiting)', done: 'done', longer: 'done, took longer', dropped: 'dropped' }[t.status] || t.status, priority: prioOf(t), due: t.due || null });
 
-const VTOOL_SAY = { my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
+const VTOOL_SAY = { read_chat: 'بقرا الشات…', my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
 const VTOOLS = {
   my_week: {
     ok: vDoer, read: true,
@@ -774,6 +779,56 @@ const VTOOLS = {
       return { thread, from: String(m.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), to: m.to, cc: m.cc, subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', messages_in_thread: (th.messages || []).length, text: m.body || m.snippet };
     }
   },
+  read_chat: {
+    ok: () => !!window.pulse.chatList, read: true,
+    d: { description: 'Read Google Chat (read only). space: a group name the user says (default: PMO TEAM), or "all" = every group and direct message with new activity (use for "حد بعتلي على الشات؟", "فيه جديد على الشات؟"). focus=mentions keeps only messages that @-mention the user (or @all). Returns messages newest first with sender, time, text and a thread id for reply_chat.', parameters: { type: 'OBJECT', properties: { space: { type: 'STRING' }, focus: { type: 'STRING', enum: ['recent', 'mentions'] }, hours: { type: 'NUMBER', description: 'How far back (default 24)' } } } },
+    viz: (r) => (r.error || r.ask ? null : { kind: 'chat', title: r.title, items: r.messages.slice(0, 10) }),
+    run: async (a) => {
+      const hours = Math.min(Math.max(Number(a.hours) || 24, 1), 24 * 14);
+      const want = String(a.space || '').trim();
+      let spaces = [];
+      if (/^(all|كل|الكل)/i.test(want)) {
+        const all = await vWithChat(() => window.pulse.chatSpaces());
+        const since = Date.now() - hours * 3600000;
+        spaces = all.filter((x) => !x.last || Date.parse(x.last) >= since).sort((x, y) => Date.parse(y.last || 0) - Date.parse(x.last || 0)).slice(0, 8);
+      } else {
+        const sp = await vChatSpace(want); if (sp.error || sp.ask) return sp; spaces = [sp];
+      }
+      const out = [];
+      for (const sp of spaces) {
+        try {
+          const r = await vWithChat(() => window.pulse.chatList({ space: sp.name, hours, max: spaces.length > 1 ? 12 : 40 }));
+          const dmWith = !sp.title ? ((r.messages.find((m) => !m.mine && !m.bot) || {}).from || 'Direct message') : '';
+          r.messages.forEach((m) => out.push(Object.assign(m, { space: sp.title || ('DM · ' + dmWith), spaceId: sp.name })));
+        } catch (e) { if (/needs_chat|not_allowed/.test(e.message || '')) throw e; }
+      }
+      let msgs = out.filter((m) => !m.bot || m.mentionsMe);
+      if (a.focus === 'mentions') msgs = msgs.filter((m) => m.mentionsMe || m.mentionsAll);
+      msgs.sort((x, y) => Date.parse(y.time) - Date.parse(x.time));
+      VO.chat = msgs;
+      const title = (a.focus === 'mentions' ? 'Mentions · ' : 'Chat · ') + (spaces.length === 1 ? (spaces[0].title || 'Direct message') : 'all groups');
+      return { title, count: msgs.length, hours,
+        messages: msgs.slice(0, 30).map((m) => ({ space: m.space, from: m.mine ? 'You' : cleanName(m.from), when: new Date(m.time).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }), text: m.text, mentions_you: m.mentionsMe || undefined, thread: m.thread, space_id: m.spaceId })) };
+    }
+  },
+  reply_chat: {
+    ok: () => !!window.pulse.chatList,
+    d: { description: 'Post in Google Chat from the user\'s own account. To answer a message from read_chat pass its thread (and space_id) so the reply lands inside that conversation; without a thread it is a new message in the space (default PMO TEAM). Write text the way the user would write it to colleagues (short; Arabic or English like the chat). Not for the daily check-in (that is the Check in button).', parameters: { type: 'OBJECT', properties: { space: { type: 'STRING', description: 'space_id from read_chat or the group name' }, thread: { type: 'STRING', description: 'thread from read_chat to reply inside it' }, text: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['text'] } },
+    plan: async (a) => {
+      const text = String(a.text || '').trim().slice(0, 4000); if (!text) return { ask: 'What should I write?' };
+      const thread = String(a.thread || '').trim();
+      let sp = null; const sid = String(a.space || '').trim();
+      if (/^spaces\//.test(sid)) sp = { name: sid, title: ((VO.chat || []).find((m) => m.spaceId === sid) || {}).space || '' };
+      else if (thread) sp = { name: thread.split('/threads/')[0], title: ((VO.chat || []).find((m) => m.thread === thread) || {}).space || '' };
+      else { sp = await vChatSpace(sid); if (sp.error || sp.ask) return sp; }
+      const orig = thread ? (VO.chat || []).filter((m) => m.thread === thread).sort((x, y) => Date.parse(x.time) - Date.parse(y.time))[0] : null;
+      return { key: [sp.name, thread, text.length].join('#'),
+        card: { title: (thread ? 'Reply in Google Chat · ' : 'Google Chat · ') + (sp.title || 'conversation'), rows: [['Where', (sp.title || 'Google Chat') + (thread ? ' · inside the thread' : ' · new message')]].concat(orig ? [['Replying to', cleanName(orig.from) + ': ' + String(orig.text).slice(0, 140)]] : []).concat([['From', 'You (' + S.data.me.email + ')'], ['Message', text.length > 420 ? text.slice(0, 420) + '…' : text]]) },
+        facts: { where: sp.title || 'Google Chat', in_thread: !!thread, replying_to: orig ? cleanName(orig.from) : undefined, from: 'the user\'s own account' },
+        data: { space: sp.name, thread: thread || undefined, text } };
+    },
+    exec: async (p) => { await vWithChat(() => window.pulse.chatSend(p)); return { note: 'posted' }; }
+  },
   set_reminder: {
     ok: () => true, read: true,
     d: { description: 'Personal reminders ("فكّرني…"). action add (default): text + at (local time "YYYY-MM-DDTHH:MM"). action list: what is coming. action cancel: text words or "all". Pulse pops up and speaks it at that time; on the phone it is also a notification.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['add', 'list', 'cancel'] }, text: { type: 'STRING' }, at: { type: 'STRING' } } } },
@@ -972,6 +1027,7 @@ function vVizHtml(v) {
   if (v.kind === 'bars') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.rows.map((r) => `<div class="vbar"><span class="vbn">${esc(r.name)}${r.demo ? '<em class="vdemo" title="demo person">d</em>' : ''}</span><span class="vbt"><i style="width:${Math.min(r.pct, 130) / 1.3}%;background:${vTone(r.pct)}"></i>${r.after != null ? `<i class="ghost" style="left:${Math.min(r.pct, 130) / 1.3}%;width:${Math.max(Math.min(r.after, 130) - Math.min(r.pct, 130), 0) / 1.3}%"></i>` : ''}<b style="left:${100 / 1.3}%"></b></span><span class="vbp">${r.pct}%${r.after != null ? ' → ' + r.after + '%' : ''}</span></div>`).join('')}</article>`;
   if (v.kind === 'person') { const mx = Math.max(100, ...v.weeks); return `<article class="vviz"><div class="vvt">${esc(v.name)} <span>${esc(v.title || '')}</span></div><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vspark">${v.weeks.map((w, i) => `<i title="${w}%" style="height:${Math.max(6, w / mx * 100)}%;background:${i === v.weeks.length - 1 ? vTone(w) : '#3A4A46'}"></i>`).join('')}</div><div class="vmini"><span>${v.open} open</span><span>${v.waiting} waiting</span></div></div>${v.projects.length ? `<div class="vchipsrow">${v.projects.map((p) => `<span>${esc(p.project)} · ${r1(p.hours)} h</span>`).join('')}</div>` : ''}</article>`; }
   if (v.kind === 'mail') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<a class="vmail" href="https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.thread)}" target="_blank" rel="noopener"><span class="vmdot${m.important ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(m.subject || '(no subject)')}</span></a>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
+  if (v.kind === 'chat') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<div class="vmail"><span class="vmdot${m.mentions_you ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(String(m.text).slice(0, 140))}</span></div>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
   if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>Nothing waiting 🎉</em></div>'}</article>`;
   if (v.kind === 'me') return `<article class="vviz"><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vmini"><span>${r1(v.hours)} / ${v.cap} h</span><span>${v.done} done · ${v.open} open${v.waiting ? ' · ' + v.waiting + ' waiting' : ''}</span></div></div></article>`;
   if (v.kind === 'day') return `<article class="vviz"><div class="vvt">Today · ${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }))}${v.pct != null ? ` <span style="color:${vTone(v.pct)}">${v.pct}%</span>` : ''}</div>
@@ -1074,6 +1130,34 @@ async function vWithGmail(fn) {
     const ok = await new Promise((res) => modal(`<h2>Let Pulse read your inbox</h2><p class="muted" style="margin:6px 0 0;line-height:1.6">To tell you which emails matter and who mentioned you in a Doc or Sheet, GIE Pulse needs to <b>read</b> your Gmail (it never deletes or changes anything). Google will ask you once.</p><p class="muted" dir="rtl" style="margin:6px 0 0">عشان يقولك أهم الإيميلات ومين عملك منشن، محتاج صلاحية قراءة Gmail بس — مش بيمسح ولا يغيّر حاجة. جوجل هتسألك مرة واحدة.</p>
       <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn link" type="button" data-close>Not now</button><button class="btn dark" type="button" id="goGmail">Continue</button></div>`, (dlg, close) => { modal.onClose = () => res(false); dlg.querySelector('#goGmail').onclick = () => { modal.onClose = null; close(); res(true); }; }));
     if (!ok) throw new Error('gmail_not_allowed_by_user');
+    await window.pulse.auth.signIn();
+    return fn();
+  }
+}
+
+// Google Chat: find a space by the words the user said (default: PMO TEAM)
+async function vChatSpace(words) {
+  const def = (S.data.settings && S.data.settings.chatSpace) || CHAT_SPACE;
+  const w = String(words || '').trim().toLowerCase();
+  if (!w || /^(pmo( team)?|بي ام او( تيم)?|بي إم أو( تيم)?|الجروب|جروب التيم|التيم|جروب الشغل)$/.test(w)) return { name: def, title: 'PMO TEAM' };
+  const all = await vWithChat(() => window.pulse.chatSpaces());
+  const named = all.filter((x) => x.title);
+  const hit = named.find((x) => x.title.toLowerCase() === w) || named.find((x) => x.title.toLowerCase().includes(w)) || named.find((x) => w.split(/\s+/).every((p) => x.title.toLowerCase().includes(p)));
+  if (hit) return hit;
+  const email = vEmail(words);
+  if (email) { // a direct message with a teammate: look in their recent DMs
+    const dms = all.filter((x) => !x.title).sort((x, y) => Date.parse(y.last || 0) - Date.parse(x.last || 0)).slice(0, 15);
+    for (const d of dms) { try { const r = await window.pulse.chatList({ space: d.name, hours: 24 * 14, max: 10 }); if (r.messages.some((m) => m.fromEmail === email)) return { name: d.name, title: 'DM · ' + cleanName((r.messages.find((m) => m.fromEmail === email) || {}).from || words) }; } catch (e) { /* skip */ } }
+  }
+  return { error: 'chat_space_not_found: ' + words, spaces: named.slice(0, 12).map((x) => x.title) };
+}
+async function vWithChat(fn) {
+  try { return await fn(); }
+  catch (e) {
+    if (!/needs_chat/.test(e.message || '')) throw e;
+    const ok = await new Promise((res) => modal(`<h2>Let Pulse read Google Chat</h2><p class="muted" style="margin:6px 0 0;line-height:1.6">To tell you what was said in your groups and who mentioned you, GIE Pulse needs to <b>read</b> your Google Chat. It only posts when you confirm. Google will ask you once.</p><p class="muted" dir="rtl" style="margin:6px 0 0">عشان يقولك إيه اللي اتقال في الجروبات ومين عملك منشن، محتاج صلاحية قراءة Google Chat. مش بيبعت حاجة غير بعد ما توافق. جوجل هتسألك مرة واحدة.</p>
+      <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn link" type="button" data-close>Not now</button><button class="btn dark" type="button" id="goChat">Continue</button></div>`, (dlg, close) => { modal.onClose = () => res(false); dlg.querySelector('#goChat').onclick = () => { modal.onClose = null; close(); res(true); }; }));
+    if (!ok) throw new Error('chat_not_allowed_by_user');
     await window.pulse.auth.signIn();
     return fn();
   }

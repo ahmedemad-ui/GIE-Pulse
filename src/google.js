@@ -20,8 +20,12 @@ const SCOPES = [
   'https://www.googleapis.com/auth/contacts.other.readonly',
   'https://www.googleapis.com/auth/directory.readonly',
   // daily check-in / check-out posted to the team's Google Chat space, from your own account
-  'https://www.googleapis.com/auth/chat.messages.create'
+  'https://www.googleapis.com/auth/chat.messages.create',
+  // Pulse Voice: "إيه آخر حاجة اتقالت في الجروب؟" — read the Chat spaces you are in (read only)
+  'https://www.googleapis.com/auth/chat.messages.readonly',
+  'https://www.googleapis.com/auth/chat.spaces.readonly'
 ];
+const CHAT_SCOPES = ['https://www.googleapis.com/auth/chat.messages.create', 'https://www.googleapis.com/auth/chat.messages.readonly', 'https://www.googleapis.com/auth/chat.spaces.readonly'];
 
 let tokens = null; // { access_token, refresh_token, id_token, expires_at, email, name }
 
@@ -358,15 +362,56 @@ async function sendMail({ to, cc, subject, html, pdfBase64, pdfName, threadId, i
   return true;
 }
 
-// Post a message to a Google Chat space as the signed-in person: { space: 'spaces/XXXX', text }
-async function chatSend({ space, text }) {
+// Google Chat, as the signed-in person. Chat shows their name, with the app's name next to it (Google always adds that).
+async function chatFetch(url, opts = {}) {
   const t = await freshTokens();
-  if (t.scope && !t.scope.split(' ').includes('https://www.googleapis.com/auth/chat.messages.create')) throw new Error('needs_chat');
-  const r = await fetch('https://chat.googleapis.com/v1/' + space + '/messages', { method: 'POST', headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+  if (t.scope && !CHAT_SCOPES.every((x) => t.scope.split(' ').includes(x))) throw new Error('needs_chat');
+  const r = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + t.access_token, ...(opts.headers || {}) } });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 403 && /scope|insufficient/i.test(JSON.stringify(j))) throw new Error('needs_chat');
+  if ((r.status === 403 || r.status === 401) && /scope|insufficient|PERMISSION/i.test(JSON.stringify(j))) throw new Error('needs_chat');
   if (!r.ok) throw new Error((j.error && j.error.message) || 'chat_error');
+  return j;
+}
+// { space: 'spaces/XXXX', text, thread?: 'spaces/X/threads/Y' } — with a thread it replies inside it
+async function chatSend({ space, text, thread }) {
+  const q = thread ? '?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD' : '';
+  const j = await chatFetch('https://chat.googleapis.com/v1/' + space + '/messages' + q, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ text }, thread ? { thread: { name: thread } } : {})) });
   return { name: j.name };
 }
+async function chatSpaces() {
+  const j = await chatFetch('https://chat.googleapis.com/v1/spaces?pageSize=200');
+  return (j.spaces || []).map((x) => ({ name: x.name, title: x.displayName || '', type: x.spaceType || x.type || '', last: x.lastActiveTime || '' }));
+}
+// Names for Chat senders: users/123 = people/123 in the People API (company directory)
+const chatNames = {};
+let chatMe = '';
+async function chatWho(ids) {
+  const t = await freshTokens(); const h = { Authorization: 'Bearer ' + t.access_token };
+  if (!chatMe) { try { const r = await fetch('https://people.googleapis.com/v1/people/me?personFields=names', { headers: h }); const j = await r.json(); chatMe = String(j.resourceName || '').replace('people/', 'users/'); } catch {} }
+  const need = [...new Set(ids)].filter((x) => x && !(x in chatNames));
+  for (let i = 0; i < need.length; i += 50) {
+    const part = need.slice(i, i + 50);
+    try {
+      const r = await fetch('https://people.googleapis.com/v1/people:batchGet?personFields=names,emailAddresses&' + part.map((x) => 'resourceNames=' + encodeURIComponent(x.replace('users/', 'people/'))).join('&'), { headers: h });
+      const j = await r.json();
+      (j.responses || []).forEach((x) => { const p = x.person || {}; const id = String(x.requestedResourceName || '').replace('people/', 'users/'); chatNames[id] = { name: (p.names && p.names[0] && p.names[0].displayName) || '', email: ((p.emailAddresses && p.emailAddresses[0] && p.emailAddresses[0].value) || '').toLowerCase() }; });
+    } catch {}
+    part.forEach((x) => { if (!(x in chatNames)) chatNames[x] = { name: '', email: '' }; });
+  }
+  return { me: chatMe, names: chatNames };
+}
+// Newest messages of one space (newest first): { space, hours, max }
+async function chatList({ space, hours, max }) {
+  const since = new Date(Date.now() - Math.min(Math.max(Number(hours) || 24, 1), 24 * 14) * 3600000).toISOString();
+  const j = await chatFetch('https://chat.googleapis.com/v1/' + space + '/messages?pageSize=' + Math.min(Number(max) || 30, 100) + '&orderBy=' + encodeURIComponent('createTime desc') + '&filter=' + encodeURIComponent('createTime > "' + since + '"'));
+  const msgs = j.messages || [];
+  const ids = []; msgs.forEach((m) => { if (m.sender && m.sender.type !== 'BOT') ids.push(m.sender.name); (m.annotations || []).forEach((a) => { if (a.userMention && a.userMention.user) ids.push(a.userMention.user.name); }); });
+  const who = await chatWho(ids);
+  return { me: who.me, messages: msgs.map((m) => {
+    const s = m.sender || {}; const n = who.names[s.name] || {};
+    const mentions = (m.annotations || []).filter((a) => a.userMention && a.userMention.user).map((a) => a.userMention.user.name);
+    return { name: m.name, thread: m.thread && m.thread.name, from: s.displayName || n.name || (s.type === 'BOT' ? 'App' : 'Someone'), fromEmail: n.email || '', mine: s.name === who.me, bot: s.type === 'BOT', time: m.createTime, text: String(m.text || m.formattedText || (m.attachment && m.attachment.length ? '[attachment]' : '') || (m.cardsV2 ? '[card]' : '')).slice(0, 1500), mentionsMe: !!who.me && mentions.includes(who.me), mentionsAll: mentions.includes('users/all'), replies: m.threadReply || false };
+  }) };
+}
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contactsSearch, chatSend, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contactsSearch, chatSend, chatSpaces, chatList, ALLOWED_DOMAINS };

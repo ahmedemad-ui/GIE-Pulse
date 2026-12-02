@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('pulse', {
   gmailSignature: () => ipcRenderer.invoke('gmail:signature'),
   contacts: (q) => ipcRenderer.invoke('contacts:search', q),
   chatSend: (q) => ipcRenderer.invoke('chat:send', q),
+  chatSpaces: () => ipcRenderer.invoke('chat:spaces'),
+  chatList: (q) => ipcRenderer.invoke('chat:list', q),
   reportPdf: (opts) => ipcRenderer.invoke('report:pdf', opts),
   cache: {
     get: () => ipcRenderer.invoke('cache:get'),
