@@ -55,7 +55,7 @@ async function sendMail(msg) {
   let m = msg;
   if (S.viewAs) {
     const would = [msg.to, msg.cc].filter(Boolean).join(', ');
-    m = Object.assign({}, msg, { to: S.realMe.email, cc: '', subject: '[Test] ' + msg.subject,
+    m = Object.assign({}, msg, { to: S.realMe.email, cc: '', threadId: '', inReplyTo: '', references: '', subject: '[Test] ' + msg.subject,
       html: `<div style="font:13px 'Segoe UI',Arial,sans-serif;background:#FFF6D6;border:1px solid #F0D58A;border-radius:8px;padding:9px 13px;margin-bottom:16px;color:#5C4800">Test copy from the demo view (${esc(cleanName(userBy(S.viewAs).name))}). In real use this email goes to <b>${esc(would)}</b>.</div>` + msg.html });
   }
   await window.pulse.sendReport(m);

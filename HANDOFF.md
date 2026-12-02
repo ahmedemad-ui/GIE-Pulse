@@ -126,3 +126,9 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 ## 0.8.7
 - Voice charts (team load, who has room, briefing) now include demo people, tagged "demo" (Mona, Karim were missing while Pulse talked about them).
 - A user caption with no Arabic letters (e.g. a German "nach Feierabend", "sale" for سلام) shows as 🎙️ سمعتك; the model still heard correctly.
+
+## 0.8.8 — email replies fixed (incident)
+- Incident: "reply to Youssef's welcome mail" used send_email, which resolved "Youssef" to teammate youssef.khater and sent a NEW mail to him alone.
+- New tool reply_email: reads the thread (gmailThread in google.js / bridge.js, ipc gmail:thread), replies inside the same thread (threadId + In-Reply-To/References), reply-all to the people on the last message by default (mode "sender" for just the sender). Card shows To/Cc with real addresses.
+- send_email is for NEW mail only; the prompt forbids it for replies. vEmail first-name match must be unique. my_inbox returns from_email.
+- Demo view strips thread fields from the test copy.

@@ -307,12 +307,23 @@ async function gmailList({ q, max }) {
   return msgs.filter(Boolean).map((m) => { const hd = (n) => ((m.payload && m.payload.headers) || []).find((x) => x.name === n)?.value || ''; return { id: m.id, thread: m.threadId, from: hd('From'), subject: hd('Subject'), date: hd('Date'), snippet: m.snippet || '', unread: (m.labelIds || []).includes('UNREAD'), important: (m.labelIds || []).includes('IMPORTANT'), starred: (m.labelIds || []).includes('STARRED') }; });
 }
 
-async function sendMail({ to, cc, subject, html, pdfBase64, pdfName }) {
+// Pulse Voice replies: who is on the newest message of a thread, so a reply goes back to the real people, inside the same thread.
+async function gmailThread({ thread }) {
+  const t = await freshTokens();
+  if (t.scope && !t.scope.split(' ').includes(GMAIL_READ)) throw new Error('needs_gmail');
+  const hs = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Message-ID', 'References', 'Date'].map((n) => 'metadataHeaders=' + n).join('&');
+  const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(thread)}?format=metadata&${hs}`, { headers: { Authorization: 'Bearer ' + t.access_token } });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'gmail_error');
+  const msgs = (j.messages || []).map((m) => { const hd = (n) => ((m.payload && m.payload.headers) || []).find((x) => x.name.toLowerCase() === n.toLowerCase())?.value || ''; return { from: hd('From'), to: hd('To'), cc: hd('Cc'), replyTo: hd('Reply-To'), subject: hd('Subject'), messageId: hd('Message-ID'), references: hd('References'), date: hd('Date'), snippet: m.snippet || '', sent: (m.labelIds || []).includes('SENT') }; });
+  return { thread: j.id, me: t.email, messages: msgs };
+}
+
+async function sendMail({ to, cc, subject, html, pdfBase64, pdfName, threadId, inReplyTo, references }) {
   const t = await freshTokens();
   const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
   const from = t.name ? `=?UTF-8?B?${Buffer.from(t.name).toString('base64')}?= <${t.email}>` : t.email;
   const parts = [
-    `From: ${from}`, `To: ${to}`].concat(cc ? [`Cc: ${cc}`] : []).concat([`Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
+    `From: ${from}`, `To: ${to}`].concat(cc ? [`Cc: ${cc}`] : []).concat(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${(references ? references + ' ' : '') + inReplyTo}`] : []).concat([`Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
     `--${boundary}`, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html).toString('base64')
   ]);
@@ -321,7 +332,7 @@ async function sendMail({ to, cc, subject, html, pdfBase64, pdfName }) {
   parts.push(`--${boundary}--`);
   const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST', headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw: b64url(Buffer.from(parts.join('\r\n'))) })
+    body: JSON.stringify(Object.assign({ raw: b64url(Buffer.from(parts.join('\r\n'))) }, threadId ? { threadId } : {}))
   });
   if (!res.ok) throw new Error((await res.json()).error?.message || 'gmail_error');
   return true;
@@ -338,4 +349,4 @@ async function chatSend({ space, text }) {
   return { name: j.name };
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, contactsSearch, chatSend, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, contactsSearch, chatSend, ALLOWED_DOMAINS };

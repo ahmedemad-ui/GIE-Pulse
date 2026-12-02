@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('pulse', {
   driveGrant: (q) => ipcRenderer.invoke('drive:grant', q),
   driveRead: (q) => ipcRenderer.invoke('drive:read', q),
   gmailList: (q) => ipcRenderer.invoke('gmail:list', q),
+  gmailThread: (q) => ipcRenderer.invoke('gmail:thread', q),
   contacts: (q) => ipcRenderer.invoke('contacts:search', q),
   chatSend: (q) => ipcRenderer.invoke('chat:send', q),
   reportPdf: (opts) => ipcRenderer.invoke('report:pdf', opts),

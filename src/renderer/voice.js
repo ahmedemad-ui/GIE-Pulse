@@ -446,7 +446,8 @@ BE A THINKING PARTNER
 - Offer a useful next step when it is obvious (e.g. after "who is overloaded", offer to move work or check who has room), but don't lecture.
 
 ACTIONS — ALWAYS CONFIRM FIRST
-- Tools that change something (assign_tasks, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
+- Replying to a mail they got ("رد عليه"، "رحّب بيه"، "ابعتله رد") → reply_email with that mail's thread id. It goes back to the people on the mail (reply all) inside the same thread. NEVER send_email for that, and never guess a teammate with the same first name — the sender of the mail is a different person from a teammate who shares his name. When you read the card back, say who it goes to.
+- Tools that change something (assign_tasks, reply_email, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Sign-off is added automatically.
@@ -465,11 +466,14 @@ const vHeadish = () => has('head');
 const vIsLeaf = (p) => !(S.data.projects || []).some((c) => String(c.parent) === String(p.id));
 const vYmd = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '');
 const vWord = (pc) => (pc > 100 ? 'over capacity' : pc >= 90 ? 'full' : pc >= 70 ? 'busy' : 'has room');
+function vAddrs(h) {
+  return String(h || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => { const m = x.match(/<([^>]+)>/); const email = (m ? m[1] : x).trim().toLowerCase(); const name = m ? x.slice(0, m.index).replace(/"/g, '').trim() : ''; return /@/.test(email) ? { email, name } : null; }).filter(Boolean);
+}
 function vEmail(x) {
   const q = String(x || '').trim().toLowerCase(); if (!q) return '';
   if (q === 'me' || q === 'myself' || q === 'انا' || q === 'أنا') return S.data.me.email;
   const us = S.data.users || []; const nm = (u) => cleanName(u.name).toLowerCase();
-  const u = us.find((v) => String(v.email).toLowerCase() === q) || us.find((v) => nm(v) === q) || us.find((v) => nm(v).split(' ')[0] === q) || us.find((v) => nm(v).includes(q)) || us.find((v) => String(v.email).toLowerCase().split('@')[0].includes(q.replace(/\s+/g, '.')));
+  const u = us.find((v) => String(v.email).toLowerCase() === q) || us.find((v) => nm(v) === q) || ((l) => (l.length === 1 ? l[0] : null))(us.filter((v) => nm(v).split(' ')[0] === q)) || us.find((v) => nm(v).includes(q)) || us.find((v) => String(v.email).toLowerCase().split('@')[0].includes(q.replace(/\s+/g, '.')));
   return u ? String(u.email).toLowerCase() : '';
 }
 function vProj(x) {
@@ -547,7 +551,7 @@ const VTOOLS = {
       if (f === 'important' && !list.length) list = await window.pulse.gmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social`, max: 10 });
       const who = (x) => String(x).replace(/<[^>]+>/, '').replace(/"/g, '').trim() || x;
       return { title: { important: 'Important mail', unread: 'Unread mail', mentions: 'Mentions in Docs & Sheets', search: 'Mail · ' + (a.query || '') }[f], count: list.length,
-        emails: list.map((m) => ({ from: who(m.from), subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', gist: m.snippet.slice(0, 220), unread: m.unread, important: m.important || m.starred, thread: m.thread })) };
+        emails: list.map((m) => ({ from: who(m.from), from_email: (vAddrs(m.from)[0] || {}).email || '', subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', gist: m.snippet.slice(0, 220), unread: m.unread, important: m.important || m.starred, thread: m.thread })) };
     }
   },
   my_time_off: {
@@ -747,9 +751,40 @@ const VTOOLS = {
     },
     exec: async (p) => { await (p.extra ? decideExtra(p.id, p.dec, p.note) : decide(p.id, p.dec, p.note)); return { note: p.dec === 'approve' ? 'approved + emailed' : 'declined + emailed' }; }
   },
+  reply_email: {
+    ok: () => !!window.pulse.gmailThread,
+    d: { description: 'Reply to an email in the user\'s Gmail, INSIDE the same thread, to the people actually on it (reply all by default). ALWAYS use this — never send_email — when they say "رد على الإيميل ده"، "رد عليه"، "ابعتله رد", or ask to answer / welcome someone who emailed them. thread = the thread id from my_inbox results; if you do not have it, put the sender name or subject words in about. Write body in the language of the original mail, with a short greeting line.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, about: { type: 'STRING', description: 'Sender name / subject words to find the mail when there is no thread id' }, mode: { type: 'STRING', enum: ['all', 'sender'], description: 'all (default) = reply all; sender = only the person who wrote it' }, body: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['body'] } },
+    plan: async (a) => {
+      let thread = String(a.thread || '').trim();
+      if (!thread) {
+        const words = String(a.about || '').trim(); if (!words) return { ask: 'Which email should I reply to?' };
+        const hit = await vWithGmail(() => window.pulse.gmailList({ q: words + ' newer_than:30d', max: 3 }));
+        if (!hit.length) return { error: 'no_email_found: ' + words }; thread = hit[0].thread;
+      }
+      const th = await vWithGmail(() => window.pulse.gmailThread({ thread }));
+      const me = String(th.me || S.data.me.email).toLowerCase(); const msgs = th.messages || []; if (!msgs.length) return { error: 'empty_thread' };
+      const last = msgs[msgs.length - 1]; const mine = vAddrs(last.from).some((x) => x.email === me);
+      const seen = new Set([me]); const pick = (list) => list.filter((x) => { if (!x.email || seen.has(x.email)) return false; seen.add(x.email); return true; });
+      const to = pick(mine ? vAddrs(last.to) : vAddrs(last.replyTo || last.from));
+      const cc = (a.mode === 'sender') ? [] : pick(mine ? vAddrs(last.cc) : vAddrs(last.to).concat(vAddrs(last.cc)));
+      if (!to.length) return { error: 'no_one_to_reply_to' };
+      const body = String(a.body || '').trim().slice(0, 8000); if (!body) return { ask: 'What should the reply say?' };
+      const subj = String(msgs[0].subject || last.subject || '').trim(); const subject = /^re:/i.test(subj) ? subj : 'Re: ' + subj;
+      const show = (l) => l.map((x) => (x.name ? x.name + ' <' + x.email + '>' : x.email)).join(', ');
+      return { key: [thread, to.length, cc.length, body.length].join('#'),
+        card: { title: (cc.length ? 'Reply all · ' : 'Reply · ') + subject, rows: [['To', show(to)]].concat(cc.length ? [['Cc', show(cc)]] : []).concat([['In thread', (vAddrs(msgs[0].from)[0] || {}).name + ' · ' + subj], ['Message', body.length > 420 ? body.slice(0, 420) + '…' : body]]) },
+        facts: { reply_to: to.map((x) => x.name || x.email), cc: cc.map((x) => x.name || x.email), subject, same_thread: true },
+        data: { thread, to: to.map((x) => x.email), cc: cc.map((x) => x.email), subject, body, inReplyTo: last.messageId, references: last.references } };
+    },
+    exec: async (p) => {
+      const paras = p.body.split(/\n\s*\n/).map((x) => esc(x.trim()).replace(/\n/g, '<br>')).filter(Boolean);
+      await sendMail({ to: p.to.join(','), cc: p.cc.join(','), subject: p.subject, html: letterHtml(paras), threadId: p.thread, inReplyTo: p.inReplyTo, references: p.references });
+      return { note: 'replied in the same thread' };
+    }
+  },
   send_email: {
     ok: () => true,
-    d: { description: 'Send an email from the user\'s own Gmail (default: to the user themselves). Use for "ابعتلي إيميل عن…". Write the body from tool data — never invent numbers.', parameters: { type: 'OBJECT', properties: { to: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Names or emails; "me" for the user' }, subject: { type: 'STRING' }, body: { type: 'STRING', description: 'Plain text; blank lines between paragraphs; no greeting line needed if it is to the user' }, confirmed: { type: 'BOOLEAN' } }, required: ['subject', 'body'] } },
+    d: { description: 'Send a NEW email from the user\'s own Gmail (default: to the user themselves). Use for "ابعتلي إيميل عن…". Never use it to answer a mail they received — that is reply_email. Write the body from tool data — never invent numbers.', parameters: { type: 'OBJECT', properties: { to: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Names or emails; "me" for the user' }, subject: { type: 'STRING' }, body: { type: 'STRING', description: 'Plain text; blank lines between paragraphs; no greeting line needed if it is to the user' }, confirmed: { type: 'BOOLEAN' } }, required: ['subject', 'body'] } },
     plan: async (a) => {
       const raw = [].concat(a.to || ['me']).filter(Boolean); const to = [];
       for (const x of raw) { const e = vEmail(x) || (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(x).trim()) ? String(x).trim().toLowerCase() : ''); if (!e) return { error: 'unknown_recipient: ' + x }; if (!to.includes(e)) to.push(e); }
