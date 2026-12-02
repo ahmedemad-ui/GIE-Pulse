@@ -49,7 +49,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder --publish always
+        run: npx electron-builder --publish never
+      - name: Upload to the downloads release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          R=ahmedemad-ui/GIE-Pulse-downloads
+          gh release view v$V --repo $R >/dev/null 2>&1 || gh release create v$V --repo $R --title "$V" --notes "GIE Pulse $V" || true
+          for i in 1 2 3 4 5 6; do gh release view v$V --repo $R >/dev/null 2>&1 && break; sleep 10; done
+          if [ "$RUNNER_OS" = "Windows" ]; then F="dist/GIE-Pulse-Setup.exe dist/GIE-Pulse-Setup.exe.blockmap dist/latest.yml"; else F="dist/GIE-Pulse-mac.dmg dist/GIE-Pulse-mac.dmg.blockmap dist/GIE-Pulse-mac.zip dist/GIE-Pulse-mac.zip.blockmap dist/latest-mac.yml"; fi
+          gh release upload v$V $F --repo $R --clobber
 
   android:
     needs: [check-version, build]
