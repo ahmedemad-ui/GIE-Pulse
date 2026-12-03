@@ -815,10 +815,12 @@ function eisenhower_(list) {
     const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, urgent: { type: 'BOOLEAN' }, important: { type: 'BOOLEAN' }, q: { type: 'STRING', enum: ['do', 'plan', 'quick', 'later'] }, why: { type: 'STRING' } }, required: ['n', 'urgent', 'important', 'q', 'why'] } } } };
     let ans = null; let lastErr = '';
-    for (const model of textModels_(key)) {
+    const tries = []; textModels_(key).forEach((m) => { tries.push(m); tries.push(m); }); // each model twice: a 503 is often gone a second later
+    for (let ti = 0; ti < tries.length && !ans; ti++) {
+      const model = tries[ti];
       const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + model + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body) });
-      if (res.getResponseCode() !== 200) { lastErr = model + ' ' + res.getResponseCode(); continue; }
-      try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); break; } catch (e) { lastErr = 'parse'; }
+      if (res.getResponseCode() !== 200) { lastErr += ' | ' + model.replace('models/', '') + ' ' + res.getResponseCode() + ' ' + String(res.getContentText()).replace(/\s+/g, ' ').slice(0, 140); if (res.getResponseCode() === 503) Utilities.sleep(900); else ti += (ti % 2 === 0 ? 1 : 0); continue; }
+      try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); } catch (e) { lastErr += ' | parse'; }
     }
     if (!ans) throw new Error('ai_busy ' + lastErr);
     ask.forEach((i, j) => {
