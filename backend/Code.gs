@@ -1014,7 +1014,7 @@ function weeklySummary_(to, sentBy, includeDemo) {
       + (roomL.length ? (roomL.length === 1 ? e_(roomL[0].name) + ' has' : and(roomL.map((p) => e_(p.name))) + ' have') + ' room to take on more. ' : '') + '</p>');
     lines.push('<p>' + doneN + ' task' + (doneN === 1 ? ' was' : 's were') + ' closed so far and ' + plateN + ' ' + (plateN === 1 ? 'is' : 'are') + ' still on the plate. The attached file starts with the whole team on one table, then one section per person: hours, projects, tasks and a short summary.</p>');
     lines.push('<p>Best regards,<br>GIE Pulse<br><span style="color:#6E7874">PMO workload tracker · GIE</span></p>');
-    MailApp.sendEmail({ to: h, subject: (test ? '[Test] ' : '') + 'PMO weekly summary · week of ' + fmt(week), htmlBody: '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6">' + lines.join('') + '</div>', attachments: [pdf], name: 'GIE Pulse' });
+    MailApp.sendEmail({ to: h, cc: test || h === SUPER_ADMIN ? '' : SUPER_ADMIN, subject: (test ? '[Test] ' : '') + 'PMO weekly summary · week of ' + fmt(week), htmlBody: '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6">' + lines.join('') + '</div>', attachments: [pdf], name: 'Ahmed Emad · GIE Pulse' });
   });
   // every person gets their own week (a test sends one sample to the tester)
   let personal = 0;
@@ -1027,7 +1027,7 @@ function weeklySummary_(to, sentBy, includeDemo) {
         + '<div style="font-family:Arial,sans-serif;font-size:13px;border:1px solid #E5E3DB;border-radius:12px;padding:14px 16px">' + personBlock_(p, true) + '</div>' + legend_()
         + '<p style="margin-top:14px">If a number looks wrong — a task that is done but not ticked, or hours that ran longer — update it in GIE Pulse and the report follows.</p>'
         + '<p>Best regards,<br>GIE Pulse</p></div>';
-      MailApp.sendEmail({ to: p.email, subject: (test ? '[Test] ' : '') + 'Your week · ' + p.weekPct + '% of a full week · ' + fmt(week), htmlBody: body, name: 'GIE Pulse' });
+      MailApp.sendEmail({ to: p.email, subject: (test ? '[Test] ' : '') + 'Your week · ' + p.weekPct + '% of a full week · ' + fmt(week), htmlBody: body, name: 'Ahmed Emad · GIE Pulse' });
       personal++;
     } catch (err) { /* one person failing never stops the rest */ }
   });
