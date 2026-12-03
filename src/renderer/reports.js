@@ -25,7 +25,7 @@ function renderReports() {
     </section>
     <div class="stack" style="gap:18px">
     ${has('head') ? `<section class="card float stack" style="gap:10px"><div class="between"><span class="label">Weekly summary · to the head of PMO</span><span class="pill">Every Wednesday · 8 PM</span></div>
-      <p style="margin:0;line-height:1.55;color:var(--ink-2)">One calm PDF: each manager and coordinator — load, what they finished, highlights, and what's left. It goes automatically; send it now if you need it earlier or want to try it.</p>
+      <p style="margin:0;line-height:1.55;color:var(--ink-2)">One clear PDF: the whole team on one table, then each person — load (hours of hours available), projects and tasks, % done and a short summary. Every person also gets an email with their own week. It goes automatically; send it now if you need it earlier or want to try it.</p>
       <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now</button><button class="btn" type="button" id="wsTest">Send me a test copy</button></div></section>` : ''}
     <section class="card float stack previewcard"><div class="between"><span class="label">Live preview</span><span class="row" style="gap:8px"><button class="btn small" type="button" id="rPreview">Refresh</button></span></div>
       ${R.preview ? `<div class="pvframe"><iframe title="Report preview" srcdoc="${esc(R.preview)}"></iframe></div>`
@@ -44,7 +44,7 @@ function renderReports() {
   $('#rNote').oninput = (e) => { R.note = e.target.value; };
   const ws = async (test) => {
     const b = test ? $('#wsTest') : $('#wsNow'); b.disabled = true; b.textContent = 'Sending…';
-    try { const r = await call('sendWeeklySummary', { test }); toast('Weekly summary sent to ' + r.sentTo.map((x) => userBy(x).name).join(', ')); }
+    try { const r = await call('sendWeeklySummary', { test }); toast('Weekly summary sent to ' + r.sentTo.map((x) => userBy(x).name).join(', ') + (r.personal ? ' · ' + r.personal + ' personal ' + (r.personal === 1 ? 'copy' : 'copies') : '')); }
     catch (e) { /* toast shown */ } finally { render(); }
   };
   const wn = $('#wsNow'); if (wn) wn.onclick = () => ws(false);
@@ -102,7 +102,7 @@ function reportHTML(data) {
   const sum = (p, k) => r1(span(p).reduce((a, x) => a + (Number(x[k]) || 0), 0));
   const tot = (k) => r1(people.reduce((a, p) => a + sum(p, k), 0));
   const hours = tot('total'); const capAll = cap * n * Math.max(people.length, 1);
-  const parts = [['Planned tasks', tot('tasks'), '#14201E'], ['Meetings', tot('meetings'), '#5B8DB8'], ['Outside tasks', tot('extra'), '#D99A26'], ['Business development', tot('bd'), '#9DB86A'], ['Event final tasks', tot('event'), '#E8603C']].filter((x) => x[1] > 0);
+  const parts = [['Planned tasks', tot('tasks'), '#14201E'], ['Meetings (calendar)', tot('meetings'), '#5B8DB8'], ['Unplanned work', tot('extra'), '#D99A26'], ['Business development', tot('bd'), '#9DB86A'], ['Event days', tot('event'), '#E8603C']].filter((x) => x[1] > 0);
   const partSum = parts.reduce((a, x) => a + x[1], 0) || 1;
   const used = Math.round(hours / capAll * 100);
   const fte = r1(hours / cap);
@@ -119,7 +119,7 @@ function reportHTML(data) {
   const projH = {}; done.forEach((t) => { const k = pname(t.projectId); projH[k] = (projH[k] || 0) + (Number(t.actualHours || t.hours) || 0); });
   const projList = Object.keys(projH).sort((a, b) => projH[b] - projH[a]).slice(0, 7); const projMax = projList.length ? projH[projList[0]] : 1;
   const hidden = Math.round(((tot('meetings') + tot('extra')) / (hours || 1)) * 100);
-  const word = (pc) => (pc > 100 ? ['Stretched', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Steady', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8']);
+  const word = (pc) => (pc > 100 ? ['Overloaded', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Well loaded', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8']);
   const pcOf = (p) => Math.round(sum(p, 'total') / (cap * n) * 100);
   const weekLoad = weeks.map((w, i) => { const t = people.reduce((a, p) => a + ((span(p)[i] || {}).total || 0), 0); return Math.round(t / (cap * Math.max(people.length, 1)) * 100); });
   // gentle, neutral observations — never a ranking
@@ -155,11 +155,17 @@ function reportHTML(data) {
     .legend{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}.legend div{display:flex;gap:6px;align-items:flex-start}.legend s{width:9px;height:9px;border-radius:2px;margin-top:3px;flex:none;text-decoration:none}
     .legend b{display:block;white-space:nowrap;font:600 14px Bahnschrift,sans-serif}.legend span{color:#6E7874;font-size:10.5px}
     .two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
-    .row{display:grid;grid-template-columns:150px 1fr 54px 74px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #EFEDE6}
+    .row{display:grid;grid-template-columns:150px 1fr 74px 40px 84px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #EFEDE6}
+    .row.rh{border-bottom:1px solid #14201E;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#6E7874;padding:2px 0}.row.rh>span:nth-child(2){position:relative}.row.rh>span:nth-child(2) b{position:absolute;top:0;transform:translateX(-50%);font-weight:600;color:#14201E}.row.rh>span:nth-child(2) b:last-child{transform:translateX(-100%);color:#6E7874;font-weight:400}
+    .row .hh{font-size:11px;color:#3F4B48;white-space:nowrap}.row b.n{font:600 13px Bahnschrift,sans-serif}
+    .scale{font-size:10px;color:#6E7874;margin-top:6px}.hs{letter-spacing:0;text-transform:none;font:400 10.5px "Segoe UI",sans-serif;color:#6E7874}
+    .wd{font:600 10px "Segoe UI",sans-serif;font-style:normal;border-radius:999px;padding:2px 7px;vertical-align:middle}
+    .bars{position:relative}.bars small{font:400 9px "Segoe UI",sans-serif;color:#6E7874}.ref{position:absolute;left:0;right:0;bottom:${100 / 1.2}%;border-top:1.5px dashed #14201E;text-decoration:none;z-index:1}.ref em{position:absolute;right:0;top:-14px;font:600 9px "Segoe UI",sans-serif;font-style:normal;color:#14201E;background:#fff;padding:0 3px}
+    .howto{background:#F4F2EB;border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;font-size:10.5px;line-height:1.5;color:#3F4B48}.howto .h{margin:0 0 2px}
     .row .nm b{display:block;font-weight:600;font-size:12px}.row .nm span{font-size:10px;color:#6E7874}
-    .track{position:relative;height:8px;border-radius:4px;background:#EEECE4}.track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:#14201E}.track u{position:absolute;top:-3px;bottom:-3px;width:1.5px;background:#D9573F;text-decoration:none}
+    .track{position:relative;height:8px;border-radius:4px;background:#EEECE4}.track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:#14201E}.track u{position:absolute;top:-3px;bottom:-3px;width:2px;background:#14201E;text-decoration:none}
     .w{font-size:10px;font-weight:600;border-radius:999px;padding:2px 8px;text-align:center}
-    .bars{display:flex;gap:10px;align-items:flex-end;height:84px;border-bottom:1px solid #D5D3CA}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:100%;font:600 10.5px Bahnschrift,sans-serif}.bars i{display:block;width:100%;border-radius:5px 5px 0 0}
+    .bars{display:flex;gap:10px;align-items:flex-end;height:112px;border-bottom:1px solid #D5D3CA}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:100%;font:600 10.5px Bahnschrift,sans-serif}.bars i{display:block;width:100%;border-radius:5px 5px 0 0;flex:none}
     .pbar{display:grid;grid-template-columns:1fr 46px;gap:8px;align-items:center;margin:5px 0}.pbar div{display:flex;flex-direction:column;gap:3px}.pbar em{font-style:normal;font-size:11px}.pbar s{display:block;height:6px;border-radius:3px;background:#14201E;text-decoration:none}
     .notes{background:#F4F2EB;border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;font-size:12px;line-height:1.45}.notes>div:not(.h):before{content:"→ ";color:#7FA02F;font-weight:700}
     table{width:100%;border-collapse:collapse;font-size:11.5px}th{text-align:left;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#6E7874;border-bottom:1px solid #14201E;padding:4px 0}td{padding:5px 0;border-bottom:1px solid #EFEDE6}.n{text-align:right;font-family:Bahnschrift,sans-serif}
@@ -173,26 +179,32 @@ function reportHTML(data) {
       <section class="lead">${person ? esc(person.name.split(' ')[0]) + ' put in' : 'The team put in'} <b>${hours} hours</b> of work over ${n} weeks${person ? '' : ` — about <b>${fte} full working weeks</b>`}.
         <small>${done.length} task${done.length === 1 ? '' : 's'} delivered · ${tot('meetings')} h in meetings · capacity ${capAll} h</small></section>
       <section class="tiles">
-        <div class="tile"><span>Capacity used</span><b>${used}%</b><i style="color:${pw[1]}">${pw[0]}</i></div>
-        <div class="tile"><span>Delivered on plan</span><b>${done.length ? onPlan + '%' : '—'}</b><i>${longer.length} of ${done.length} ran longer</i></div>
+        <div class="tile"><span>Utilization</span><b>${used}% <em class="wd" style="color:${pw[1]};background:${pw[2]}">${pw[0]}</em></b><i>${hours} h worked ÷ ${capAll} h available</i></div>
+        <div class="tile"><span>Within planned hours</span><b>${done.length ? onPlan + '%' : '—'}</b><i>${done.length - longer.length} of ${done.length} delivered tasks</i></div>
         <div class="tile"><span>Tasks delivered</span><b>${done.length}</b><i>${r1(done.reduce((a, t) => a + (Number(t.actualHours || t.hours) || 0), 0))} h of task work</i></div>
-        <div class="tile"><span>Unseen work</span><b>${hidden}%</b><i>meetings + outside tasks</i></div>
+        <div class="tile"><span>Outside planned tasks</span><b>${hidden}%</b><i>of hours: meetings + unplanned work</i></div>
       </section>
-      <section><div class="h"><span>Where the time went</span><span class="num" style="letter-spacing:0">${hours} h</span></div>
+      <section><div class="h"><span>Where the hours went</span><span class="num" style="letter-spacing:0">${hours} h worked in total</span></div>
         <div class="stack">${parts.map((x) => `<i style="width:${x[1] / partSum * 100}%;background:${x[2]}"></i>`).join('')}</div>
         <div class="legend">${parts.map((x) => `<div><s style="background:${x[2]}"></s><div><b>${r1(x[1])} h</b><span>${x[0]} · ${Math.round(x[1] / partSum * 100)}%</span></div></div>`).join('')}</div></section>
       ${person ? `
-      <div class="two"><section><div class="h"><span>Week by week</span></div><div class="bars">${span(person).map((w) => `<div>${r1(w.total)} h<i style="height:${Math.min(w.pct / 120 * 100, 100)}%;background:${w.pct > 100 ? '#D9573F' : w.pct >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
+      <div class="two"><section><div class="h"><span>Load week by week</span><span class="hs">% of available hours</span></div><div class="bars"><u class="ref"><em>100% · full week</em></u>${span(person).map((w) => `<div>${w.pct}%<small>${r1(w.total)} h</small><i style="height:${Math.min(w.pct / 120 * 100, 100)}%;background:${w.pct > 100 ? '#D9573F' : w.pct >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
           <div style="display:flex;gap:10px;font-size:10px;color:#6E7874;margin-top:4px">${span(person).map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w.week))}</span>`).join('')}</div></section>
-        <section><div class="h"><span>Projects</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
+        <section><div class="h"><span>Hours by project</span><span class="hs">finished tasks</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
       <section><div class="h"><span>Tasks delivered</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">planned vs actual</span></div><table><tr><th>Task</th><th>Project</th><th class="n">Planned</th><th class="n">Actual</th></tr>${done.slice(0, 14).map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(pname(t.projectId))}</td><td class="n">${r1(t.hours)} h</td><td class="n" style="color:${Number(t.actualHours) > Number(t.hours) ? '#A63A26' : '#14201E'}">${r1(t.actualHours || t.hours)} h</td></tr>`).join('') || '<tr><td colspan="4" style="color:#6E7874">—</td></tr>'}</table></section>` : `
-      <section><div class="h"><span>Capacity map</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">line = full week (${cap * n} h)</span></div>
-        ${sorted.map((p) => { const pc = pcOf(p); const wd = word(pc); return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>${esc(roleOf(p))}</span></div><div class="track"><i style="width:${Math.min(pc / 130 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : '#14201E'}"></i><u style="left:${100 / 1.3}%"></u></div><b class="n">${sum(p, 'total')} h</b><span class="w" style="color:${wd[1]};background:${wd[2]}">${wd[0]}</span></div>`; }).join('')}</section>
-      <div class="two"><section><div class="h"><span>Team load by week</span></div><div class="bars">${weekLoad.map((pc) => `<div>${pc}%<i style="height:${Math.min(pc / 120 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
+      <section><div class="h"><span>Load per person</span><span class="hs">hours worked ÷ hours available · black line = a full week (${cap * n} h)</span></div>
+        <div class="row rh"><span>Person</span><span>0%<b style="left:${100 / 1.3}%">100%</b><b style="left:100%">130%</b></span><span class="n">Hours</span><span class="n">Load</span><span>Status</span></div>
+        ${sorted.map((p) => { const pc = pcOf(p); const wd = word(pc); const capP = r1(span(p).reduce((a, x) => a + (Number(x.capacity) || cap), 0)); return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>${esc(roleOf(p))}</span></div><div class="track"><i style="width:${Math.min(pc / 130 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : pc >= 70 ? '#3A9B78' : '#8FA39C'}"></i><u style="left:${100 / 1.3}%"></u></div><span class="n hh">${sum(p, 'total')} / ${capP} h</span><b class="n">${pc}%</b><span class="w" style="color:${wd[1]};background:${wd[2]}">${wd[0]}</span></div>`; }).join('')}
+        <div class="scale">Status: <b>Has room</b> under 70% · <b>Well loaded</b> 70–89% · <b>Full</b> 90–100% · <b>Overloaded</b> above 100% of available hours.</div></section>
+      <div class="two"><section><div class="h"><span>Team utilization by week</span><span class="hs">% of available hours</span></div><div class="bars"><u class="ref"><em>100% · full week</em></u>${weekLoad.map((pc) => `<div>${pc}%<i style="height:${Math.min(pc / 120 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
           <div style="display:flex;gap:10px;font-size:10px;color:#6E7874;margin-top:4px">${weeks.map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w))}</span>`).join('')}</div></section>
-        <section><div class="h"><span>Hours by project</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>`}
-      <div class="two"><section><div class="h"><span>Why tasks ran long</span></div>${rsTop.length ? rsTop.slice(0, 4).map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${rs[k] / rs[rsTop[0]] * 100}%;background:#D99A26"></s></div><b class="n">${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('') : '<div style="color:#6E7874">Everything finished on plan.</div>'}</section>
-        <section><div class="h"><span>Work mix</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">tasks by size</span></div>${mix.length ? mix.map(([k, c, h]) => `<div class="pbar"><div><em>${esc(sizeName[k] || k)} · ${c} task${c === 1 ? '' : 's'}</em><s style="width:${h / mixMax * 100}%;background:${sizeColor[k] || '#14201E'}"></s></div><b class="n">${r1(h)} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
+        <section><div class="h"><span>Hours by project</span><span class="hs">finished tasks</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>`}
+      <div class="two"><section><div class="h"><span>Why some tasks took longer</span><span class="hs">share of overruns</span></div>${rsTop.length ? rsTop.slice(0, 4).map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${rs[k] / rs[rsTop[0]] * 100}%;background:#D99A26"></s></div><b class="n">${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('') : '<div style="color:#6E7874">Everything finished on plan.</div>'}</section>
+        <section class="howto"><div class="h"><span>How to read this report</span></div>
+          <div><b>Utilization</b> = hours worked ÷ hours available. Available = 8 h × working days (Sun–Thu), minus approved leave.</div>
+          <div><b>Hours worked</b> = agreed task sizes (easy 1 h · medium 3 h · hard 6 h · very large 10 h; actual hours if a task ran longer) + meetings from Google Calendar + logged unplanned work + business development time + event days.</div>
+          <div><b>Within planned hours</b> = delivered tasks that did not exceed their planned size.</div>
+          <div>No timers are used; people are listed by role and name, never ranked.</div></section></div>
       <section class="notes"><div class="h" style="margin:0 0 2px"><span>Worth a look</span></div>${notes.slice(0, 4).map((x) => `<div>${x}</div>`).join('')}</section>
       ${(R.note || '').trim() ? `<section style="border-left:3px solid #C9F26A;padding:6px 0 6px 14px"><div class="h" style="margin:0 0 4px"><span>Note</span></div><div dir="auto" style="font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(R.note.trim())}</div></section>` : ''}
     </div>

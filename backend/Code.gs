@@ -948,85 +948,175 @@ function weeklySummary() { weeklySummary_(heads_(), '', false); }
 function weeklySummary_(to, sentBy, includeDemo) {
   MEMO = {};
   const ctx = context_(); const s = ctx.settings; const week = weekStart_(new Date(), s);
+  const prevWeek = lastWeeks_(2, s)[0];
   const projects = rows_('Projects');
   const pname = (id) => { const p = projects.find((x) => x.id === id); if (!p) return 'Other work'; const par = p.parent && projects.find((x) => x.id === p.parent); return par ? par.name + ' · ' + p.name : p.name; };
   const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
   const fmt = (d) => Utilities.formatDate(new Date(d + 'T12:00:00'), 'Africa/Cairo', 'd MMM');
   const people = ctx.users.filter((u) => active_(u) && !/^head$/.test(String(u.roles).trim()) && (includeDemo || !/\.demo@/.test(String(u.email))))
-    .map((u) => {
-      const email = String(u.email).toLowerCase(); const roles = String(u.roles);
-      const sum = summary_(email, week, ctx);
-      const mine = ctx.tasks.filter((t) => String(t.assignee).toLowerCase() === email);
-      const done = mine.filter((t) => (t.status === 'done' || t.status === 'longer') && t.week === week);
-      const open = mine.filter((t) => t.status === 'open');
-      const stuck = mine.filter((t) => t.status === 'notdone');
-      const byProj = {};
-      done.concat(open, stuck).forEach((t) => { const k = pname(t.projectId); (byProj[k] = byProj[k] || []).push(t); });
-      return { name: String(u.name).replace(/\s*\(demo\)\s*/i, ''), demo: /\.demo@/.test(String(u.email)), title: titleOf_(u), pm: /(^|,)\s*pm/.test(roles), sum, done, open, stuck, byProj };
-    })
+    .map((u) => weeklyPerson_(u, week, prevWeek, ctx, pname))
     .sort((a, b) => (a.pm === b.pm ? a.name.localeCompare(b.name) : a.pm ? -1 : 1));
-  const word = (pc) => (pc > 100 ? ['Stretched', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Steady', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8']);
-  const avg = people.length ? Math.round(people.reduce((a, p) => a + p.sum.pct, 0) / people.length) : 0;
-  const overL = people.filter((p) => p.sum.pct > 100); const roomL = people.filter((p) => p.sum.pct > 0 && p.sum.pct < 60);
-  const doneN = people.reduce((a, p) => a + p.done.length, 0); const openN = people.reduce((a, p) => a + p.open.length, 0); const stuckN = people.reduce((a, p) => a + p.stuck.length, 0);
+  const avg = people.length ? Math.round(people.reduce((a, p) => a + p.weekPct, 0) / people.length) : 0;
+  const overL = people.filter((p) => p.weekPct > 100); const roomL = people.filter((p) => p.weekPct < 60);
+  const doneN = people.reduce((a, p) => a + p.done.length, 0); const plateN = people.reduce((a, p) => a + p.plate, 0);
   const hoursAll = r1(people.reduce((a, p) => a + p.sum.total, 0));
-  const mark = (t) => t.status === 'done' ? '<span style="color:#2F7A5B;font-weight:bold">&#10003;</span>'
-    : t.status === 'longer' ? '<span style="color:#87570A;font-weight:bold">&#10003;</span>'
-    : t.status === 'notdone' ? '<span style="color:#A63A26;font-weight:bold">!</span>' : '<span style="color:#8A928F">&#9675;</span>';
-  const tline = (t) => '<div style="margin:1px 0">' + mark(t) + '&nbsp; ' + e_(t.title)
-    + '<span style="color:#8A928F"> · ' + r1(t.actualHours || t.hours) + ' h' + (t.status === 'longer' ? ', took longer' : '') + (t.status === 'notdone' ? ', ' + e_(String(t.reason || 'waiting').toLowerCase()) : '') + '</span></div>';
-  const card = (p) => {
-    const w = word(p.sum.pct); const bar = Math.min(p.sum.pct, 130) / 130 * 100;
-    const projHtml = Object.keys(p.byProj).length ? Object.keys(p.byProj).map((k) => '<div style="margin:0 0 7px"><div style="font-weight:bold;font-size:11.5px;color:#14201E">' + e_(k) + '</div>'
-      + p.byProj[k].slice(0, 6).map(tline).join('') + (p.byProj[k].length > 6 ? '<div style="color:#8A928F">+' + (p.byProj[k].length - 6) + ' more</div>' : '') + '</div>').join('')
-      : '<div style="color:#8A928F">No tasks this week.</div>';
-    const other = [p.sum.meetings ? r1(p.sum.meetings) + ' h meetings' : '', p.sum.extra ? r1(p.sum.extra) + ' h outside tasks' : '', p.sum.bd ? r1(p.sum.bd) + ' h business development' : '', p.sum.eventDays ? p.sum.eventDays + ' event day' + (p.sum.eventDays > 1 ? 's' : '') : '', p.sum.leaveDays ? p.sum.leaveDays + ' day' + (p.sum.leaveDays > 1 ? 's' : '') + ' off' : ''].filter(String).join(' · ');
-    return '<tr><td style="padding:12px 14px 12px 0;border-bottom:1px solid #E8E6DF;vertical-align:top;width:30%">'
-      + '<div style="font-size:13.5px;font-weight:bold">' + e_(p.name) + (p.demo ? ' <span style="font-size:9px;color:#8A928F;font-weight:normal">demo</span>' : '') + '</div>'
-      + '<div style="font-size:10.5px;color:#6E7874">' + e_(p.title) + '</div>'
-      + '<div style="margin-top:8px"><span style="font-size:20px;font-weight:bold">' + p.sum.pct + '%</span> <span style="font-size:10px;color:#6E7874">' + p.sum.total + ' of ' + p.sum.capacity + ' h</span></div>'
-      + '<div style="height:6px;background:#EEECE4;border-radius:3px;margin:5px 0 6px"><div style="height:6px;width:' + bar + '%;background:' + (p.sum.pct > 100 ? '#D9573F' : p.sum.pct >= 90 ? '#D99A26' : '#14201E') + ';border-radius:3px"></div></div>'
-      + '<span style="font-size:9.5px;font-weight:bold;color:' + w[1] + ';background:' + w[2] + ';padding:2px 8px;border-radius:9px">' + w[0] + '</span>'
-      + (other ? '<div style="font-size:9.5px;color:#6E7874;margin-top:7px;line-height:1.5">' + e_(other) + '</div>' : '')
-      + '</td><td style="padding:12px 0;border-bottom:1px solid #E8E6DF;vertical-align:top;font-size:10.5px;line-height:1.55">'
-      + '<div style="font-size:9.5px;color:#6E7874;letter-spacing:1px;margin-bottom:5px">' + p.done.length + ' DONE · ' + p.open.length + ' OPEN' + (p.stuck.length ? ' · ' + p.stuck.length + ' WAITING' : '') + '</div>'
-      + projHtml + '</td></tr>';
-  };
   const notes = [];
-  if (overL.length) notes.push('Above a full week: ' + overL.map((p) => e_(p.name) + ' (' + p.sum.pct + '%)').join(', ') + '.');
-  if (roomL.length) notes.push('Room for more work: ' + roomL.map((p) => e_(p.name) + ' (' + p.sum.pct + '%)').join(', ') + '.');
-  if (stuckN) notes.push(stuckN + ' task' + (stuckN > 1 ? 's are' : ' is') + ' waiting on something (reply, data or another task).');
-  if (!notes.length) notes.push('A balanced week. Nothing stands out.');
+  if (overL.length) notes.push('<b>Over a full week:</b> ' + overL.map((p) => e_(p.name) + ' (' + p.weekPct + '%)').join(', ') + '.');
+  const twice = people.filter((p) => p.weekPct > 100 && p.prevPct > 100);
+  if (twice.length) notes.push('<b>Two weeks in a row above 100%:</b> ' + twice.map((p) => e_(p.name)).join(', ') + ' — worth moving some work.');
+  if (roomL.length) notes.push('<b>Room for more work:</b> ' + roomL.map((p) => e_(p.name) + ' (' + p.weekPct + '%)').join(', ') + '.');
+  const stuckN = people.reduce((a, p) => a + p.stuck.length, 0);
+  if (stuckN) notes.push('<b>' + stuckN + ' task' + (stuckN > 1 ? 's are' : ' is') + ' waiting</b> on a reply, data or another task.');
+  if (!notes.length) notes.push('A balanced week. Nobody is over a full week.');
   const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'EEEE d MMMM yyyy');
+  // ---- team table: one row per person, the numbers the head reads first
+  const teamRows = people.map((p) => '<tr>'
+    + '<td style="padding:7px 8px 7px 0;border-bottom:1px solid #ECEAE3"><b style="font-size:12px">' + e_(p.name) + '</b>' + (p.demo ? ' <span style="font-size:8.5px;color:#8A928F">demo</span>' : '') + '<div style="font-size:9.5px;color:#6E7874">' + e_(p.title) + '</div></td>'
+    + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;width:34%">' + loadBar_(p.weekPct, 7) + '</td>'
+    + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;text-align:right;white-space:nowrap"><b style="font-size:14px">' + p.weekPct + '%</b><div style="font-size:9.5px;color:#6E7874">' + r1(p.weekHours) + ' of ' + r1(p.sum.capacity) + ' h</div></td>'
+    + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;text-align:right;white-space:nowrap"><b style="font-size:13px">' + (p.assigned ? p.donePct + '%' : '—') + '</b><div style="font-size:9.5px;color:#6E7874">' + p.done.length + ' of ' + p.assigned + ' tasks</div></td>'
+    + '<td style="padding:7px 0 7px 8px;border-bottom:1px solid #ECEAE3;text-align:right">' + statusChip_(p.weekPct) + '</td></tr>').join('');
   const html = '<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;color:#14201E;margin:0">'
     + '<div style="background:#0E1817;color:#EEF1E9;padding:22px 30px"><div style="font-size:10.5px;letter-spacing:3px;color:#C9F26A;font-weight:bold">GIE PULSE · WEEKLY SUMMARY</div>'
-    + '<div style="font-size:24px;font-weight:bold;margin-top:8px">PMO team · week of ' + fmt(week) + '</div><div style="font-size:11px;color:#93A19C;margin-top:2px">' + today + ' · ' + people.length + ' people · ' + hoursAll + ' hours of work</div></div>'
+    + '<div style="font-size:24px;font-weight:bold;margin-top:8px">PMO team · week of ' + fmt(week) + '</div><div style="font-size:11px;color:#93A19C;margin-top:2px">' + today + ' · ' + people.length + ' people</div></div>'
     + '<div style="padding:16px 30px 6px">'
     + '<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr>'
-    + [['Average load', avg + '%'], ['Above capacity', overL.length + ' of ' + people.length], ['Tasks done', doneN], ['Still open', openN + stuckN]].map((x) => '<td style="border:1px solid #E5E3DB;padding:8px 10px;width:25%"><div style="font-size:9px;color:#6E7874;letter-spacing:1px">' + x[0].toUpperCase() + '</div><div style="font-size:19px;font-weight:bold">' + x[1] + '</div></td>').join('<td style="width:8px"></td>')
+    + [['Average load this week', avg + '%', 'hours of work ÷ hours available'], ['Over a full week', overL.length + ' of ' + people.length, 'people above 100%'], ['Tasks done', doneN, 'closed this week'], ['Still on the plate', plateN, 'open or waiting']].map((x) => '<td style="border:1px solid #E5E3DB;padding:8px 10px;width:25%;vertical-align:top"><div style="font-size:9px;color:#6E7874;letter-spacing:.5px">' + x[0].toUpperCase() + '</div><div style="font-size:20px;font-weight:bold;margin:2px 0">' + x[1] + '</div><div style="font-size:9px;color:#8A928F">' + x[2] + '</div></td>').join('<td style="width:8px"></td>')
     + '</tr></table>'
-    + '<div style="background:#F4F2EB;border-radius:8px;padding:9px 14px;font-size:11px;line-height:1.6;margin-bottom:6px"><b style="font-size:9.5px;letter-spacing:1.5px;color:#3F4B48">WORTH A LOOK</b>' + notes.map((n) => '<div>&#8594; ' + n + '</div>').join('') + '</div>'
-    + '<div style="font-size:9.5px;color:#6E7874;margin:8px 0 2px">&#10003; done &nbsp; &#9675; open &nbsp; ! waiting</div>'
-    + '<table style="width:100%;border-collapse:collapse">' + people.map(card).join('') + '</table>'
+    + '<div style="background:#F4F2EB;border-radius:8px;padding:9px 14px;font-size:11px;line-height:1.65;margin-bottom:14px"><b style="font-size:9.5px;letter-spacing:1.5px;color:#3F4B48">WORTH A LOOK</b>' + notes.map((n) => '<div>&#8594; ' + n + '</div>').join('') + '</div>'
+    + '<div style="font-size:10px;letter-spacing:1.5px;font-weight:bold;color:#3F4B48;margin-bottom:4px">THE TEAM AT A GLANCE</div>'
+    + '<table style="width:100%;border-collapse:collapse"><tr>' + ['Person', 'Load this week', 'Load', 'Tasks done', 'Status'].map((h, i) => '<th style="text-align:' + (i > 1 ? 'right' : 'left') + ';font-size:8.5px;letter-spacing:1px;color:#6E7874;border-bottom:1.5px solid #14201E;padding:4px ' + (i ? '8px' : '0') + '">' + h.toUpperCase() + '</th>').join('') + '</tr>' + teamRows + '</table>'
+    + legend_()
+    + people.map((p) => '<div style="page-break-inside:avoid;margin-top:18px">' + personBlock_(p, false) + '</div>').join('')
     + '</div><div style="padding:10px 30px;font-size:9.5px;color:#8A928F;border-top:1px solid #E5E3DB">' + e_(s.tagline || 'Every hour, accounted for.') + '  ·  GIE PULSE</div></body></html>';
   const pdf = Utilities.newBlob(html, 'text/html', 'summary.html').getAs('application/pdf').setName('PMO-weekly-summary_' + week + '.pdf');
   const first = (e) => String(nameOf_(e)).split(' ')[0];
   const and = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const test = !!includeDemo;
   to.forEach((h) => {
-    const test = !!includeDemo;
     const lines = [];
     lines.push('<p>Dear ' + e_(first(h)) + ',</p>');
-    if (test) lines.push('<p>This is a test copy of the weekly summary that goes to ' + e_(heads_().map(nameOf_).join(' and ') || 'the head of PMO') + ' every Wednesday at 8 PM. It also includes the four demo people, so you can see how a full week reads.</p>');
+    if (test) lines.push('<p>This is a test copy of the weekly summary that goes to ' + e_(heads_().map(nameOf_).join(' and ') || 'the head of PMO') + ' every Wednesday at 8 PM. It also includes the demo people, so you can see how a full week reads. Each person also receives a short email about their own week; one sample is in a separate email.</p>');
     lines.push('<p>Please find attached the PMO summary for the week of ' + fmt(week) + '.</p>');
-    lines.push('<p>The team carried ' + hoursAll + ' hours of work this week, an average of ' + avg + '% of a full week per person. '
-      + (overL.length ? overL.length === 1 ? e_(overL[0].name) + ' is above a full week (' + overL[0].sum.pct + '%). ' : overL.length + ' people are above a full week: ' + and(overL.map((p) => e_(p.name + ' (' + p.sum.pct + '%)'))) + '. ' : 'Nobody is above a full week. ')
+    lines.push('<p>Counting the work already done and the tasks still planned, the team is at <b>' + avg + '%</b> of a full week on average. '
+      + (overL.length ? overL.length === 1 ? e_(overL[0].name) + ' is above a full week (' + overL[0].weekPct + '%). ' : overL.length + ' people are above a full week: ' + and(overL.map((p) => e_(p.name + ' (' + p.weekPct + '%)'))) + '. ' : 'Nobody is above a full week. ')
       + (roomL.length ? (roomL.length === 1 ? e_(roomL[0].name) + ' has' : and(roomL.map((p) => e_(p.name))) + ' have') + ' room to take on more. ' : '') + '</p>');
-    lines.push('<p>' + doneN + ' task' + (doneN === 1 ? ' was' : 's were') + ' closed and ' + (openN + stuckN) + ' ' + (openN + stuckN === 1 ? 'is' : 'are') + ' still open' + (stuckN ? ', ' + stuckN + ' of them waiting on a reply, data or another task' : '') + '. The attached file has one section per person with their projects, what they finished and what is left.</p>');
+    lines.push('<p>' + doneN + ' task' + (doneN === 1 ? ' was' : 's were') + ' closed so far and ' + plateN + ' ' + (plateN === 1 ? 'is' : 'are') + ' still on the plate. The attached file starts with the whole team on one table, then one section per person: hours, projects, tasks and a short summary.</p>');
     lines.push('<p>Best regards,<br>GIE Pulse<br><span style="color:#6E7874">PMO workload tracker · GIE</span></p>');
     MailApp.sendEmail({ to: h, subject: (test ? '[Test] ' : '') + 'PMO weekly summary · week of ' + fmt(week), htmlBody: '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6">' + lines.join('') + '</div>', attachments: [pdf], name: 'GIE Pulse' });
   });
-  return { sentTo: to, people: people.length };
+  // every person gets their own week (a test sends one sample to the tester)
+  let personal = 0;
+  const mine = test ? people.filter((p) => p.demo).slice(0, 1).map((p) => Object.assign({}, p, { email: to[0] })) : people.filter((p) => !p.demo);
+  mine.forEach((p) => {
+    try {
+      const body = '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6;max-width:640px">'
+        + (test ? '<p style="color:#87570A">[Test] Sample of the personal email each person receives — this one shows ' + e_(p.name) + '.</p>' : '')
+        + '<p>Dear ' + e_(p.first) + ',</p><p>Here is your week in GIE Pulse so far (week of ' + fmt(week) + '). It is the same picture your head of PMO sees.</p>'
+        + '<div style="font-family:Arial,sans-serif;font-size:13px;border:1px solid #E5E3DB;border-radius:12px;padding:14px 16px">' + personBlock_(p, true) + '</div>' + legend_()
+        + '<p style="margin-top:14px">If a number looks wrong — a task that is done but not ticked, or hours that ran longer — update it in GIE Pulse and the report follows.</p>'
+        + '<p>Best regards,<br>GIE Pulse</p></div>';
+      MailApp.sendEmail({ to: p.email, subject: (test ? '[Test] ' : '') + 'Your week · ' + p.weekPct + '% of a full week · ' + fmt(week), htmlBody: body, name: 'GIE Pulse' });
+      personal++;
+    } catch (err) { /* one person failing never stops the rest */ }
+  });
+  return { sentTo: to, people: people.length, personal };
+}
+// One person's week, worked out once for the PDF and the personal email.
+function weeklyPerson_(u, week, prevWeek, ctx, pname) {
+  const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+  const email = String(u.email).toLowerCase(); const roles = String(u.roles);
+  const sum = summary_(email, week, ctx); const prev = summary_(email, prevWeek, ctx);
+  const mine = ctx.tasks.filter((t) => String(t.assignee).toLowerCase() === email);
+  const done = mine.filter((t) => (t.status === 'done' || t.status === 'longer') && t.week === week);
+  const open = mine.filter((t) => t.status === 'open');
+  const stuck = mine.filter((t) => t.status === 'notdone');
+  const plannedLeft = r1(open.concat(stuck).reduce((a, t) => a + (Number(t.hours) || 0), 0));
+  const weekHours = r1(sum.total + plannedLeft);
+  const weekPct = sum.capacity ? Math.round(weekHours / sum.capacity * 100) : 0;
+  const assigned = done.length + open.length + stuck.length;
+  const donePct = assigned ? Math.round(done.length / assigned * 100) : 0;
+  const longer = done.filter((t) => t.status === 'longer');
+  const byProj = {};
+  done.concat(open, stuck).forEach((t) => { const k = pname(t.projectId); (byProj[k] = byProj[k] || { tasks: [], hours: 0 }).tasks.push(t); byProj[k].hours += Number(t.actualHours || t.hours) || 0; });
+  const name = String(u.name).replace(/\s*\(demo\)\s*/i, '');
+  return { email, name, first: name.split(' ')[0], demo: /\.demo@/.test(email), title: titleOf_(u), pm: /(^|,)\s*pm/.test(roles), sum, prevPct: prev.capacity ? Math.round(prev.total / prev.capacity * 100) : 0,
+    done, open, stuck, longer, plannedLeft, weekHours, weekPct, assigned, donePct, byProj };
+}
+const loadColor_ = (pc) => (pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : pc >= 70 ? '#3A9B78' : '#8FA39C');
+function statusChip_(pc) {
+  const w = pc > 100 ? ['Overloaded', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Well loaded', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8'];
+  return '<span style="font-size:9.5px;font-weight:bold;color:' + w[1] + ';background:' + w[2] + ';padding:3px 9px;border-radius:9px;white-space:nowrap">' + w[0] + '</span>';
+}
+// A bar with a marked line at 100% (a full week); scale goes to 130%. Only table cells (the PDF converter ignores positioning).
+function loadBar_(pc, h) {
+  const v = Math.max(0, Math.min(pc, 130)); const c = loadColor_(pc);
+  const cell = (w, bg) => (w > 0.2 ? '<td style="padding:0;height:' + h + 'px;width:' + w + '%;background:' + bg + '"></td>' : '');
+  const mark = '<td style="padding:0;height:' + (h + 6) + 'px;width:0.8%;background:#14201E"></td>';
+  const cells = v <= 100 ? cell(v / 1.3, c) + cell((100 - v) / 1.3, '#EEECE4') + mark + cell(30 / 1.3, '#F6F5F0')
+    : cell(100 / 1.3, c) + mark + cell((v - 100) / 1.3, c) + cell((130 - v) / 1.3, '#F6F5F0');
+  return '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr style="vertical-align:middle">' + cells + '</tr></table>';
+}
+function legend_() {
+  return '<div style="font-size:9.5px;color:#6E7874;margin-top:8px;line-height:1.6">'
+    + '<b>How to read it:</b> load = hours of work this week ÷ hours available (8 h × working days, minus approved days off). The black line on each bar is a full week (100%). '
+    + 'Hours come from the agreed task sizes (easy 1 h · medium 3 h · hard 6 h · very large 10 h), meetings in Google Calendar, outside work and business development time. '
+    + 'Status: <b>Has room</b> under 70% · <b>Well loaded</b> 70–89% · <b>Full</b> 90–100% · <b>Overloaded</b> above 100%. &#10003; done · &#9675; open · ! waiting.</div>';
+}
+// One person's section: numbers, where the hours went, projects & tasks, and a written summary.
+function personBlock_(p, you) {
+  const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+  const s = p.sum;
+  const parts = [['Tasks done', s.tasks, '#14201E'], ['Meetings', s.meetings, '#5B8DB8'], ['Outside tasks', s.extra, '#D99A26'], ['Business development', s.bd, '#9DB86A'], ['Event days', s.event, '#E8603C'], ['Still planned', p.plannedLeft, '#C9C6BB']].filter((x) => x[1] > 0);
+  const tot = parts.reduce((a, x) => a + x[1], 0) || 1;
+  const scale = Math.max(tot, s.capacity || 1);
+  const stack = '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' + parts.map((x) => '<td style="height:12px;padding:0;background:' + x[2] + ';width:' + (x[1] / scale * 100) + '%"></td>').join('') + (tot < scale ? '<td style="padding:0;background:#F1EFE8"></td>' : '') + '</tr></table>';
+  const mark = (t) => t.status === 'done' ? '<span style="color:#2F7A5B;font-weight:bold">&#10003;</span>'
+    : t.status === 'longer' ? '<span style="color:#87570A;font-weight:bold">&#10003;</span>'
+    : t.status === 'notdone' ? '<span style="color:#A63A26;font-weight:bold">!</span>' : '<span style="color:#8A928F">&#9675;</span>';
+  const tline = (t) => '<div style="margin:2px 0">' + mark(t) + '&nbsp; ' + e_(t.title) + '<span style="color:#8A928F"> · ' + r1(t.actualHours || t.hours) + ' h'
+    + (t.status === 'longer' ? ' (planned ' + r1(t.hours) + ' h)' : '') + (t.status === 'notdone' ? ' · waiting: ' + e_(String(t.reason || 'reply').toLowerCase().replace(/^waiting( on| for)?\s*/, '')) : '') + (t.status === 'open' ? ' · open' : '') + '</span></div>';
+  const keys = Object.keys(p.byProj).sort((a, b) => p.byProj[b].hours - p.byProj[a].hours);
+  const projHtml = keys.length ? keys.map((k) => '<div style="margin:0 0 8px"><div style="font-weight:bold;font-size:11.5px">' + e_(k) + ' <span style="color:#6E7874;font-weight:normal">· ' + r1(p.byProj[k].hours) + ' h</span></div>'
+    + p.byProj[k].tasks.slice(0, 8).map(tline).join('') + (p.byProj[k].tasks.length > 8 ? '<div style="color:#8A928F">+' + (p.byProj[k].tasks.length - 8) + ' more</div>' : '') + '</div>').join('')
+    : '<div style="color:#8A928F">No tasks this week.</div>';
+  const stat = (label, big, small) => '<td style="border:1px solid #E5E3DB;padding:7px 9px;vertical-align:top;width:25%"><div style="font-size:8.5px;color:#6E7874;letter-spacing:.5px">' + label.toUpperCase() + '</div><div style="font-size:17px;font-weight:bold;margin:1px 0">' + big + '</div><div style="font-size:9px;color:#8A928F">' + small + '</div></td>';
+  return '<table style="width:100%;border-collapse:collapse"><tr><td style="padding:0 0 6px"><span style="font-size:15px;font-weight:bold">' + e_(p.name) + '</span>'
+    + (p.demo ? ' <span style="font-size:9px;color:#8A928F">demo</span>' : '') + ' <span style="font-size:10.5px;color:#6E7874">· ' + e_(p.title) + '</span></td><td style="text-align:right;padding:0 0 6px">' + statusChip_(p.weekPct) + '</td></tr></table>'
+    + '<table style="width:100%;border-collapse:collapse"><tr>'
+    + stat('Load this week', p.weekPct + '%', r1(p.weekHours) + ' of ' + r1(s.capacity) + ' h available') + '<td style="width:6px"></td>'
+    + stat('Worked so far', r1(s.total) + ' h', '+ ' + r1(p.plannedLeft) + ' h still planned') + '<td style="width:6px"></td>'
+    + stat('Tasks done', p.assigned ? p.donePct + '%' : '—', p.done.length + ' of ' + p.assigned + ' tasks') + '<td style="width:6px"></td>'
+    + stat('Last week', p.prevPct + '%', 'load last week') + '</tr></table>'
+    + '<div style="margin:9px 0 3px;font-size:9.5px;letter-spacing:1px;font-weight:bold;color:#3F4B48">WHERE THE HOURS WENT <span style="font-weight:normal;letter-spacing:0;color:#8A928F">· full bar = ' + r1(s.capacity) + ' h available</span></div>' + stack
+    + '<div style="font-size:9.5px;color:#3F4B48;margin-top:4px;line-height:1.7">' + parts.map((x) => '<span style="white-space:nowrap;margin-right:10px"><span style="display:inline-block;width:8px;height:8px;background:' + x[2] + ';border-radius:2px"></span> ' + x[0] + ' <b>' + r1(x[1]) + ' h</b></span>').join('')
+    + (s.leaveDays ? '<span style="white-space:nowrap">· ' + s.leaveDays + ' day' + (s.leaveDays > 1 ? 's' : '') + ' off (available hours lowered)</span>' : '') + '</div>'
+    + '<div style="margin:10px 0 4px;font-size:9.5px;letter-spacing:1px;font-weight:bold;color:#3F4B48">PROJECTS &amp; TASKS</div><div style="font-size:10.5px;line-height:1.5">' + projHtml + '</div>'
+    + '<div style="background:#F4F2EB;border-left:3px solid ' + loadColor_(p.weekPct) + ';border-radius:6px;padding:8px 12px;font-size:11.5px;line-height:1.6;margin-top:4px"><b style="font-size:9.5px;letter-spacing:1px;color:#3F4B48">SUMMARY</b><div>' + narrative_(p, you) + '</div></div>';
+}
+// Plain-language summary of the week (no AI guessing: every sentence comes from the numbers).
+function narrative_(p, you) {
+  const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+  const S = you ? 'You' : e_(p.first); const has = you ? 'have' : 'has'; const is = you ? 'are' : 'is'; const her = you ? 'your' : e_(p.first) + '\'s';
+  const out = [];
+  out.push(S + ' ' + has + ' worked <b>' + r1(p.sum.total) + ' h</b> of ' + r1(p.sum.capacity) + ' h available so far' + (p.plannedLeft ? ', with ' + r1(p.plannedLeft) + ' h of tasks still planned' : '') + ' — <b>' + p.weekPct + '% of a full week</b>'
+    + (p.prevPct ? (p.weekPct > p.prevPct + 10 ? ', up from ' + p.prevPct + '% last week' : p.weekPct < p.prevPct - 10 ? ', down from ' + p.prevPct + '% last week' : ', about the same as last week') : '') + '.');
+  if (p.assigned) {
+    let d = S + ' closed <b>' + p.done.length + ' of ' + p.assigned + ' tasks (' + p.donePct + '%)</b>';
+    if (p.done.length) d += p.longer.length ? ', ' + (p.done.length - p.longer.length) + ' within the planned hours and ' + p.longer.length + ' that took longer' + (p.longer[0].reason ? ' (' + e_(String(p.longer[0].reason).toLowerCase()) + ')' : '') : ', all within the planned hours';
+    out.push(d + '.');
+  } else out.push('No tasks were assigned this week' + (p.sum.meetings ? '; the time went to meetings and other work' : '') + '.');
+  const keys = Object.keys(p.byProj).sort((a, b) => p.byProj[b].hours - p.byProj[a].hours);
+  if (keys.length) out.push('Most of ' + her + ' time went to <b>' + e_(keys[0]) + '</b> (' + r1(p.byProj[keys[0]].hours) + ' h)' + (keys.length > 1 ? ', then ' + keys.slice(1, 3).map(e_).join(' and ') : '') + '.');
+  if (p.sum.meetings >= 0.25 * (p.sum.capacity || 40)) out.push('Meetings took ' + r1(p.sum.meetings) + ' h — a big share of the week.');
+  if (p.stuck.length) out.push(p.stuck.length + ' task' + (p.stuck.length > 1 ? 's are' : ' is') + ' waiting: ' + p.stuck.slice(0, 2).map((t) => e_(t.title)).join(', ') + '.');
+  out.push(p.weekPct > 100 && p.prevPct > 100 ? (you ? 'This is the second week above a full load — tell your manager so work can be moved.' : 'Second week above a full load — worth moving some of the work.')
+    : p.weekPct > 100 ? S + ' ' + is + ' over a full week; ' + (you ? 'flag it early if something has to wait.' : 'keep an eye before adding more.')
+      : p.weekPct >= 70 ? 'A well-loaded week.' : (you ? 'You have room this week for more work.' : S + ' has room for more work this week.'));
+  return out.join(' ');
 }
 function weeklyDigest() {
   const ctx = context_(); const s = ctx.settings;

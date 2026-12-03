@@ -131,7 +131,7 @@ async function signIn() {
 /* ---------- no internet: show the last saved copy, say so, and catch up when it comes back ---------- */
 function offlineBar() {
   let b = $('#offBar');
-  const off = S.offline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  const off = S.offline; // only a real failed call counts (Android's navigator.onLine is not reliable)
   if (!off) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'offBar'; b.className = 'offbar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
   const at = S.data && S.data._savedAt ? new Date(S.data._savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -154,13 +154,12 @@ async function offlineWhy(e) {
   const m = String((e && e.message) || e || '');
   S.offErr = m;
   if ((e && e.auth) || /signin_needed|bad_token|no_token|not_signed_in|wrong_audience|stale_id_token|canceled the sign-in/i.test(m)) { S.offWhy = 'auth'; return S.offWhy; }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) { S.offWhy = 'nonet'; return S.offWhy; }
   const ping = (u) => Promise.race([fetch(u, { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 6000))]);
   const net = (await ping('https://www.gstatic.com/generate_204')) || (await ping('https://www.google.com/generate_204'));
   S.offWhy = net ? 'server' : 'nonet';
   return S.offWhy;
 }
-window.addEventListener('offline', () => { S.offline = true; S.offWhy = 'nonet'; offlineBar(); });
+window.addEventListener('offline', () => { if (!S.data) return; offlineWhy(new Error('device says offline')).then((w) => { if (w === 'nonet') { S.offline = true; offlineBar(); } }); });
 window.addEventListener('online', () => { S.offline = false; offlineBar(); if (S.data) refresh().catch(() => {}); });
 
 async function startApp() {
