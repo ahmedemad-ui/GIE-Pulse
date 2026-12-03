@@ -163,3 +163,4 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - Management report email: short letter + key figures + load per person table; PDF always attached (clear file name).
 - Pulse Voice: reports always go via send_report (PDF); send_email refuses report content; recipients resolve from team, recent recipients and Gmail contacts (managers outside the team, e.g. Tarek).
 - 0.9.6: management PDF in consulting style — header with scope / period / prepared by / prepared for, numbered sections, executive summary, healthy-range band (70–90%), observations + recommended actions, source line.
+- 0.9.7: no "Prepared by" in the management PDF; demo tools removed from Reports (no test copy; "Send now" goes to the head of PMO, also by voice). Demo people stay in the data as a guide for the team (excluded from the real Wednesday emails).

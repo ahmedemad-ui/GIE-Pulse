@@ -26,7 +26,7 @@ function renderReports() {
     <div class="stack" style="gap:18px">
     ${has('head') ? `<section class="card float stack" style="gap:10px"><div class="between"><span class="label">Weekly summary · to the head of PMO</span><span class="pill">Every Wednesday · 8 PM</span></div>
       <p style="margin:0;line-height:1.55;color:var(--ink-2)">One clear PDF: the whole team on one table, then each person — load (hours of hours available), projects and tasks, % done and a short summary. Every person also gets an email with their own week. It goes automatically; send it now if you need it earlier or want to try it.</p>
-      <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now</button><button class="btn" type="button" id="wsTest">Send me a test copy</button></div></section>` : ''}
+      <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now to ${esc(((S.data.users || []).filter((u) => (u.roles || []).includes('head')).map((u) => cleanName(u.name).split(' ')[0]).join(' & ')) || 'Head of PMO')}</button></div></section>` : ''}
     <section class="card float stack previewcard"><div class="between"><span class="label">Live preview</span><span class="row" style="gap:8px"><button class="btn small" type="button" id="rPreview">Refresh</button></span></div>
       ${R.preview ? `<div class="pvframe"><iframe title="Report preview" srcdoc="${esc(R.preview)}"></iframe></div>`
         : `<div class="pvframe empty"><div class="pvghost"><i></i><i></i><i></i><i></i><i></i></div><p>${R.scope === 'person' && !R.targets.length ? 'Pick at least one person to see the report.' : 'Preparing the preview…'}</p></div>`}
@@ -43,12 +43,11 @@ function renderReports() {
   if (!R.preview && !(R.scope === 'person' && !R.targets.length)) { clearTimeout(S.pvT); S.pvT = setTimeout(() => { if (S.view === 'reports' && !R.preview) makeReport('preview', true); }, 450); }
   $('#rNote').oninput = (e) => { R.note = e.target.value; };
   const ws = async (test) => {
-    const b = test ? $('#wsTest') : $('#wsNow'); b.disabled = true; b.textContent = 'Sending…';
+    const b = $('#wsNow'); b.disabled = true; b.textContent = 'Sending…';
     try { const r = await call('sendWeeklySummary', { test }); toast('Weekly summary sent to ' + r.sentTo.map((x) => userBy(x).name).join(', ') + (r.personal ? ' · ' + r.personal + ' personal ' + (r.personal === 1 ? 'copy' : 'copies') : '')); }
     catch (e) { /* toast shown */ } finally { render(); }
   };
   const wn = $('#wsNow'); if (wn) wn.onclick = () => ws(false);
-  const wt = $('#wsTest'); if (wt) wt.onclick = () => ws(true);
   v.querySelectorAll('[data-weeks]').forEach((b) => (b.onclick = () => { R.weeks = Number(b.dataset.weeks); again(); }));
   emailSuggest($('#rTo'), (val) => { R.to = val; });
   $('#rDownload').onclick = () => makeReport('save');
@@ -212,7 +211,7 @@ function reportHTML(data) {
     <div class="top">
       <div style="display:flex;justify-content:space-between;align-items:center;position:relative"><div class="brand"><svg width="22" height="22" viewBox="0 0 32 32"><rect x="10" y="2.5" width="12" height="27" rx="6" fill="none" stroke="#EEF1E9" stroke-width="1.6"/><path d="M10.8 19 H21.2 V23.5 a5.2 5.2 0 0 1 -10.4 0 Z" fill="#C9F26A"/><path d="M1 18 H10 L12.5 18 L14.5 7 L17.5 27 L19.5 15 L21.5 18 H31" fill="none" stroke="#EEF1E9" stroke-width="1.8"/></svg>GIE PULSE</div><div class="meta">WORKLOAD &amp; CAPACITY REPORT · INTERNAL</div></div>
       <h1 style="position:relative">${esc(title)}</h1>
-      <table class="hm"><tr><td><span>Scope</span>${person ? esc(roleOf(person)) : people.length + ' people'}</td><td><span>Period</span>${esc(period)} · ${n} weeks</td><td><span>Prepared by</span>${esc(cleanName(me.name))}, PMO</td><td><span>${forNames.length ? 'Prepared for' : 'Issued'}</span>${forNames.length ? esc(forNames.join(', ')) : esc(fmtDate(new Date().toISOString()))}</td></tr></table></div>
+      <table class="hm"><tr><td><span>Scope</span>${person ? esc(roleOf(person)) : people.length + ' people'}</td><td><span>Period</span>${esc(period)} · ${n} weeks</td><td><span>${forNames.length ? 'Prepared for' : 'Issued'}</span>${forNames.length ? esc(forNames.join(', ')) : esc(fmtDate(new Date().toISOString()))}</td></tr></table></div>
     <div class="in">
       <section class="exec"><div class="h"><span>1 · Executive summary</span></div><ol>${keys.map((k) => `<li>${k}</li>`).join('')}</ol></section>
       <section class="tiles">

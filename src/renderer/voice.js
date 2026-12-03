@@ -917,9 +917,8 @@ const VTOOLS = {
     plan: async (a) => {
       if (a.kind === 'weekly_summary') {
         if (!vHeadish()) return { error: 'only_head_of_pmo', hint: 'Offer the management report instead.' };
-        const realHead = (S.data.me.roles || []).includes('head');
-        return { key: 'summary', card: { title: 'Weekly team summary (Wednesday report)', rows: [['To', realHead ? 'You + Head of PMO' : 'You (test copy, with the demo people)'], ['Week of', fmtDate(S.data.week)], ['Inside', 'Everyone, by project · done / open / waiting']] },
-          facts: { report: 'weekly team summary', to: realHead ? 'heads' : 'you (test copy)' }, data: { kind: 'summary', test: !realHead } };
+        return { key: 'summary', card: { title: 'Weekly team summary (Wednesday report)', rows: [['To', 'Head of PMO'], ['Week of', fmtDate(S.data.week)], ['Inside', 'Everyone: load, projects & tasks, % done, summary']] },
+          facts: { report: 'weekly team summary', to: 'head of PMO' }, data: { kind: 'summary', test: false } };
       }
       const group = a.group || ((a.people || []).length ? 'people' : 'team');
       const targets = group === 'people' ? (a.people || []).map(vEmail).filter(Boolean) : [];
