@@ -162,3 +162,4 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 ## 0.9.5 (3 Dec 2026)
 - Management report email: short letter + key figures + load per person table; PDF always attached (clear file name).
 - Pulse Voice: reports always go via send_report (PDF); send_email refuses report content; recipients resolve from team, recent recipients and Gmail contacts (managers outside the team, e.g. Tarek).
+- 0.9.6: management PDF in consulting style — header with scope / period / prepared by / prepared for, numbered sections, executive summary, healthy-range band (70–90%), observations + recommended actions, source line.
