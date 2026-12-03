@@ -330,16 +330,44 @@ async function gmailThread({ thread, full }) {
   return { thread: j.id, me: t.email, messages: msgs };
 }
 
-// The person's own Gmail signature (Settings → Signature), so replies end exactly like the ones they write by hand.
+// The person's own Gmail signature, exactly as their hand-written mail ends.
+// 1) the signature block of their newest mail written in Gmail itself (catches the new multi-signature setup,
+//    where the API's sendAs.signature can be empty or an old one); Pulse's own mails are skipped.
+// 2) Settings → Signature of the address the mail goes out from (sendAs). 3) nothing → the app's sign-off.
 let sigCache = null;
+function sigBlock(html) {
+  const m = /<div\s+dir="(?:ltr|rtl|auto)"\s+class="gmail_signature"[^>]*>/i.exec(html || ''); if (!m) return '';
+  let i = m.index + m[0].length, depth = 1; const re = /<\/?div\b[^>]*>/gi; re.lastIndex = i;
+  for (let t; (t = re.exec(html));) { depth += t[0][1] === '/' ? -1 : 1; if (!depth) return html.slice(m.index, t.index + t[0].length); }
+  return '';
+}
+async function sentSignature(t) {
+  const h = { Authorization: 'Bearer ' + t.access_token };
+  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=12&q=' + encodeURIComponent('in:sent newer_than:120d'), { headers: h });
+  const j = await r.json().catch(() => ({})); if (!r.ok) return '';
+  for (const m of j.messages || []) {
+    const r2 = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=full`, { headers: h }); if (!r2.ok) continue;
+    const x = await r2.json().catch(() => ({})); const p = x.payload || {};
+    if ((p.headers || []).some((y) => /^x-gie-pulse$/i.test(y.name))) continue; // sent by Pulse
+    const find = (q) => { if (!q) return ''; if (q.mimeType === 'text/html' && q.body && q.body.data) return Buffer.from(q.body.data, 'base64').toString('utf8'); for (const c of q.parts || []) { const v = find(c); if (v) return v; } return ''; };
+    const html = find(p).split(/<div class="gmail_quote/i)[0]; // only their own text, not the quoted history
+    const sig = sigBlock(html); if (sig && sig.replace(/<[^>]+>|&nbsp;|\s/g, '')) return sig;
+  }
+  return '';
+}
 async function gmailSignature() {
-  if (sigCache && Date.now() - sigCache.at < 30 * 60000) return sigCache.html;
   const t = await freshTokens();
-  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', { headers: { Authorization: 'Bearer ' + t.access_token } });
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'gmail_error');
-  const list = j.sendAs || []; const me = list.find((x) => x.isPrimary) || list.find((x) => x.isDefault) || list[0] || {};
-  sigCache = { at: Date.now(), html: me.signature || '' };
-  return sigCache.html;
+  if (sigCache && sigCache.email === t.email && Date.now() - sigCache.at < 30 * 60000) return sigCache.html;
+  let html = await sentSignature(t).catch(() => '');
+  if (!html) {
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', { headers: { Authorization: 'Bearer ' + t.access_token } });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'gmail_error');
+    const list = j.sendAs || []; const em = String(t.email || '').toLowerCase();
+    const me = list.find((x) => String(x.sendAsEmail).toLowerCase() === em && x.signature) || list.find((x) => x.isPrimary && x.signature) || list.find((x) => x.isDefault && x.signature) || list.find((x) => x.signature) || {};
+    html = me.signature || '';
+  }
+  sigCache = { at: Date.now(), email: t.email, html };
+  return html;
 }
 
 async function sendMail({ to, cc, subject, html, pdfBase64, pdfName, threadId, inReplyTo, references }) {
@@ -347,7 +375,7 @@ async function sendMail({ to, cc, subject, html, pdfBase64, pdfName, threadId, i
   const boundary = 'gp_' + crypto.randomBytes(8).toString('hex');
   const from = t.name ? `=?UTF-8?B?${Buffer.from(t.name).toString('base64')}?= <${t.email}>` : t.email;
   const parts = [
-    `From: ${from}`, `To: ${to}`].concat(cc ? [`Cc: ${cc}`] : []).concat(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${(references ? references + ' ' : '') + inReplyTo}`] : []).concat([`Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
+    `From: ${from}`, `To: ${to}`, 'X-GIE-Pulse: 1'].concat(cc ? [`Cc: ${cc}`] : []).concat(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${(references ? references + ' ' : '') + inReplyTo}`] : []).concat([`Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`, 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
     `--${boundary}`, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html).toString('base64')
   ]);

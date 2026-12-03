@@ -165,3 +165,9 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - 0.9.6: management PDF in consulting style — header with scope / period / prepared by / prepared for, numbered sections, executive summary, healthy-range band (70–90%), observations + recommended actions, source line.
 - 0.9.7: no "Prepared by" in the management PDF; demo tools removed from Reports (no test copy; "Send now" goes to the head of PMO, also by voice). Demo people stay in the data as a guide for the team (excluded from the real Wednesday emails).
 - Backend Version 11 (3 Dec, 22:21): weekly summary sender name "Ahmed Emad · GIE Pulse", Ahmed in CC of the head copy; personal emails use the same sender name.
+
+## 0.9.8 (3 Dec 2026, night) — real signature on voice emails, smoother voice
+- Signature: the Gmail API's `sendAs.signature` can be empty or an old one when Gmail uses several signatures, so the app fell back to its own "Best regards, name, title". Now `gmailSignature()` (desktop `src/google.js`, Android `mobile/bridge.js`) takes the signature block (`<div dir=… class="gmail_signature">`) from the newest mail Ahmed wrote in Gmail itself (last 120 days, quoted history ignored), then `sendAs` of the From address, then the app sign-off. Mails sent by Pulse carry `X-GIE-Pulse: 1` and are skipped, so a wrong signature can never copy itself. Cache per account, 30 min; warmed when a voice session starts.
+- `vNoSignOff` drops a sign-off the model writes itself ("Best regards, Ahmed", "Thanks, Ahmed") before the real signature is added.
+- Voice playback: each new run of audio starts 0.18 s ahead (was 0.04 s), so small network jitter no longer breaks the voice; back-to-back chunks get no added delay.
+- Checked from Ahmed's machine (3 Dec 22:55): Google ≈45 ms, Gemini API ≈100 ms, backend ≈1.3–2.1 s per call (normal for Apps Script).

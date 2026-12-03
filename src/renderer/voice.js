@@ -295,7 +295,10 @@ function vPlay(data, mime) {
   const ctx = VO.outCtx; if (ctx.state === 'suspended') ctx.resume();
   const buf = ctx.createBuffer(1, n, rate); buf.copyToChannel(f, 0);
   const s = ctx.createBufferSource(); s.buffer = buf; s.connect(VO.outGain);
-  const t = Math.max(ctx.currentTime + 0.04, VO.playAt);
+  // a fresh reply starts ~0.18 s ahead (a small cushion against network jitter, so the voice doesn't break up);
+  // chunks that arrive in time keep playing back-to-back with no added delay.
+  const lead = VO.playAt > ctx.currentTime + 0.01 ? 0 : 0.18;
+  const t = Math.max(ctx.currentTime + lead, VO.playAt);
   s.start(t); VO.playAt = t + buf.duration;
   VO.sources.push(s);
   s.onended = () => {
@@ -346,7 +349,7 @@ async function vConnect() {
     ws.onmessage = (ev) => {
       (typeof ev.data === 'string' ? Promise.resolve(ev.data) : ev.data.text()).then((txt) => {
         let m; try { m = JSON.parse(txt); } catch (e) { return; }
-        if (m.setupComplete) { VO.ready = true; clearTimeout(timer); if (!settled) { settled = true; resolve(); } return; }
+        if (m.setupComplete) { VO.ready = true; clearTimeout(timer); if (!S.viewAs && window.pulse.gmailSignature) window.pulse.gmailSignature().catch(() => {}); /* warm: a reply goes out with no wait */ if (!settled) { settled = true; resolve(); } return; }
         vMsg(m);
       });
     };
@@ -1049,7 +1052,19 @@ function vVizHtml(v) {
 }
 // Today's meetings straight from the calendar (works for everyone, the head of PMO included).
 // An email body that ends with the person's real Gmail signature; the app's own sign-off only when there is none.
+// The model sometimes still signs off ("Best regards, Ahmed"): drop that, the real signature closes the mail.
+function vNoSignOff(paras) {
+  const me = cleanName((S.realMe || S.data.me || {}).name || '').toLowerCase();
+  const out = paras.slice();
+  while (out.length > 1) {
+    const t = String(out[out.length - 1]).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/gi, ' ').trim();
+    const low = t.toLowerCase();
+    if (t.length < 140 && ((/^(best|kind|warm|many)?\s*(regards|wishes)\b|^(yours\s+)?sincerely|^cheers\b|^respectfully|^تحياتي|^مع (خالص|أطيب)|^وتقبل/i.test(t) || /^(thanks?|thank you|شكرا|شكرًا)( you)?( a lot| again| so much)?[,!.،]?(\s+[^\s.]+){0,3}$/i.test(t)) || (me && low.replace(/[^a-z\u0600-\u06ff ]/g, '').trim() === me))) out.pop(); else break;
+  }
+  return out;
+}
 async function vMailHtml(paras, greet) {
+  paras = vNoSignOff(paras);
   let sig = '';
   if (!S.viewAs && window.pulse.gmailSignature) { try { sig = String(await window.pulse.gmailSignature() || '').trim(); } catch (e) { sig = ''; } }
   if (!sig) return letterHtml(greet ? [greet].concat(paras) : paras);

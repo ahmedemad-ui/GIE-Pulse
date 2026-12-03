@@ -62,7 +62,7 @@
   }
   async function sendMail({ to, cc, subject, html, pdfBase64, pdfName, threadId, inReplyTo, references }) {
     const t = await fresh(); const bd = 'gp_' + Math.random().toString(36).slice(2);
-    const lines = ['From: =?UTF-8?B?' + b64(t.name || t.email) + '?= <' + t.email + '>', 'To: ' + to].concat(cc ? ['Cc: ' + cc] : []).concat(inReplyTo ? ['In-Reply-To: ' + inReplyTo, 'References: ' + (references ? references + ' ' : '') + inReplyTo] : []).concat(['Subject: =?UTF-8?B?' + b64(subject) + '?=', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + bd + '"', '', '--' + bd, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', b64(html)]);
+    const lines = ['From: =?UTF-8?B?' + b64(t.name || t.email) + '?= <' + t.email + '>', 'To: ' + to, 'X-GIE-Pulse: 1'].concat(cc ? ['Cc: ' + cc] : []).concat(inReplyTo ? ['In-Reply-To: ' + inReplyTo, 'References: ' + (references ? references + ' ' : '') + inReplyTo] : []).concat(['Subject: =?UTF-8?B?' + b64(subject) + '?=', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + bd + '"', '', '--' + bd, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', b64(html)]);
     if (pdfBase64) lines.push('--' + bd, 'Content-Type: application/pdf; name="' + (pdfName || 'report.pdf') + '"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + (pdfName || 'report.pdf') + '"', '', pdfBase64);
     lines.push('--' + bd + '--');
     const raw = btoa(lines.join('\r\n').split('').map((c) => (c.charCodeAt(0) > 255 ? '?' : c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -148,12 +148,36 @@
     return { thread: j.id, me: T.email, messages: msgs };
   }
   let sigCache = null;
+  function sigBlock(html) {
+    const m = /<div\s+dir="(?:ltr|rtl|auto)"\s+class="gmail_signature"[^>]*>/i.exec(html || ''); if (!m) return '';
+    let depth = 1; const re = /<\/?div\b[^>]*>/gi; re.lastIndex = m.index + m[0].length;
+    for (let t; (t = re.exec(html));) { depth += t[0][1] === '/' ? -1 : 1; if (!depth) return html.slice(m.index, t.index + t[0].length); }
+    return '';
+  }
+  async function sentSignature(h) {
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=12&q=' + encodeURIComponent('in:sent newer_than:120d'), { headers: h });
+    const j = await r.json().catch(() => ({})); if (!r.ok) return '';
+    for (const m of j.messages || []) {
+      const r2 = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + m.id + '?format=full', { headers: h }); if (!r2.ok) continue;
+      const x = await r2.json().catch(() => ({})); const p = x.payload || {};
+      if ((p.headers || []).some((y) => /^x-gie-pulse$/i.test(y.name))) continue;
+      const find = (q) => { if (!q) return ''; if (q.mimeType === 'text/html' && q.body && q.body.data) return u8text(q.body.data); for (const c of q.parts || []) { const v = find(c); if (v) return v; } return ''; };
+      const sig = sigBlock(find(p).split(/<div class="gmail_quote/i)[0]); if (sig && sig.replace(/<[^>]+>|&nbsp;|\s/g, '')) return sig;
+    }
+    return '';
+  }
   async function gmailSignature() {
-    if (sigCache && Date.now() - sigCache.at < 30 * 60000) return sigCache.html;
-    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', { headers: await auth() }); const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error((j.error && j.error.message) || 'gmail_error');
-    const list = j.sendAs || []; const me = list.find((x) => x.isPrimary) || list.find((x) => x.isDefault) || list[0] || {};
-    sigCache = { at: Date.now(), html: me.signature || '' }; return sigCache.html;
+    const h = await auth(); const em = String((T && T.email) || '').toLowerCase();
+    if (sigCache && sigCache.email === em && Date.now() - sigCache.at < 30 * 60000) return sigCache.html;
+    let html = await sentSignature(h).catch(() => '');
+    if (!html) {
+      const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', { headers: h }); const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error((j.error && j.error.message) || 'gmail_error');
+      const list = j.sendAs || [];
+      const me = list.find((x) => String(x.sendAsEmail).toLowerCase() === em && x.signature) || list.find((x) => x.isPrimary && x.signature) || list.find((x) => x.isDefault && x.signature) || list.find((x) => x.signature) || {};
+      html = me.signature || '';
+    }
+    sigCache = { at: Date.now(), email: em, html }; return html;
   }
   let warmed = false;
   async function contacts(q) {
