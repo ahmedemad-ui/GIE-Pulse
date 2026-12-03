@@ -480,7 +480,7 @@ const ACTIONS = {
     const s = settings_();
     const hours = Number(t.hours) || s.sizes[t.size] || 3;
     const att = cleanAttachments_(t.attachments);
-    const prio = ['urgent', 'high', 'normal'].indexOf(t.priority) >= 0 ? t.priority : 'normal';
+    const prio = PRIO_KEYS.indexOf(t.priority) >= 0 ? t.priority : 'plan';
     const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '' });
     if (t.estimateReason) append_('EstimateLog', { taskId: task.id, from: s.sizes[t.size], to: hours, by: user.email, reason: t.estimateReason, at: new Date().toISOString() });
     return task;
@@ -502,7 +502,7 @@ const ACTIONS = {
     if (p.title !== undefined && String(p.title).trim()) ch.title = String(p.title).trim().slice(0, 200);
     if (p.desc !== undefined) ch.desc = String(p.desc).slice(0, 2000);
     if (p.due !== undefined) ch.due = /^\d{4}-\d{2}-\d{2}$/.test(String(p.due)) ? p.due : '';
-    if (p.priority !== undefined && ['urgent', 'high', 'normal'].indexOf(p.priority) >= 0) ch.priority = p.priority;
+    if (p.priority !== undefined && PRIO_KEYS.indexOf(p.priority) >= 0) ch.priority = p.priority;
     if (p.hours !== undefined && Number(p.hours) > 0 && Number(p.hours) !== Number(t.hours)) {
       ch.hours = Math.round(Number(p.hours) * 4) / 4;
       if (t.status === 'done') ch.actualHours = ch.hours;
@@ -745,6 +745,14 @@ const ACTIONS = {
     return { base64: Utilities.base64Encode(blob.getBytes()) };
   },
 
+  // ---------- Eisenhower matrix: Pulse reads tasks and places each one (Gemini, key stays here) ----------
+  // tasks: [{ title, desc, project, due, hours }] → [{ q: do|plan|quick|later, why }]
+  classifyTasks(user, p) {
+    const list = (Array.isArray(p.tasks) ? p.tasks : []).slice(0, 20).map((t) => ({ title: String(t.title || '').slice(0, 200), desc: String(t.desc || '').slice(0, 600), project: String(t.project || '').slice(0, 80), due: /^\d{4}-\d{2}-\d{2}$/.test(String(t.due || '')) ? t.due : '', hours: Number(t.hours) || 0 }));
+    if (!list.length) return [];
+    return eisenhower_(list);
+  },
+
   // ---------- voice assistant (Gemini Live) ----------
   // One short-lived token for one Live session. The Gemini key (Script property GEMINI_KEY) never leaves this script.
   voiceSession(user) {
@@ -772,6 +780,91 @@ const ACTIONS = {
     return true;
   }
 };
+
+/* ------------------------------------------------------------------ Eisenhower matrix (AI) */
+const PRIO_KEYS = ['do', 'plan', 'quick', 'later', 'urgent', 'high', 'normal'];
+// Working days (Sun–Thu, Cairo) from today to a date; -1 = already late.
+function workDaysTo_(due) {
+  if (!due) return null;
+  const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+  if (due < today) return -1;
+  let n = 0; const d = new Date(today + 'T12:00:00Z'); const end = new Date(due + 'T12:00:00Z');
+  while (d < end) { const w = d.getUTCDay(); if (w !== 5 && w !== 6) n++; d.setUTCDate(d.getUTCDate() + 1); }
+  return n;
+}
+function eisenhower_(list) {
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!key) throw new Error('ai_not_configured');
+  const cache = CacheService.getScriptCache();
+  const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd EEEE');
+  const ck = (t) => 'mx3_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(t) + today.slice(0, 10))).slice(0, 40);
+  const out = list.map((t) => { const h = cache.get(ck(t)); return h ? JSON.parse(h) : null; });
+  const ask = list.map((t, i) => i).filter((i) => !out[i]);
+  if (ask.length) {
+    const items = ask.map((i, j) => { const t = list[i]; const wd = workDaysTo_(t.due); return { n: j + 1, task: t.title, details: t.desc || undefined, project: t.project || undefined, due: t.due || 'none', working_days_left: wd === null ? 'no due date' : wd < 0 ? 'OVERDUE' : wd, hours_of_work: t.hours || undefined }; });
+    const prompt = [
+      'You sort tasks for the PMO team at GIE (Egypt). GIE runs STEM programs, robotics and tech competitions, hackathons and events (e.g. SeaPerch, Ground Robotics: Minesweeper & Metal Monster, Safe AI Cup, IoT, Arab FinTech, Deep Tech, UAE Hackathon). The team are project managers and coordinators: logistics, venues, teams/participants, sponsors and partners, judges, certificates, reports to management.',
+      'Place every task in ONE box of the Eisenhower matrix. Decide two things separately, carefully:',
+      'URGENT = it must be done within about 2 working days (Sun–Thu week): the due date is today/tomorrow/overdue or working_days_left <= 2, or the words say now/today/ASAP/عاجل/النهارده/بكرة, or someone (a team, a partner, an event happening this week) is blocked waiting for it right now. A far due date with no pressure is NOT urgent. No due date and no pressure words = not urgent.',
+      'IMPORTANT = it moves the project\'s real goals or prevents real damage: the success of an event or competition, participants/teams, sponsors/partners/clients/government, judging and rules, venue/transport/safety, money or contracts, commitments to management, deliverables others depend on, or a big piece of work. NOT important = routine admin, tidying, nice-to-have, reminders and printing anyone could do, small favours, things nobody would miss if they slipped a week.',
+      'Boxes: "do" = urgent AND important. "plan" = important, not urgent. "quick" = urgent, not important. "later" = neither. Most real project work is "plan"; use "do" only when both are clearly true.',
+      'Tasks may be in Arabic (Egyptian) or English. "why": ONE short Egyptian Arabic sentence (max 14 words) that names the reason for both axes, e.g. "معادها بكرة والإيفنت مستنيها" or "مهمة للمسابقة بس لسه قدامها أسبوعين".',
+      'Today is ' + today + '. Tasks (JSON):',
+      JSON.stringify(items)
+    ].join('\n');
+    const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, urgent: { type: 'BOOLEAN' }, important: { type: 'BOOLEAN' }, q: { type: 'STRING', enum: ['do', 'plan', 'quick', 'later'] }, why: { type: 'STRING' } }, required: ['n', 'urgent', 'important', 'q', 'why'] } } } };
+    let ans = null; let lastErr = '';
+    for (const model of textModels_(key)) {
+      const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + model + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body) });
+      if (res.getResponseCode() !== 200) { lastErr = model + ' ' + res.getResponseCode(); continue; }
+      try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); break; } catch (e) { lastErr = 'parse'; }
+    }
+    if (!ans) throw new Error('ai_busy ' + lastErr);
+    ask.forEach((i, j) => {
+      const a = ans.find((x) => Number(x.n) === j + 1) || ans[j] || {};
+      let urgent = !!a.urgent; const important = !!a.important;
+      const wd = workDaysTo_(list[i].due);
+      let why = String(a.why || '').slice(0, 140);
+      if (wd !== null && wd <= 1 && !urgent) { urgent = true; why = (wd < 0 ? 'معادها عدّى' : 'معادها بكرة') + ' · ' + why; } // overdue or due today/tomorrow is urgent, whatever the wording
+      const q = urgent && important ? 'do' : important ? 'plan' : urgent ? 'quick' : 'later';
+      out[i] = { q, why };
+      cache.put(ck(list[i]), JSON.stringify(out[i]), 21600);
+    });
+  }
+  return out;
+}
+// Text models this key can use, best first (Script property GEMINI_TEXT_MODEL to force one).
+function textModels_(key) {
+  const fixed = PropertiesService.getScriptProperties().getProperty('GEMINI_TEXT_MODEL');
+  if (fixed) return [fixed.indexOf('models/') === 0 ? fixed : 'models/' + fixed];
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('text_models'); if (hit) return JSON.parse(hit);
+  let list = [];
+  try {
+    const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { muteHttpExceptions: true, headers: { 'x-goog-api-key': key } });
+    const ver = (n) => { const m = String(n).match(/(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; };
+    list = (JSON.parse(res.getContentText()).models || []).filter((m) => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0).map((m) => m.name)
+      .filter((n) => /flash/i.test(n) && !/live|tts|image|audio|embedding|thinking|8b|robotics|computer/i.test(n))
+      .sort((a, b) => (/preview|exp/i.test(a) - /preview|exp/i.test(b)) || (ver(b) - ver(a)) || (/lite/i.test(a) - /lite/i.test(b)) || a.length - b.length).slice(0, 3);
+  } catch (e) { list = []; }
+  list = list.concat(['models/gemini-flash-latest', 'models/gemini-flash-lite-latest']).filter((x, i, a) => a.indexOf(x) === i).slice(0, 4);
+  cache.put('text_models', JSON.stringify(list), 21600);
+  return list;
+}
+// Run from the editor: shows which model answers and how it sorts a few sample tasks.
+function eisenhowerSelfTest() {
+  CacheService.getScriptCache().remove('text_models');
+  console.log('Models: ' + textModels_(PropertiesService.getScriptProperties().getProperty('GEMINI_KEY')).join(', '));
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return Utilities.formatDate(x, 'Africa/Cairo', 'yyyy-MM-dd'); };
+  const sample = [
+    { title: 'تأكيد حجز القاعة لنهائيات SeaPerch', project: 'SeaPerch', due: d(1), hours: 1 },
+    { title: 'Write the judging rubric for Metal Monster', project: 'Ground Robotics › Metal Monster', due: d(20), hours: 6 },
+    { title: 'Print team badges', project: 'SeaPerch', due: d(2), hours: 1 },
+    { title: 'ترتيب فولدرات الدرايف القديمة', project: 'IoT', due: '', hours: 1 }
+  ];
+  eisenhower_(sample).forEach((r, i) => console.log(sample[i].title + ' → ' + r.q + ' · ' + r.why));
+}
 
 /* ------------------------------------------------------------------ voice helpers */
 // Fair use on the free tier: a daily number of voice sessions per person (Script property VOICE_DAILY, default 80).

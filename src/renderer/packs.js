@@ -1,14 +1,16 @@
 'use strict';
 /* GIE Pulse — priorities, weekly packages (one label = a week of work), the load check before assigning, and editing a task. */
 
+// Eisenhower matrix (the old Urgent / Important / Normal still read correctly: urgent → do, high/normal → plan)
 const PRIO = {
-  urgent: { en: 'Urgent', ar: 'عاجل', c: '#C2412D', bg: '#FCE6E1', rank: 0 },
-  high: { en: 'Important', ar: 'مهم', c: '#A8650B', bg: '#FBEFD9', rank: 1 },
-  normal: { en: 'Normal', ar: 'عادي', c: '#5F6B68', bg: '#EEEDE7', rank: 2 }
+  do: { en: 'Do first', ar: 'عاجل ومهم', c: '#C2412D', bg: '#FCE6E1', rank: 0 },
+  plan: { en: 'Schedule', ar: 'مهم - غير عاجل', c: '#2E7D57', bg: '#E1F2E8', rank: 1 },
+  quick: { en: 'Quick win', ar: 'عاجل - غير مهم', c: '#B26A0C', bg: '#FBEFD9', rank: 2 },
+  later: { en: 'Later', ar: 'لا عاجل ولا مهم', c: '#66706D', bg: '#ECEBE5', rank: 3 }
 };
-const prioOf = (t) => PRIO[t && t.priority] ? t.priority : 'normal';
-const prioChip = (t) => { const k = prioOf(t); if (k === 'normal') return ''; const p = PRIO[k]; return `<span class="prio" style="color:${p.c};background:${p.bg}"><i style="background:${p.c}"></i>${p.en} · <span dir="rtl">${p.ar}</span></span>`; };
-const prioPicker = (val, id) => `<div class="stack" style="gap:6px"><span class="label">Priority</span><div class="chips" id="${id}">${Object.keys(PRIO).map((k) => `<button type="button" class="chip prio-chip${(val || 'normal') === k ? ' on' : ''}" data-prio="${k}" style="--pc:${PRIO[k].c}"><i></i>${PRIO[k].en} · <span dir="rtl">${PRIO[k].ar}</span></button>`).join('')}</div></div>`;
+const PRIO_OLD = { urgent: 'do', high: 'plan', normal: 'plan' };
+const prioOf = (t) => { const p = t && t.priority; return PRIO[p] ? p : PRIO_OLD[p] || 'plan'; };
+const prioChip = (t) => { const k = prioOf(t); const p = PRIO[k]; return `<span class="prio" style="color:${p.c};background:${p.bg}" title="${esc(typeof PRIO_HELP !== 'undefined' ? PRIO_HELP[k].what : '')}"><i style="background:${p.c}"></i><span dir="rtl">${p.ar}</span></span>`; };
 const nextWeekStart = (w) => { const d = new Date(w + 'T00:00:00'); d.setDate(d.getDate() + 7); return ymd(d); };
 const thursdayOf = (w) => { const d = new Date(w + 'T00:00:00'); d.setDate(d.getDate() + 4); return ymd(d); };
 const sizeFor = (h) => (h <= 1 ? 'easy' : h <= 3 ? 'medium' : h <= 6 ? 'hard' : 'veryLarge');
@@ -77,7 +79,7 @@ function weeklyBody(f, s, opts) {
   return `<p class="muted" style="margin:0;font-size:13px">One label = the whole week's work on a project. Assign it as it is, or open it to choose the tasks and hours. <span dir="rtl">ليبل واحد = شغل أسبوع كامل.</span></p>
     <div class="grid g2" style="gap:10px">${opts.projectSelect || `<div class="stack" style="gap:6px"><span class="label">Project</span><div class="field" style="display:flex;align-items:center">${esc(projectLabel(f.proj))}</div></div>`}${opts.assignSelect}</div>
     <div class="between" style="gap:10px;flex-wrap:wrap"><div class="seg mini" role="tablist">${[[S.data.week, 'This week'], [nextWeekStart(S.data.week), 'Next week']].map(([w, l]) => `<button type="button" class="${W.week === w ? 'on' : ''}" data-wkw="${w}">${l} · ${esc(fmtDate(w))}</button>`).join('')}</div>
-      <div class="chips" id="wkPrio">${Object.keys(PRIO).map((k) => `<button type="button" class="chip prio-chip${W.priority === k ? ' on' : ''}" data-prio="${k}" style="--pc:${PRIO[k].c}"><i></i>${PRIO[k].en}</button>`).join('')}</div></div>
+      <span class="muted" style="font-size:12px">✨ Pulse puts each task in the Eisenhower matrix when you assign</span></div>
     <div class="labels">${Object.keys(P).map((k) => {
       const p = P[k]; const open = W.open === k; const items = itemsOf(k);
       const on = items.filter((x) => x.on && String(x.title).trim()); const h = on.reduce((a, x) => a + Number(x.hours || 0), 0);
@@ -103,12 +105,11 @@ function bindWeekly(dlg, f, s, redraw, save) {
   dlg.querySelectorAll('[data-wo]').forEach((b) => (b.onclick = () => b.classList.toggle('open')));
   dlg.querySelectorAll('[data-wadd]').forEach((b) => (b.onclick = () => { const k = b.dataset.wadd; W.items[k].push({ title: '', hours: 1, desc: '', on: true }); redraw(); const ins = dlg.querySelectorAll(`[data-wt^="${k}|"]`); if (ins.length) ins[ins.length - 1].focus(); }));
   dlg.querySelectorAll('[data-wreset]').forEach((b) => (b.onclick = () => { delete W.items[b.dataset.wreset]; redraw(); }));
-  dlg.querySelectorAll('#wkPrio [data-prio]').forEach((b) => (b.onclick = () => { W.priority = b.dataset.prio; redraw(); }));
   dlg.querySelectorAll('[data-wsave]').forEach((b) => (b.onclick = () => save(b.dataset.wsave)));
 }
 function packTasks(f, s, key) {
   const W = f.wk;
-  return (W.items[key] || []).filter((x) => x.on && String(x.title).trim()).map((x) => ({ projectId: f.proj, title: String(x.title).trim(), size: sizeFor(Number(x.hours)), hours: Number(x.hours), assignee: f.assignee, due: thursdayOf(W.week), desc: x.desc || '', attachments: [], priority: W.priority || 'normal', pack: key, packWeek: W.week, estimateReason: '' }));
+  return (W.items[key] || []).filter((x) => x.on && String(x.title).trim()).map((x) => ({ projectId: f.proj, title: String(x.title).trim(), size: sizeFor(Number(x.hours)), hours: Number(x.hours), assignee: f.assignee, due: thursdayOf(W.week), desc: x.desc || '', attachments: [], priority: 'plan', pack: key, packWeek: W.week, estimateReason: '' }));
 }
 
 /* ---------- a package in "My tasks": one card, a checklist ---------- */
@@ -122,7 +123,7 @@ function packCards(tasks) {
     const hrs = list.reduce((a, t) => a + Number(t.hours || 0), 0); const dh = done.reduce((a, t) => a + Number(t.actualHours || t.hours || 0), 0);
     const pct = hrs ? Math.round(dh / hrs * 100) : 0;
     const old = t0.packWeek && t0.packWeek < S.data.week && done.length < list.length;
-    const pr = list.reduce((a, t) => (PRIO[prioOf(t)].rank < PRIO[a].rank ? prioOf(t) : a), 'normal');
+    const pr = list.reduce((a, t) => (PRIO[prioOf(t)].rank < PRIO[a].rank ? prioOf(t) : a), 'later');
     return `<article class="card lift packcard" style="--pk:${p.color}">
       <div class="pkband"><div><span class="pkdot"></span><b>${esc(p.name)}</b> <span dir="rtl" class="ar">· ${esc(p.ar)}</span></div><span class="pill">${esc(projectLabel(t0.projectId))}</span></div>
       <div class="between" style="margin:10px 0 6px"><span class="muted" style="font-size:12.5px">Week of ${esc(fmtDate(t0.packWeek))} · ${done.length} of ${list.length} done</span>${prioChip({ priority: pr })}</div>
@@ -150,7 +151,7 @@ function canEdit(t) { const me = S.data.me.email; return String(t.createdBy).toL
 function openEditTask(id) {
   const all = (S.data.myTasks || []).concat(S.data.managedTasks || []);
   const t = all.find((x) => x.id === id); if (!t) return;
-  const f = { title: t.title, hours: t.hours, due: t.due || '', desc: t.desc || '', priority: prioOf(t), projectId: String(t.projectId) };
+  const f = { title: t.title, hours: t.hours, due: t.due || '', desc: t.desc || '', priority: prioOf(t), prioBy: 'manual', projectId: String(t.projectId) };
   const leaf = S.data.projects.filter((p) => !S.data.projects.some((c) => String(c.parent) === String(p.id)));
   const draw = (dlg, close) => {
     dlg.querySelector('#edBody').innerHTML = `
@@ -158,12 +159,12 @@ function openEditTask(id) {
       <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="eProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${f.projectId === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
       <div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Hours</span><input class="field" id="eHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="eDue" type="date" value="${esc(f.due)}"></label></div>
-      ${prioPicker(f.priority, 'ePrio')}
+      ${matrixField(f, 'ePrio')}
       <label class="stack" style="gap:6px"><span class="label">Description</span><textarea class="field" id="eDesc" dir="auto" rows="3">${esc(f.desc)}</textarea></label>
       <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="eSave">Save changes</button></div>`;
     const bind = (sel, k) => { const el = dlg.querySelector(sel); if (el) el.oninput = el.onchange = () => { f[k] = el.value; }; };
     bind('#eTitle', 'title'); bind('#eProj', 'projectId'); bind('#eHours', 'hours'); bind('#eDue', 'due'); bind('#eDesc', 'desc');
-    dlg.querySelectorAll('#ePrio [data-prio]').forEach((b) => (b.onclick = () => { f.priority = b.dataset.prio; draw(dlg, close); }));
+    bindMatrix(dlg, f, 'ePrio', () => ({ title: f.title, desc: f.desc, due: f.due, hours: f.hours, project: projectLabel(f.projectId) }));
     dlg.querySelector('[data-close]').onclick = close;
     dlg.querySelector('#eSave').onclick = async () => {
       if (!String(f.title).trim()) return toast('The task needs a name');

@@ -119,7 +119,7 @@ function suggRows(s) {
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
   const leafIds = () => { const ids = (d.managedProjectIds || []).map(String); const mine = d.projects.filter((p) => ids.includes(String(p.id))); return mine.filter((p) => !mine.some((k) => String(k.parent) === String(p.id))); };
-  const f = { mode: pre.mode || 'daily', priority: 'normal', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject || !(pre.projectId || S.proj), title: pre.title || '', size: pre.size || 'medium', hours: pre.hours || '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' }, open: { desc: !!pre.desc, att: false, sugg: false } };
+  const f = { mode: pre.mode || 'daily', priority: '', prioBy: '', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject || !(pre.projectId || S.proj), title: pre.title || '', size: pre.size || 'medium', hours: pre.hours || '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' }, open: { desc: !!pre.desc, att: false, sugg: false } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const people = () => d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r)));
   const whoSelect = () => `<label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${people().map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%${pc >= 85 ? ' · full' : pc < 60 ? ' · has room' : ''}</option>`; }).join('')}</select></label>`;
@@ -140,8 +140,9 @@ function openAddTask(pre = {}) {
       bindWeekly(dlg, f, s, () => draw(dlg, close), async (key) => {
         if (!f.proj) return toast('Choose the project first');
         if (!f.assignee) return toast('Choose who does it');
-        const list = packTasks(f, s, key); if (!list.length) return toast('Pick at least one task');
+        let list = packTasks(f, s, key); if (!list.length) return toast('Pick at least one task');
         const hrs = list.reduce((a, t) => a + t.hours, 0);
+        list = await mxReview(list); if (!list) return; // Eisenhower matrix: Pulse places each task, you can change any
         if (f.wk.week === d.week && !(await guard(dlg, hrs, close))) return;
         close();
         await call('createTasks', { list });
@@ -173,7 +174,7 @@ function openAddTask(pre = {}) {
       ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="fDue" type="date" value="${esc(f.due)}"></label></div>
       ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}`}
-      ${prioPicker(f.priority, 'fPrio')}
+      ${matrixField(f, 'fPrio')}
       ${whoSelect()}
       ${f.assignee ? `<div class="muted" style="font-size:12.5px">${esc(name)} · now ${Math.round(now / cap * 100)}% → <b style="color:${after > 100 ? 'var(--over-t)' : after >= 85 ? 'var(--work-t)' : 'inherit'}">${after}%</b> with this task</div>` : ''}
       ${f.assignee && after >= 85 ? (() => { const demo = /\.demo@/.test(f.assignee); const alt = (d.users || []).filter((u) => u.roles.some((r) => /coordinator|pm/.test(r)) && String(u.email).toLowerCase() !== f.assignee && /\.demo@/.test(u.email) === demo)
@@ -212,7 +213,7 @@ function openAddTask(pre = {}) {
       rd.readAsDataURL(fl);
     };
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; f.hours = ''; draw(dlg, close); }));
-    dlg.querySelectorAll('#fPrio [data-prio]').forEach((b) => (b.onclick = () => { f.priority = b.dataset.prio; draw(dlg, close); }));
+    bindMatrix(dlg, f, 'fPrio', () => ({ title: f.title, desc: f.desc, due: f.due, hours: hrs, project: f.proj ? projectLabel(f.proj) : '' }));
     dlg.querySelector('#fSave').onclick = async () => {
       if (!f.proj) return toast('Choose the project');
       if (!String(f.title).trim() || !f.assignee) return toast('Add a task name and choose who does it');
@@ -224,6 +225,7 @@ function openAddTask(pre = {}) {
         await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
         toast('🔥 Event final tasks added for ' + userBy(f.assignee).name); return refresh();
       }
+      if (!PRIO[f.priority]) { const [r] = await mxClassify([{ title: f.title, desc: f.desc, due: f.due, hours: hrs, project: projectLabel(f.proj) }]); f.priority = r.q; }
       await ensureEditors(f.att, f.assignee);
       await call('createTask', { projectId: f.proj, title: String(f.title).trim(), size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: String(f.desc).trim(), attachments: f.att, priority: f.priority });
       toast('Task added'); await refresh();

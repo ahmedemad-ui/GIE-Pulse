@@ -135,16 +135,42 @@ function offlineBar() {
   if (!off) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'offBar'; b.className = 'offbar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
   const at = S.data && S.data._savedAt ? new Date(S.data._savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
-  b.innerHTML = `<span>📴 Offline · showing your last saved copy${at ? ' (' + at + ')' : ''}</span><span dir="rtl">مفيش نت — بتشوف آخر نسخة اتحفظت. التعديلات هتشتغل أول ما النت يرجع.</span>`;
+  const why = S.offWhy || 'nonet';
+  const T = {
+    nonet: ['📴 No internet · showing your last saved copy' + (at ? ' (' + at + ')' : ''), 'مفيش نت — الواي فاي أو الداتا متوصلين بس مفيش إنترنت فعلاً. التعديلات هتشتغل أول ما النت يرجع.', 'Try again'],
+    server: ['🌐 Internet works, but GIE Pulse can\'t reach its server' + (at ? ' · last copy ' + at : ''), 'النت شغال، بس سيرفر Pulse مش بيرد أو محجوب على الشبكة دي. جرّب تاني أو جرّب شبكة تانية.', 'Try again'],
+    auth: ['🔑 Your sign-in needs a refresh' + (at ? ' · last copy ' + at : ''), 'النت شغال — بس تسجيل الدخول محتاج يتجدد. دوس "Sign in again".', 'Sign in again']
+  }[why] || [];
+  b.className = 'offbar ' + why;
+  b.innerHTML = `<span>${T[0]}</span><span dir="rtl">${T[1]}</span><button type="button" class="offgo">${T[2]}</button>${S.offErr ? `<small class="offerr" title="${esc(S.offErr)}">${esc(String(S.offErr).slice(0, 40))}</small>` : ''}`;
+  b.querySelector('.offgo').onclick = async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true; btn.textContent = '…';
+    try { if (why === 'auth') await window.pulse.auth.signIn(); S.data = await api('load'); S.loadedAt = Date.now(); S.offline = false; S.offWhy = ''; S.offErr = ''; await saveCache(S.data); offlineBar(); render(); }
+    catch (e) { await offlineWhy(e); offlineBar(); }
+  };
 }
-window.addEventListener('offline', () => { S.offline = true; offlineBar(); });
+// Why the app could not reach the server: no internet at all, internet but no server, or an expired sign-in.
+async function offlineWhy(e) {
+  const m = String((e && e.message) || e || '');
+  S.offErr = m;
+  if ((e && e.auth) || /signin_needed|bad_token|no_token|not_signed_in|wrong_audience|stale_id_token|canceled the sign-in/i.test(m)) { S.offWhy = 'auth'; return S.offWhy; }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) { S.offWhy = 'nonet'; return S.offWhy; }
+  const ping = (u) => Promise.race([fetch(u, { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 6000))]);
+  const net = (await ping('https://www.gstatic.com/generate_204')) || (await ping('https://www.google.com/generate_204'));
+  S.offWhy = net ? 'server' : 'nonet';
+  return S.offWhy;
+}
+window.addEventListener('offline', () => { S.offline = true; S.offWhy = 'nonet'; offlineBar(); });
 window.addEventListener('online', () => { S.offline = false; offlineBar(); if (S.data) refresh().catch(() => {}); });
 
 async function startApp() {
   const cached = await window.pulse.cache.get();
   if (cached && cached.me) { S.data = cached; showApp(); }
   try { S.data = await api('load'); S.loadedAt = Date.now(); S.offline = false; await saveCache(S.data); }
-  catch (e) { if (S.data) { S.offline = true; offlineBar(); } if (!S.data) { $('#signin').hidden = false; $('#signinError').textContent = 'Could not reach GIE Pulse: ' + e.message; $('#signinError').hidden = false; return; } }
+  catch (e) {
+    if (S.data) { S.offline = true; await offlineWhy(e); offlineBar(); }
+    if (!S.data) { const w = await offlineWhy(e); $('#signin').hidden = false; $('#signinError').textContent = { nonet: 'No internet — مفيش نت. Check Wi-Fi / data.', server: 'Internet works, but the GIE Pulse server did not answer: ', auth: 'Please sign in again — سجّل دخول تاني. ' }[w] + (w === 'nonet' ? '' : e.message); $('#signinError').hidden = false; return; }
+  }
   showApp();
   setTimeout(afterVisible, 600);
 }
@@ -174,7 +200,7 @@ async function quietRefresh(force) {
     // never redraw under someone's fingers: skip while typing or with a popup open
     const a = document.activeElement; const typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
     if (!typing && !$('#modalRoot').innerHTML && !S.panel) render();
-  } catch (e) { /* offline: try again later */ } finally { S.quiet = false; }
+  } catch (e) { if (S.data && !S.offline) { S.offline = true; await offlineWhy(e); offlineBar(); } } finally { S.quiet = false; }
 }
 
 async function loadDash() {
@@ -354,7 +380,9 @@ function renderTasks() {
   const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
   const blocked = tasks.filter((x) => x.status === 'notdone').length;
   const open = tasks.filter((x) => x.status === 'open').length;
-  const shownTasks = !S.taskFilter ? single : single.filter((x) => (S.taskFilter === 'done' ? x.status === 'done' || x.status === 'longer' : x.status === S.taskFilter));
+  const mxOn = S.mxTab && S.mxTab !== 'all';
+  const base = mxOn ? mxFilter(tasks) : single; // a matrix tab shows every task in that box (package tasks too)
+  const shownTasks = !S.taskFilter ? base : base.filter((x) => (S.taskFilter === 'done' ? x.status === 'done' || x.status === 'longer' : x.status === S.taskFilter));
   const m = S.meet;
 
   $('#view').innerHTML = `
@@ -391,11 +419,13 @@ function renderTasks() {
     </div>
     ${(d.myEvents || []).length ? `<div class="stack" style="gap:10px">${d.myEvents.map(eventCard).join('')}</div>` : ''}
     <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Not done yet' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
-    ${packed.length && !S.taskFilter ? `<div class="stack" style="gap:14px">${packCards(packed)}</div>` : ''}
-    ${shownTasks.length ? `<div class="grid g2">${shownTasks.map(taskCard).join('')}</div>` : S.taskFilter || packed.length ? (S.taskFilter ? '<div class="card empty">Nothing here right now.</div>' : '') :
+    ${tasks.length ? mxTabs(tasks) : ''}
+    ${packed.length && !S.taskFilter && !mxOn ? `<div class="stack" style="gap:14px">${packCards(packed)}</div>` : ''}
+    ${shownTasks.length ? `<div class="grid g2">${shownTasks.map(taskCard).join('')}</div>` : mxOn ? '<div class="card empty">Nothing in this box right now. <span class="ar" dir="rtl">مفيش حاجة هنا دلوقتي</span></div>' : S.taskFilter || packed.length ? (S.taskFilter ? '<div class="card empty">Nothing here right now.</div>' : '') :
       `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
 
   $('#btnSync').onclick = () => syncCalendar(false, true);
+  bindMxTabs();
   $('#view').querySelectorAll('[data-tfilter]').forEach((b) => (b.onclick = () => { const k = b.dataset.tfilter; S.taskFilter = S.taskFilter === k ? '' : k; render(); if (S.taskFilter) { const el = $('#taskList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
   $('#view').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => taskAction(b.dataset.id, b.dataset.act, b)));
   $('#view').querySelectorAll('.desc').forEach((p) => (p.onclick = () => p.classList.toggle('open')));
@@ -576,7 +606,7 @@ function meetingList(events) {
 function openMyTask() {
   const d = S.data; const st = d.settings;
   const leaf = d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id)));
-  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', due: '', note: '', priority: 'normal', ev: { start: '', end: '' } };
+  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', due: '', note: '', priority: '', prioBy: '', ev: { start: '', end: '' } };
   const draw = (dlg, close) => {
     const isEv = f.size === 'event';
     dlg.querySelector('#myBody').innerHTML = `
@@ -585,20 +615,23 @@ function openMyTask() {
       <span class="label">Size</span>${sizeChips(f.size, st)}
       ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mDue" type="date" value="${esc(f.due)}"></label></div>`}
-      ${isEv ? '' : prioPicker(f.priority, 'mPrio')}
+      ${isEv ? '' : matrixField(f, 'mPrio')}
       <label class="stack" style="gap:6px"><span class="label">Note <span class="muted" style="font-weight:400">· optional</span></span><textarea class="field" id="mNote" dir="auto" rows="2" placeholder="أي ملاحظة لنفسك… (مش إجباري)">${esc(f.note)}</textarea></label>
       <button class="btn dark" type="button" id="mSave" style="min-height:48px">${isEv ? 'Add event final tasks' : 'Add to my tasks'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; }; };
     bind('#mTitle', 'title'); bind('#mProj', 'projectId'); bind('#mHours', 'hours'); bind('#mDue', 'due'); bind('#mNote', 'note');
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
-    dlg.querySelectorAll('#mPrio [data-prio]').forEach((b) => (b.onclick = () => { f.priority = b.dataset.prio; draw(dlg, close); }));
+    if (!isEv) bindMatrix(dlg, f, 'mPrio', () => ({ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }));
     bindEventFields(dlg, f.ev, () => draw(dlg, close));
     dlg.querySelector('#mSave').onclick = async () => {
       if (!f.title.trim() && !isEv) return toast('Give the task a name');
       if (isEv && !f.ev.start) return toast('Pick the event dates');
       close();
       if (isEv) await call('addEventDays', { start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.projectId, note: [f.title.trim(), f.note.trim()].filter(Boolean).join(' — ') });
-      else await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
+      else {
+        if (!PRIO[f.priority]) { const [r] = await mxClassify([{ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }]); f.priority = r.q; }
+        await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
+      }
       toast(isEv ? '🔥 Event final tasks added' : 'Added to your tasks'); await refresh();
     };
   };

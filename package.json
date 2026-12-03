@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/google.js && node --check src/renderer/app.js && node --check src/renderer/views.js && node --check src/renderer/leave.js && node --check src/renderer/reports.js && node --check src/renderer/mail.js && node --check src/renderer/packs.js && node --check src/renderer/defaults.js && node --check src/renderer/voice.js && node --check src/renderer/nudge.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/google.js && node --check src/renderer/app.js && node --check src/renderer/views.js && node --check src/renderer/leave.js && node --check src/renderer/reports.js && node --check src/renderer/mail.js && node --check src/renderer/packs.js && node --check src/renderer/defaults.js && node --check src/renderer/voice.js && node --check src/renderer/nudge.js && node --check src/renderer/matrix.js",
     "dist": "electron-builder"
   },
   "dependencies": {

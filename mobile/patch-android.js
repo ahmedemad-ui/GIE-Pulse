@@ -177,3 +177,33 @@ if (!/PulseWidget/.test(mf2)) mf2 = mf2.replace('</application>', `    <receiver
     </application>`);
 fs.writeFileSync(man, mf2);
 console.log('widget added');
+
+// ---------- Google sign-in plugin: real token refresh on Android ----------
+// The plugin's refresh() returned the OLD id token (getLastSignedInAccount) and an access token for "profile email" only,
+// so after ~1 hour every backend call failed (bad_token → shown as "offline") and Gmail/Calendar/Chat lost their scopes.
+// Now: refresh() asks Google silently for a fresh account (new id token), and the access token carries all the app's scopes.
+(() => {
+  const ga = path.join(__dirname, 'node_modules', '@codetrix-studio', 'capacitor-google-auth', 'android', 'src', 'main', 'java', 'com', 'codetrixstudio', 'capacitor', 'GoogleAuth', 'GoogleAuth.java');
+  if (!fs.existsSync(ga)) { console.log('google-auth patch: plugin source not found', ga); return; }
+  let j = fs.readFileSync(ga, 'utf8');
+  if (j.includes('gpFreshAccount')) { console.log('google-auth patch: already applied'); return; }
+  const scopes = require('./capacitor.config.json').plugins.GoogleAuth.scopes.join(' ');
+  const n1 = (j.match(/"oauth2:profile email"/g) || []).length;
+  j = j.replace(/"oauth2:profile email"/g, JSON.stringify('oauth2:' + scopes));
+  const n2 = (j.match(/GoogleSignIn\.getLastSignedInAccount\(getContext\(\)\)/g) || []).length;
+  j = j.replace(/GoogleSignIn\.getLastSignedInAccount\(getContext\(\)\)/g, 'gpFreshAccount()');
+  const helper = `
+    // GIE Pulse: a fresh account (new id token) without any screen; falls back to the last one.
+    private GoogleSignInAccount gpFreshAccount() {
+        try {
+            if (googleSignInClient != null) return com.google.android.gms.tasks.Tasks.await(googleSignInClient.silentSignIn(), 20, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception e) { /* use the last account */ }
+        return GoogleSignIn.getLastSignedInAccount(getContext());
+    }
+}
+`;
+  const end = j.lastIndexOf('}');
+  j = j.slice(0, end) + helper.slice(0, -2) + '\n}\n';
+  fs.writeFileSync(ga, j);
+  console.log('google-auth patch: scopes in getAuthToken ×' + n1 + ', fresh account ×' + n2);
+})();

@@ -408,7 +408,7 @@ LANGUAGE AND STYLE
 
 HOW THE APP COUNTS
 - Load = done task hours + work outside tasks + meetings (Google Calendar) + business development + event final days, against capacity ${s.hoursPerDay || 8} h × ${s.workDays || 5} days = ${(s.hoursPerDay || 8) * (s.workDays || 5)} h a week (less on approved days off). Under 70% calm, 70–100% busy, over 100% over capacity.
-- Task sizes: easy ${z.easy} h, medium ${z.medium} h, hard ${z.hard} h, very large ${z.veryLarge} h, grand day ${z.grandDay} h — or any custom hours. Priorities: urgent (عاجل), high (مهم), normal (عادي).
+- Task sizes: easy ${z.easy} h, medium ${z.medium} h, hard ${z.hard} h, very large ${z.veryLarge} h, grand day ${z.grandDay} h — or any custom hours. Every task sits in an Eisenhower box: عاجل ومهم (do first), مهم - غير عاجل (schedule it), عاجل - غير مهم (quick win / get help), لا عاجل ولا مهم (later). The app picks the box with AI when a task is added; say the box in Arabic when it matters, and the user can change it.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
 
@@ -538,7 +538,7 @@ const VTOOLS = {
         const open = mine.filter((t) => t.status === 'open'); const waiting = mine.filter((t) => t.status === 'notdone');
         const soon = open.filter((t) => t.due && t.due <= ymd(new Date(Date.now() + 2 * 86400000)));
         out.me = { load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct), open_tasks: open.length, waiting_tasks: waiting.length, done_this_week: mine.filter((t) => t.status === 'done' || t.status === 'longer').length,
-          due_soon: soon.map(vTask).slice(0, 6), urgent: open.filter((t) => prioOf(t) === 'urgent').map(vTask).slice(0, 6), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end })) };
+          due_soon: soon.map(vTask).slice(0, 6), urgent: open.filter((t) => prioOf(t) === 'do').map(vTask).slice(0, 6), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end })) };
         out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings;
       }
       out.meetings_today = await vTodayMeetings();
@@ -649,7 +649,7 @@ const VTOOLS = {
     d: { description: 'Assign one or more tasks to a person on a project (managers / head). Checks the load first.', parameters: { type: 'OBJECT', properties: {
       person: { type: 'STRING', description: 'Name or email of who does the work' },
       project: { type: 'STRING', description: 'Project id or name (a track for projects with tracks)' },
-      tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER', description: 'Custom hours instead of a size' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, priority: { type: 'STRING', enum: ['urgent', 'high', 'normal'] }, description: { type: 'STRING' } }, required: ['title'] } },
+      tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER', description: 'Custom hours instead of a size' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, priority: { type: 'STRING', enum: ['do', 'plan', 'quick', 'later'], description: 'Eisenhower box — leave empty and the app decides with AI. do = urgent+important (عاجل ومهم), plan = important not urgent (مهم - غير عاجل), quick = urgent not important (عاجل - غير مهم), later = neither (لا عاجل ولا مهم)' }, description: { type: 'STRING' } }, required: ['title'] } },
       confirmed: { type: 'BOOLEAN' } }, required: ['person', 'project', 'tasks'] } },
     plan: async (a) => {
       const email = vEmail(a.person); if (!email) return { error: 'person_not_found' };
@@ -659,9 +659,11 @@ const VTOOLS = {
       const z = S.data.settings.sizes;
       const list = (a.tasks || []).filter((t) => t && String(t.title || '').trim()).slice(0, 20).map((t) => {
         const custom = Number(t.hours) > 0; const hours = custom ? Math.round(Number(t.hours) * 4) / 4 : (z[t.size] || 3);
-        return { title: String(t.title).trim().slice(0, 200), hours, size: !custom && z[t.size] ? t.size : sizeFor(hours), due: vYmd(t.due), priority: PRIO[t.priority] ? t.priority : 'normal', desc: String(t.description || '').slice(0, 2000) };
+        return { title: String(t.title).trim().slice(0, 200), hours, size: !custom && z[t.size] ? t.size : sizeFor(hours), due: vYmd(t.due), priority: PRIO[t.priority] ? t.priority : PRIO_OLD[t.priority] || '', asked: PRIO[t.priority] ? t.priority : '', desc: String(t.description || '').slice(0, 2000) };
       });
       if (!list.length) return { ask: 'Which tasks? I need at least a title for each.' };
+      const need = list.filter((t) => !t.priority);
+      if (need.length) { const r = await mxClassify(need.map((t) => ({ title: t.title, desc: t.desc, due: t.due, hours: t.hours, project: projectLabel(pr.id) }))); need.forEach((t, i) => { t.priority = r[i].q; t.why = r[i].why; }); }
       await vDash();
       const total = list.reduce((s, t) => s + t.hours, 0); const L = vLoadOf(email);
       const after = L.cap ? Math.round((L.total + total) / L.cap * 100) : 999;
@@ -669,10 +671,10 @@ const VTOOLS = {
       const alt = after >= 85 ? vRoom(total, email) : [];
       const warn = after > 100 ? `${first} هيبقى فوق طاقته (${after}%) لو أخد الشغل ده.` : after >= 85 ? `${first} هيقرب من آخر طاقته (${after}%).` : '';
       return {
-        key: [email, pr.id, list.map((t) => t.title + ':' + t.hours + ':' + t.due + ':' + t.priority).join('|')].join('#'),
+        key: [email, pr.id, list.map((t) => t.title + ':' + t.hours + ':' + t.due + ':' + t.asked).join('|')].join('#'),
         card: { title: `Assign ${list.length} task${list.length > 1 ? 's' : ''} · ${name}`, warn, over: after > 100, alt,
-          rows: [['Project', projectLabel(pr.id)], ...list.map((t) => [t.title, r1(t.hours) + ' h' + (t.priority !== 'normal' ? ' · ' + PRIO[t.priority].en : '') + (t.due ? ' · due ' + fmtDate(t.due) : '')]), ['Load', `${L.pct}% → ${after}%`]] },
-        facts: { assignee: name, project: projectLabel(pr.id), tasks: list.length, total_hours: total, load_now_pct: L.pct, load_after_pct: after, warning: warn || null, people_with_room: alt.map((x) => ({ name: x.name, now_pct: x.now, after_pct: x.after })) },
+          rows: [['Project', projectLabel(pr.id)], ...list.map((t) => [t.title, r1(t.hours) + ' h · ' + PRIO[t.priority].ar + (t.due ? ' · due ' + fmtDate(t.due) : '')]), ['Load', `${L.pct}% → ${after}%`]] },
+        facts: { assignee: name, project: projectLabel(pr.id), tasks: list.length, eisenhower: list.map((t) => ({ task: t.title, box: PRIO[t.priority].ar, why: t.why || undefined })), total_hours: total, load_now_pct: L.pct, load_after_pct: after, warning: warn || null, people_with_room: alt.map((x) => ({ name: x.name, now_pct: x.now, after_pct: x.after })) },
         data: { email, pr, list, after }
       };
     },
@@ -684,16 +686,17 @@ const VTOOLS = {
   },
   add_my_task: {
     ok: vDoer,
-    d: { description: 'Add a task for the user themselves (it counts in their load).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, priority: { type: 'STRING', enum: ['urgent', 'high', 'normal'] }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['title', 'project'] } },
+    d: { description: 'Add a task for the user themselves (it counts in their load).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, priority: { type: 'STRING', enum: ['do', 'plan', 'quick', 'later'], description: 'Eisenhower box — leave empty and the app decides with AI. do = urgent+important (عاجل ومهم), plan = important not urgent (مهم - غير عاجل), quick = urgent not important (عاجل - غير مهم), later = neither (لا عاجل ولا مهم)' }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['title', 'project'] } },
     plan: async (a) => {
       const pr = vProj(a.project); if (!pr) return { error: 'project_not_found' };
       if (!vIsLeaf(pr)) return { ask: 'Which track?', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
       const z = S.data.settings.sizes; const custom = Number(a.hours) > 0; const hours = custom ? Math.round(Number(a.hours) * 4) / 4 : (z[a.size] || 3);
-      const t = { title: String(a.title || '').trim().slice(0, 200), hours, size: !custom && z[a.size] ? a.size : sizeFor(hours), due: vYmd(a.due), priority: PRIO[a.priority] ? a.priority : 'normal', desc: String(a.note || '').slice(0, 2000) };
+      const t = { title: String(a.title || '').trim().slice(0, 200), hours, size: !custom && z[a.size] ? a.size : sizeFor(hours), due: vYmd(a.due), priority: PRIO[a.priority] ? a.priority : PRIO_OLD[a.priority] || '', desc: String(a.note || '').slice(0, 2000) };
       if (!t.title) return { ask: 'What is the task called?' };
-      return { key: [pr.id, t.title, t.hours, t.due, t.priority].join('#'),
-        card: { title: 'Add to my tasks', rows: [['Task', t.title], ['Project', projectLabel(pr.id)], ['Time', r1(t.hours) + ' h'], t.due ? ['Due', fmtDate(t.due)] : null, t.priority !== 'normal' ? ['Priority', PRIO[t.priority].en] : null].filter(Boolean) },
-        facts: { task: t.title, project: projectLabel(pr.id), hours: t.hours }, data: { pr, t } };
+      if (!t.priority) { const [r] = await mxClassify([{ title: t.title, desc: t.desc, due: t.due, hours: t.hours, project: projectLabel(pr.id) }]); t.priority = r.q; t.why = r.why; }
+      return { key: [pr.id, t.title, t.hours, t.due, a.priority || ''].join('#'),
+        card: { title: 'Add to my tasks', rows: [['Task', t.title], ['Project', projectLabel(pr.id)], ['Time', r1(t.hours) + ' h'], t.due ? ['Due', fmtDate(t.due)] : null, ['Matrix', PRIO[t.priority].ar + (t.why ? ' · ' + t.why : '')]].filter(Boolean) },
+        facts: { task: t.title, project: projectLabel(pr.id), hours: t.hours, eisenhower: PRIO[t.priority].ar, why: t.why || undefined }, data: { pr, t } };
     },
     exec: async ({ pr, t }) => { await call('createTask', { projectId: pr.id, title: t.title, size: t.size, hours: t.hours, assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority }); render(); return { note: t.title }; }
   },
