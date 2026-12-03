@@ -1054,7 +1054,7 @@ function weeklyPerson_(u, week, prevWeek, ctx, pname) {
   return { email, name, first: name.split(' ')[0], demo: /\.demo@/.test(email), title: titleOf_(u), pm: /(^|,)\s*pm/.test(roles), sum, prevPct: prev.capacity ? Math.round(prev.total / prev.capacity * 100) : 0,
     done, open, stuck, longer, plannedLeft, weekHours, weekPct, assigned, donePct, byProj };
 }
-const loadColor_ = (pc) => (pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : pc >= 70 ? '#3A9B78' : '#8FA39C');
+const loadColor_ = (pc) => (pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : pc >= 70 ? '#2F8F6A' : '#4F86A6');
 function statusChip_(pc) {
   const w = pc > 100 ? ['Overloaded', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Well loaded', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8'];
   return '<span style="font-size:9.5px;font-weight:bold;color:' + w[1] + ';background:' + w[2] + ';border:1px solid ' + w[1] + ';padding:2px 8px;border-radius:9px;white-space:nowrap">' + w[0] + '</span>';
@@ -1069,7 +1069,7 @@ function blocks_(segs, size) {
 function loadBar_(pc) {
   const n = Math.round(Math.max(0, Math.min(pc, 130)) / 5); const c = loadColor_(pc);
   const mark = [1, '#14201E', '&#9616;'];
-  return blocks_(n <= 20 ? [[n, c], [20 - n, '#E2DFD6'], mark, [6, '#F1EFE9']] : [[20, c], mark, [n - 20, c], [26 - n, '#F1EFE9']], 10);
+  return blocks_(n <= 20 ? [[n, c], [20 - n, '#F1EFE9'], mark, [6, '#F8F7F3']] : [[20, c], mark, [n - 20, c], [26 - n, '#F8F7F3']], 10);
 }
 function legend_() {
   return '<div style="font-size:9.5px;color:#6E7874;margin-top:8px;line-height:1.6">'
@@ -1082,12 +1082,12 @@ function personBlock_(p, you) {
   const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
   const s = p.sum;
-  const parts = [['Tasks done', s.tasks, '#14201E'], ['Meetings', s.meetings, '#5B8DB8'], ['Outside tasks', s.extra, '#D99A26'], ['Business development', s.bd, '#9DB86A'], ['Event days', s.event, '#E8603C'], ['Still planned', p.plannedLeft, '#C9C6BB']].filter((x) => x[1] > 0);
+  const parts = [['Tasks done', s.tasks, '#14201E'], ['Meetings', s.meetings, '#5B8DB8'], ['Outside tasks', s.extra, '#D99A26'], ['Business development', s.bd, '#9DB86A'], ['Event days', s.event, '#E8603C'], ['Still planned', p.plannedLeft, '#B9B5A8']].filter((x) => x[1] > 0);
   const tot = parts.reduce((a, x) => a + x[1], 0) || 1;
   const scale = Math.max(tot, s.capacity || 1);
   // 40 slots = the hours available (or the hours worked, if more)
   let used = 0; const segs = parts.map((x) => { const k = Math.round(x[1] / scale * 40); used += k; return [k, x[2]]; });
-  const stack = blocks_(segs.concat([[Math.max(40 - used, 0), '#E7E4DB']]), 12);
+  const stack = blocks_(segs.concat([[Math.max(40 - used, 0), '#F1EFE9']]), 12);
   const mark = (t) => t.status === 'done' ? '<span style="color:#2F7A5B;font-weight:bold">&#10003;</span>'
     : t.status === 'longer' ? '<span style="color:#87570A;font-weight:bold">&#10003;</span>'
     : t.status === 'notdone' ? '<span style="color:#A63A26;font-weight:bold">!</span>' : '<span style="color:#8A928F">&#9675;</span>';
