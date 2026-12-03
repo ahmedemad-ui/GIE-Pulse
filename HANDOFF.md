@@ -158,3 +158,7 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - **Android**: Google sign-in plugin patched at build (real token refresh + all scopes); expired token → sign in again instead of "offline"; the bar now says no internet vs server vs sign-in, with the error text.
 - Pulse Voice: "who made you" → "القائد العظيم المغوار أحمد عماد".
 - Backend deployed as Version 10. Pushing backend code: the browser carries the GitHub raw text over in `window.name`, checked by SHA-256 before `monaco…setValue`.
+
+## 0.9.5 (3 Dec 2026)
+- Management report email: short letter + key figures + load per person table; PDF always attached (clear file name).
+- Pulse Voice: reports always go via send_report (PDF); send_email refuses report content; recipients resolve from team, recent recipients and Gmail contacts (managers outside the team, e.g. Tarek).

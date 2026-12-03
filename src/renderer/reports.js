@@ -77,19 +77,36 @@ async function makeReport(mode, quiet) {
   if (mode === 'save') { const res = await window.pulse.reportPdf({ html, fileName, action: 'save' }); if (res && res.saved) toast('Saved: ' + res.saved); return; }
   const res = await window.pulse.reportPdf({ html, fileName, action: 'base64' });
   const to = R.to.split(',').map((x) => x.trim()).filter(Boolean);
-  const who = stats.person ? firstName(stats.person) : 'the team';
-  const body = letterHtml([
-    esc(dear(to)),
-    `Please find attached the workload report for <b>${esc(stats.title)}</b>, covering ${esc(stats.period)}.`,
-    stats.person
-      ? `In short, ${esc(who)} put in ${esc(stats.hours)} hours of work over ${esc(plural(stats.weeks, 'week'))}, which is ${esc(stats.used)}% of the available time. ${esc(plural(stats.done, 'task'))} ${stats.done === 1 ? 'was' : 'were'} delivered${stats.done ? ', ' + esc(stats.onPlan) + '% of them within the planned time' : ''}.`
-      : `In short, the team put in ${esc(stats.hours)} hours of work over ${esc(plural(stats.weeks, 'week'))}, about ${esc(stats.fte)} full working weeks, using ${esc(stats.used)}% of the available capacity. ${esc(plural(stats.done, 'task'))} ${stats.done === 1 ? 'was' : 'were'} delivered${stats.done ? ', ' + esc(stats.onPlan) + '% of them within the planned time' : ''}.`,
-    stats.unseen >= 20 ? `Around ${esc(stats.unseen)}% of the time went to meetings and urgent work outside the planned tasks, which is worth keeping in mind when reading the numbers.` : '',
-    (R.note || '').trim() ? `<span dir="auto" style="white-space:pre-wrap">${esc(R.note.trim())}</span>` : '',
-    `The attached report has the full picture on one page. I am happy to go through it with you if anything needs more detail.`
-  ]);
+  const body = reportLetter(stats, to, R.note, fileName);
   await sendMail({ to: to.join(','), subject: 'Workload report · ' + stats.title + ' · ' + stats.period, html: body, pdfBase64: res.base64, pdfName: fileName });
   toast(S.viewAs ? 'Demo view — a test copy came to your inbox' : 'Sent to ' + to.map(nameForEmail).join(', '));
+}
+
+// The email that carries the PDF: a short letter, the key figures, and each person's load — clear enough to read without opening the file.
+function reportLetter(st, to, note, fileName) {
+  const cell = 'padding:7px 10px;border:1px solid #E3E1DA;vertical-align:top';
+  const kpi = (label, big, small) => `<td style="${cell};width:25%"><div style="font-size:11px;color:#6B7370;text-transform:uppercase;letter-spacing:.04em">${label}</div><div style="font-size:20px;font-weight:bold;color:#14201E;margin:2px 0">${big}</div><div style="font-size:12px;color:#4A524F">${small}</div></td>`;
+  const delivered = st.done ? (st.done - st.longer) + ' of ' + st.done + ' tasks' : 'no tasks delivered';
+  const kpis = `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px;margin:4px 0 6px;font-family:Calibri,'Segoe UI',Arial,sans-serif"><tr>
+    ${kpi('Utilization', st.used + '%', esc(st.hours) + ' h worked of ' + esc(st.capAll) + ' h available')}
+    ${kpi('Tasks delivered', st.done, st.done ? esc(st.onPlan) + '% within planned hours' : '—')}
+    ${kpi('Within planned hours', st.done ? st.onPlan + '%' : '—', delivered)}
+    ${kpi('Outside planned tasks', st.unseen + '%', 'meetings + unplanned work')}</tr></table>`;
+  const people = st.rows.length > 1 || !st.person ? `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px;font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:13.5px">
+    <tr>${['Person', 'Hours worked / available', 'Utilization', 'Status'].map((h, i) => `<th style="text-align:${i ? 'right' : 'left'};padding:6px 10px;border-bottom:2px solid #14201E;font-size:11.5px;color:#4A524F;text-transform:uppercase;letter-spacing:.04em">${h}</th>`).join('')}</tr>
+    ${st.rows.map((r) => `<tr><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA"><b>${esc(r.name)}</b><br><span style="color:#6B7370;font-size:12px">${esc(r.role)}</span></td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right">${esc(r.hours)} / ${esc(r.cap)} h</td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right;font-weight:bold">${r.pc}%</td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right;color:${r.word[1]};font-weight:bold">${r.word[0]}</td></tr>`).join('')}</table>` : '';
+  const lead = st.person
+    ? `Please find attached, as a PDF, the workload report for <b>${esc(st.person)}</b> covering <b>${esc(st.period)}</b> (${plural(st.weeks, 'week')}). ${esc(firstName(st.person))} worked <b>${esc(st.hours)} of ${esc(st.capAll)} available hours (${st.used}%)</b> — <span style="color:${st.usedWord[1]};font-weight:bold">${st.usedWord[0].toLowerCase()}</span>.`
+    : `Please find attached, as a PDF, the workload report for <b>${esc(st.title)}</b> covering <b>${esc(st.period)}</b> (${plural(st.weeks, 'week')}). Together they worked <b>${esc(st.hours)} of ${esc(st.capAll)} available hours (${st.used}%)</b>, about ${esc(st.fte)} full working weeks.`;
+  return letterHtml([
+    esc(dear(to)),
+    lead,
+    'Key figures:' + kpis,
+    people ? 'Load per person:' + people : '',
+    (note || '').trim() ? `<span dir="auto" style="white-space:pre-wrap">${esc(note.trim())}</span>` : '',
+    `<span style="color:#4A524F;font-size:13px">How the figures are calculated: utilization = hours worked ÷ hours available (8 h × working days, minus approved leave). Hours worked = agreed task sizes (easy 1 h, medium 3 h, hard 6 h, very large 10 h; actual hours when a task ran longer) + meetings from Google Calendar + logged unplanned work + business development time. Status: has room under 70%, well loaded 70–89%, full 90–100%, overloaded above 100%.</span>`,
+    `The attached PDF (<i>${esc(fileName)}</i>) has the full picture on one page: where the hours went, load per person, the weekly trend and hours by project. I am happy to walk you through it.`
+  ]);
 }
 
 function reportHTML(data) {
@@ -210,8 +227,9 @@ function reportHTML(data) {
     </div>
     <div class="foot"><span style="font-family:'Segoe UI';font-style:italic">${esc(st.tagline || 'Every hour, accounted for.')}</span><span class="num" style="letter-spacing:.14em">GIE PULSE</span></div>
   </div></body></html>`;
-  const fileName = 'GIE-Pulse_' + title.replace(/\s+/g, '-') + '_' + weeks[0] + '.pdf';
-  return { html, title: title + ' · ' + period, fileName, stats: { title, period, person: person ? person.name : '', hours, fte, used, done: done.length, onPlan, unseen: hidden, weeks: n } };
+  const fileName = 'GIE-Pulse_Workload-Report_' + title.replace(/[^A-Za-z0-9\u0600-\u06FF]+/g, '-').replace(/^-|-$/g, '') + '_' + weeks[0] + '_to_' + addDays(weeks[n - 1], 6) + '.pdf';
+  const rows = sorted.map((p) => { const pc = pcOf(p); return { name: p.name, role: roleOf(p), hours: sum(p, 'total'), cap: r1(span(p).reduce((a, x) => a + (Number(x.capacity) || cap), 0)), pc, word: word(pc) }; });
+  return { html, title: title + ' · ' + period, fileName, stats: { title, period, person: person ? person.name : '', hours, capAll, fte, used, usedWord: pw, done: done.length, longer: longer.length, onPlan, unseen: hidden, weeks: n, rows } };
 }
 
 /* ---------- dates ---------- */

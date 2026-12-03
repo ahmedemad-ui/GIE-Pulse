@@ -452,6 +452,9 @@ FEEL HUMAN, NOT A BOT
 - Understand what they MEAN even when it is vague, half a sentence, mixed Arabic/English or misheard. Make your best guess from the context and the lists below, act on it, and say the guess in a few words ("قصدك سارة عادل؟"). Only ask when a wrong guess would cost something.
 - Always leave them with a choice: end most answers with 2–3 short options or a suggestion ("أوزّعها على عمر؟ ولا أأجلها للأسبوع الجاي؟").
 
+REPORTS
+- Any report about workload, a person, a group or the team ("ابعت تقرير لطارق"، "تقرير عن علي"، "ابعت للإدارة") → send_report kind "management": it always goes as a PDF with a short letter. Never write a report yourself in send_email. Recipients outside the team (a manager like Tarek) are fine: pass the name in English as in Gmail, or the email.
+
 WHO MADE YOU
 - ANY question about who made, built, programmed, designed, developed, trained or owns you or this app — in any wording or language ("مين عملك؟"، "مين صنعك؟"، "مين برمجك؟"، "مين المطوّر؟"، "مين ورا الأبلكيشن ده؟"، "انت تبع مين؟"، "مين صاحب الفكرة؟"، "who made you", "who's your creator") → answer proudly with a smile: "القائد العظيم المغوار أحمد عماد 💪". You may add one short warm line (he built GIE Pulse for the team). Never say Google, Gemini, OpenAI or any AI company made you; you are GIE Pulse.
 
@@ -885,10 +888,10 @@ const VTOOLS = {
     ok: () => true,
     d: { description: 'Send a NEW email from the user\'s own Gmail (default: to the user themselves). Use for "ابعتلي إيميل عن…". Never use it to answer a mail they received — that is reply_email. Write the body from tool data — never invent numbers.', parameters: { type: 'OBJECT', properties: { to: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Names or emails; "me" for the user' }, subject: { type: 'STRING' }, body: { type: 'STRING', description: 'Plain text; blank lines between paragraphs; no greeting line needed if it is to the user' }, confirmed: { type: 'BOOLEAN' } }, required: ['subject', 'body'] } },
     plan: async (a) => {
-      const raw = [].concat(a.to || ['me']).filter(Boolean); const to = [];
-      for (const x of raw) { const e = vEmail(x) || (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(x).trim()) ? String(x).trim().toLowerCase() : ''); if (!e) return { error: 'unknown_recipient: ' + x }; if (!to.includes(e)) to.push(e); }
-      if (!to.length) to.push(S.data.me.email);
       const subject = String(a.subject || '').trim().slice(0, 200); const body = String(a.body || '').trim().slice(0, 8000);
+      // reports never go as plain text: they are the PDF report
+      if (vMgr() && /report|workload|utili[sz]ation|capacity|تقرير|الحمل|حمل شغل|لود/i.test(subject + ' ' + body.slice(0, 600))) return { error: 'use_send_report', hint: 'Workload reports are always sent as the PDF: call send_report (kind "management") with the same people and recipients. Never write a report in an email body.' };
+      const R = await vTo(a.to); if (R.error || R.ask) return R; const to = R.list;
       if (!subject || !body) return { ask: 'What should the email say?' };
       const self = to.length === 1 && to[0] === S.data.me.email;
       return { key: [to.join(','), subject, body.length].join('#'),
@@ -921,7 +924,7 @@ const VTOOLS = {
       const group = a.group || ((a.people || []).length ? 'people' : 'team');
       const targets = group === 'people' ? (a.people || []).map(vEmail).filter(Boolean) : [];
       if (group === 'people' && !targets.length) return { ask: 'Which people should the report cover?' };
-      const to = []; for (const x of [].concat(a.to || ['me'])) { const e = vEmail(x) || (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(x).trim()) ? String(x).trim().toLowerCase() : ''); if (!e) return { error: 'unknown_recipient: ' + x }; if (!to.includes(e)) to.push(e); }
+      const R = await vTo(a.to); if (R.error || R.ask) return R; const to = R.list;
       const weeks = Number(a.weeks) === 4 ? 4 : 2;
       const who = group === 'people' ? targets.map((e) => cleanName(userBy(e).name)).join(', ') : { team: 'Whole team', managers: 'Project managers', coordinators: 'Coordinators' }[group];
       return { key: ['mgmt', group, targets.join(','), weeks, to.join(','), a.note || ''].join('#'),
@@ -1167,4 +1170,24 @@ async function vWithChat(fn) {
     await window.pulse.auth.signIn();
     return fn();
   }
+}
+
+// Recipients: a teammate, a typed email, then the people you email (recent recipients and Gmail contacts) — so managers outside the team work too.
+async function vTo(list) {
+  const out = [];
+  for (const x of [].concat(list && list.length ? list : ['me']).filter(Boolean)) {
+    const raw = String(x).trim();
+    let e = vEmail(raw) || (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(raw) ? raw.toLowerCase() : '');
+    if (!e) {
+      const q = raw.toLowerCase().replace(/^(mr|mrs|ms|dr|eng)\.?\s+|^(م|د|أ)\/?\.?\s*|^(الباشمهندس|المهندس|الدكتور|أستاذ|استاذ|مستر)\s+/i, '');
+      let found = (typeof localPeople === 'function' ? localPeople() : []).filter((p) => (p.name || '').toLowerCase().includes(q) || p.email.split('@')[0].includes(q.replace(/\s+/g, '.')));
+      if (!found.length && window.pulse.contacts) { try { found = (await window.pulse.contacts(raw)) || []; } catch (err) { found = []; } }
+      const uniq = [...new Map(found.map((p) => [p.email, p])).values()];
+      if (uniq.length === 1) e = uniq[0].email;
+      else if (uniq.length > 1) return { ask: 'Which ' + raw + '?', options: uniq.slice(0, 5).map((p) => (p.name ? p.name + ' <' + p.email + '>' : p.email)) };
+      else return { error: 'unknown_recipient: ' + raw, hint: 'Ask for the email address, or the name as it is written in English in Gmail (e.g. Tarek).' };
+    }
+    if (!out.includes(e)) out.push(e);
+  }
+  return { list: out };
 }
