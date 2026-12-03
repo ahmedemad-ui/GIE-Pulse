@@ -983,18 +983,18 @@ function weeklySummary_(to, sentBy, includeDemo) {
   // ---- team table: one row per person, the numbers the head reads first
   const teamRows = people.map((p) => '<tr>'
     + '<td style="padding:7px 8px 7px 0;border-bottom:1px solid #ECEAE3"><b style="font-size:12px">' + e_(p.name) + '</b>' + (p.demo ? ' <span style="font-size:8.5px;color:#8A928F">demo</span>' : '') + '<div style="font-size:9.5px;color:#6E7874">' + e_(p.title) + '</div></td>'
-    + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;width:34%">' + loadBar_(p.weekPct, 7) + '</td>'
+    + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;width:34%">' + loadBar_(p.weekPct) + '</td>'
     + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;text-align:right;white-space:nowrap"><b style="font-size:14px">' + p.weekPct + '%</b><div style="font-size:9.5px;color:#6E7874">' + r1(p.weekHours) + ' of ' + r1(p.sum.capacity) + ' h</div></td>'
     + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;text-align:right;white-space:nowrap"><b style="font-size:13px">' + (p.assigned ? p.donePct + '%' : '—') + '</b><div style="font-size:9.5px;color:#6E7874">' + p.done.length + ' of ' + p.assigned + ' tasks</div></td>'
     + '<td style="padding:7px 0 7px 8px;border-bottom:1px solid #ECEAE3;text-align:right">' + statusChip_(p.weekPct) + '</td></tr>').join('');
   const html = '<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;color:#14201E;margin:0">'
-    + '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse"><tr><td bgcolor="#0E1817" style="background:#0E1817;color:#EEF1E9;padding:22px 30px"><div style="font-size:10.5px;letter-spacing:3px;color:#C9F26A;font-weight:bold">GIE PULSE · WEEKLY SUMMARY</div>'
-    + '<div style="font-size:24px;font-weight:bold;margin-top:8px;color:#EEF1E9">PMO team · week of ' + fmt(week) + '</div><div style="font-size:11px;color:#93A19C;margin-top:2px">' + today + ' · ' + people.length + ' people</div></td></tr></table>'
+    + '<div style="padding:22px 30px 12px;border-bottom:3px solid #9CC43A"><div style="font-size:10.5px;letter-spacing:3px;color:#5E7F12;font-weight:bold">GIE PULSE · WEEKLY SUMMARY</div>'
+    + '<div style="font-size:24px;font-weight:bold;margin-top:6px;color:#14201E">PMO team · week of ' + fmt(week) + '</div><div style="font-size:11px;color:#6E7874;margin-top:2px">' + today + ' · ' + people.length + ' people</div></div>'
     + '<div style="padding:16px 30px 6px">'
     + '<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr>'
     + [['Average load this week', avg + '%', 'hours of work ÷ hours available'], ['Over a full week', overL.length + ' of ' + people.length, 'people above 100%'], ['Tasks done', doneN, 'closed this week'], ['Still on the plate', plateN, 'open or waiting']].map((x) => '<td style="border:1px solid #E5E3DB;padding:8px 10px;width:25%;vertical-align:top"><div style="font-size:9px;color:#6E7874;letter-spacing:.5px">' + x[0].toUpperCase() + '</div><div style="font-size:20px;font-weight:bold;margin:2px 0">' + x[1] + '</div><div style="font-size:9px;color:#8A928F">' + x[2] + '</div></td>').join('<td style="width:8px"></td>')
     + '</tr></table>'
-    + '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr><td bgcolor="#F4F2EB" style="background:#F4F2EB;padding:9px 14px;font-size:11px;line-height:1.65"><b style="font-size:9.5px;letter-spacing:1.5px;color:#3F4B48">WORTH A LOOK</b>' + notes.map((n) => '<div>&#8594; ' + n + '</div>').join('') + '</td></tr></table>'
+    + '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr><td bgcolor="#F4F2EB" style="background:#F4F2EB;border:1px solid #E1DED4;padding:9px 14px;font-size:11px;line-height:1.65"><b style="font-size:9.5px;letter-spacing:1.5px;color:#3F4B48">WORTH A LOOK</b>' + notes.map((n) => '<div>&#8594; ' + n + '</div>').join('') + '</td></tr></table>'
     + '<div style="font-size:10px;letter-spacing:1.5px;font-weight:bold;color:#3F4B48;margin-bottom:4px">THE TEAM AT A GLANCE</div>'
     + '<table style="width:100%;border-collapse:collapse"><tr>' + ['Person', 'Load this week', 'Load', 'Tasks done', 'Status'].map((h, i) => '<th style="text-align:' + (i > 1 ? 'right' : 'left') + ';font-size:8.5px;letter-spacing:1px;color:#6E7874;border-bottom:1.5px solid #14201E;padding:4px ' + (i ? '8px' : '0') + '">' + h.toUpperCase() + '</th>').join('') + '</tr>' + teamRows + '</table>'
     + legend_()
@@ -1059,15 +1059,17 @@ function statusChip_(pc) {
   const w = pc > 100 ? ['Overloaded', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Well loaded', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8'];
   return '<span style="font-size:9.5px;font-weight:bold;color:' + w[1] + ';background:' + w[2] + ';border:1px solid ' + w[1] + ';padding:2px 8px;border-radius:9px;white-space:nowrap">' + w[0] + '</span>';
 }
-// A bar with a marked line at 100% (a full week); scale goes to 130%.
-// Built from bgcolor cells with content: the Apps Script PDF converter ignores CSS backgrounds and positioning.
-const barCell_ = (w, color, h) => (w > 0.3 ? '<td bgcolor="' + color + '" width="' + w.toFixed(1) + '%" style="background:' + color + ';width:' + w.toFixed(1) + '%;height:' + h + 'px;padding:0;font-size:' + Math.max(h - 2, 1) + 'px;line-height:' + h + 'px">&nbsp;</td>' : '');
-function loadBar_(pc, h) {
-  const v = Math.max(0, Math.min(pc, 130)); const c = loadColor_(pc);
-  const mark = barCell_(0.9, '#14201E', h + 4);
-  const cells = v <= 100 ? barCell_(v / 1.3, c, h) + barCell_((100 - v) / 1.3, '#E4E1D8', h) + mark + barCell_(30 / 1.3, '#F3F1EB', h)
-    : barCell_(100 / 1.3, c, h) + mark + barCell_((v - 100) / 1.3, c, h) + barCell_((130 - v) / 1.3, '#F3F1EB', h);
-  return '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed"><tr style="vertical-align:middle">' + cells + '</tr></table>';
+// Bars are drawn with coloured block characters: the Apps Script PDF converter drops every background colour,
+// but keeps text colour, so this looks the same in the PDF and in Gmail.
+function blocks_(segs, size) {
+  return '<span style="font-family:Arial,sans-serif;font-size:' + (size || 11) + 'px;line-height:1;letter-spacing:0;white-space:nowrap">'
+    + segs.filter((x) => x[0] > 0).map((x) => '<span style="color:' + x[1] + '">' + new Array(x[0] + 1).join(x[2] || '&#9608;') + '</span>').join('') + '</span>';
+}
+// Load bar: 26 slots of 5% (0–130%), with a black mark at 100% (a full week).
+function loadBar_(pc) {
+  const n = Math.round(Math.max(0, Math.min(pc, 130)) / 5); const c = loadColor_(pc);
+  const mark = [1, '#14201E', '&#9616;'];
+  return blocks_(n <= 20 ? [[n, c], [20 - n, '#E2DFD6'], mark, [6, '#F1EFE9']] : [[20, c], mark, [n - 20, c], [26 - n, '#F1EFE9']], 10);
 }
 function legend_() {
   return '<div style="font-size:9.5px;color:#6E7874;margin-top:8px;line-height:1.6">'
@@ -1083,7 +1085,9 @@ function personBlock_(p, you) {
   const parts = [['Tasks done', s.tasks, '#14201E'], ['Meetings', s.meetings, '#5B8DB8'], ['Outside tasks', s.extra, '#D99A26'], ['Business development', s.bd, '#9DB86A'], ['Event days', s.event, '#E8603C'], ['Still planned', p.plannedLeft, '#C9C6BB']].filter((x) => x[1] > 0);
   const tot = parts.reduce((a, x) => a + x[1], 0) || 1;
   const scale = Math.max(tot, s.capacity || 1);
-  const stack = '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' + parts.map((x) => barCell_(x[1] / scale * 100, x[2], 12)).join('') + (tot < scale ? barCell_((scale - tot) / scale * 100, '#ECEAE3', 12) : '') + '</tr></table>';
+  // 40 slots = the hours available (or the hours worked, if more)
+  let used = 0; const segs = parts.map((x) => { const k = Math.round(x[1] / scale * 40); used += k; return [k, x[2]]; });
+  const stack = blocks_(segs.concat([[Math.max(40 - used, 0), '#E7E4DB']]), 12);
   const mark = (t) => t.status === 'done' ? '<span style="color:#2F7A5B;font-weight:bold">&#10003;</span>'
     : t.status === 'longer' ? '<span style="color:#87570A;font-weight:bold">&#10003;</span>'
     : t.status === 'notdone' ? '<span style="color:#A63A26;font-weight:bold">!</span>' : '<span style="color:#8A928F">&#9675;</span>';
@@ -1105,7 +1109,7 @@ function personBlock_(p, you) {
     + '<div style="font-size:9.5px;color:#3F4B48;margin-top:4px;line-height:1.7">' + parts.map((x) => '<span style="white-space:nowrap;margin-right:10px"><span style="color:' + x[2] + ';font-size:12px">&#9632;</span> ' + x[0] + ' <b>' + r1(x[1]) + ' h</b></span>').join('')
     + (s.leaveDays ? '<span style="white-space:nowrap">· ' + s.leaveDays + ' day' + (s.leaveDays > 1 ? 's' : '') + ' off (available hours lowered)</span>' : '') + '</div>'
     + '<div style="margin:10px 0 4px;font-size:9.5px;letter-spacing:1px;font-weight:bold;color:#3F4B48">PROJECTS &amp; TASKS</div><div style="font-size:10.5px;line-height:1.5">' + projHtml + '</div>'
-    + '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-top:4px"><tr><td bgcolor="' + loadColor_(p.weekPct) + '" width="4" style="width:4px;background:' + loadColor_(p.weekPct) + ';font-size:1px">&nbsp;</td><td bgcolor="#F4F2EB" style="background:#F4F2EB;padding:8px 12px;font-size:11.5px;line-height:1.6"><b style="font-size:9.5px;letter-spacing:1px;color:#3F4B48">SUMMARY</b><div>' + narrative_(p, you) + '</div></td></tr></table>';
+    + '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-top:4px"><tr><td bgcolor="' + loadColor_(p.weekPct) + '" width="4" style="width:4px;background:' + loadColor_(p.weekPct) + ';font-size:1px">&nbsp;</td><td bgcolor="#F4F2EB" style="background:#F4F2EB;border:1px solid #E1DED4;border-left:3px solid ' + loadColor_(p.weekPct) + ';padding:8px 12px;font-size:11.5px;line-height:1.6"><b style="font-size:9.5px;letter-spacing:1px;color:#3F4B48">SUMMARY</b><div>' + narrative_(p, you) + '</div></td></tr></table>';
 }
 // Plain-language summary of the week (no AI guessing: every sentence comes from the numbers).
 function narrative_(p, you) {
