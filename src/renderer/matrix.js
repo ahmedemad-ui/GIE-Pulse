@@ -100,7 +100,8 @@ async function mxClassify(list) {
   items.forEach((t, i) => { const k = JSON.stringify(t); if (MX_CACHE[k]) out[i] = MX_CACHE[k]; else ask.push(i); });
   if (ask.length) {
     let ai = null;
-    try { ai = await api('classifyTasks', { tasks: ask.map((i) => items[i]), today: todayYmd() }); } catch (e) { ai = null; }
+    // the AI gets 12 seconds; after that the careful quick guess is used (the server still finishes and remembers the answer)
+    try { ai = await Promise.race([api('classifyTasks', { tasks: ask.map((i) => items[i]), today: todayYmd() }), new Promise((r) => setTimeout(() => r(null), 12000))]); } catch (e) { ai = null; }
     ask.forEach((i, j) => {
       const r = ai && ai[j] && PRIO[ai[j].q] ? { q: ai[j].q, why: String(ai[j].why || ''), ai: true } : Object.assign(mxGuess(items[i]), { ai: false });
       if (r.ai) MX_CACHE[JSON.stringify(items[i])] = r;

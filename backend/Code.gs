@@ -815,12 +815,20 @@ function eisenhower_(list) {
     const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, urgent: { type: 'BOOLEAN' }, important: { type: 'BOOLEAN' }, q: { type: 'STRING', enum: ['do', 'plan', 'quick', 'later'] }, why: { type: 'STRING' } }, required: ['n', 'urgent', 'important', 'q', 'why'] } } } };
     let ans = null; let lastErr = '';
-    const tries = []; textModels_(key).forEach((m) => { tries.push(m); tries.push(m); }); // each model twice: a 503 is often gone a second later
-    for (let ti = 0; ti < tries.length && !ans; ti++) {
-      const model = tries[ti];
+    // Fast first: the model that answered last time, then the light models; a model that just failed is skipped for 30 min.
+    // UrlFetchApp has no timeout, so at most 3 tries per request (the app shows its own quick guess after 12 s anyway).
+    const good = cache.get('mx_good_model');
+    const order = [good].concat(['models/gemini-flash-lite-latest', 'models/gemini-flash-latest'], textModels_(key))
+      .filter((m, i, a) => m && a.indexOf(m) === i && !cache.get('mx_bad_' + m)).slice(0, 3);
+    for (let ti = 0; ti < order.length && !ans; ti++) {
+      const model = order[ti]; const t0 = Date.now();
       const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + model + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body) });
-      if (res.getResponseCode() !== 200) { lastErr += ' | ' + model.replace('models/', '') + ' ' + res.getResponseCode() + ' ' + String(res.getContentText()).replace(/\s+/g, ' ').slice(0, 140); if (res.getResponseCode() === 503) Utilities.sleep(900); else ti += (ti % 2 === 0 ? 1 : 0); continue; }
-      try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); } catch (e) { lastErr += ' | parse'; }
+      const code = res.getResponseCode();
+      console.log('eisenhower ' + model + ' → ' + code + ' in ' + (Date.now() - t0) + ' ms');
+      if (code !== 200) { lastErr += ' | ' + model.replace('models/', '') + ' ' + code + ' ' + String(res.getContentText()).replace(/\s+/g, ' ').slice(0, 140); cache.put('mx_bad_' + model, '1', 1800); continue; }
+      try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); cache.put('mx_good_model', model, 21600); }
+      catch (e) { lastErr += ' | parse'; }
+      if (Date.now() - t0 > 20000) cache.put('mx_bad_' + model, '1', 900); // answered, but too slow to try first next time
     }
     if (!ans) throw new Error('ai_busy ' + lastErr);
     ask.forEach((i, j) => {
@@ -856,7 +864,7 @@ function textModels_(key) {
 }
 // Run from the editor: shows which model answers and how it sorts a few sample tasks.
 function eisenhowerSelfTest() {
-  CacheService.getScriptCache().remove('text_models');
+  const c = CacheService.getScriptCache(); c.remove('text_models'); c.remove('mx_good_model');
   console.log('Models: ' + textModels_(PropertiesService.getScriptProperties().getProperty('GEMINI_KEY')).join(', '));
   const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return Utilities.formatDate(x, 'Africa/Cairo', 'yyyy-MM-dd'); };
   const sample = [
