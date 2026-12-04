@@ -27,6 +27,24 @@ const SCOPES = [
 ];
 const CHAT_SCOPES = ['https://www.googleapis.com/auth/chat.messages.create', 'https://www.googleapis.com/auth/chat.messages.readonly', 'https://www.googleapis.com/auth/chat.spaces.readonly'];
 
+// Every Google API call goes through this. If Google says the access token is no longer valid (401 —
+// e.g. the sign-in was revoked by another app using the same Google client), get a NEW token right away
+// and try once more, instead of reusing the dead token until it expires. If Google refuses the refresh too,
+// the error says "signin_needed" so the app and Pulse Voice ask for "Sign in again" (never "no permission").
+const _fetch = global.fetch;
+async function fetch(url, opts = {}) {
+  const h = opts.headers || {};
+  const bearer = typeof h.Authorization === 'string' && h.Authorization.startsWith('Bearer ');
+  let r = await _fetch(url, opts);
+  if (r.status !== 401 || !bearer || !tokens || !tokens.refresh_token) return r;
+  tokens.expires_at = 0;
+  let t;
+  try { t = await freshTokens(); } catch (e) { throw new Error('signin_needed: ' + (e.message || 'google')); }
+  r = await _fetch(url, { ...opts, headers: { ...h, Authorization: 'Bearer ' + t.access_token } });
+  if (r.status === 401) { tokens = null; save(); throw new Error('signin_needed: Google refused the sign-in'); }
+  return r;
+}
+
 let tokens = null; // { access_token, refresh_token, id_token, expires_at, email, name }
 
 const tokenFile = () => path.join(app.getPath('userData'), 'session.bin');
@@ -234,6 +252,27 @@ async function calendarEvents(fromIso, toIso) {
   };
   // titles and links are shown only on this computer; the backend receives time + duration totals only
   return { events: counted, totalHours: merged(counted), recurringHours: merged(counted.filter((e) => e.recurring)) };
+}
+
+// Pulse Voice "اجتماعاتي": full details for the user's own ears (title, what it is about, time, who, where, link). Not sent to the backend.
+async function calendarDetails(fromIso, toIso) {
+  const t = await freshTokens();
+  const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+  url.search = new URLSearchParams({ timeMin: fromIso, timeMax: toIso, singleEvents: 'true', orderBy: 'startTime', maxResults: '100', fields: 'items(summary,description,location,start,end,visibility,eventType,recurringEventId,organizer(self,email,displayName),attendees(self,email,displayName,responseStatus,resource),hangoutLink,conferenceData(entryPoints(entryPointType,uri)))' }).toString();
+  const res = await fetch(url, { headers: { Authorization: 'Bearer ' + t.access_token } });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((j.error && j.error.message) || 'calendar_error');
+  return (j.items || []).filter((e) => e.start && e.end && e.eventType !== 'outOfOffice' && e.eventType !== 'focusTime' && e.eventType !== 'workingLocation' && !((e.attendees || []).find((a) => a.self && a.responseStatus === 'declined')))
+    .map((e) => {
+      const me = (e.attendees || []).find((a) => a.self) || {};
+      const people = (e.attendees || []).filter((a) => !a.self && !a.resource).map((a) => a.displayName || String(a.email || '').split('@')[0]);
+      const video = e.hangoutLink || ((e.conferenceData && e.conferenceData.entryPoints) || []).filter((p) => p.entryPointType === 'video').map((p) => p.uri)[0] || '';
+      const about = String(e.description || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 400);
+      return { title: e.summary || '(no title)', start: e.start.dateTime || e.start.date, end: e.end.dateTime || e.end.date, all_day: !e.start.dateTime,
+        about, where: (e.location && !/^https?:/.test(e.location)) ? e.location : '', online: !!video, join: video,
+        organizer: (e.organizer && (e.organizer.self ? 'me' : (e.organizer.displayName || e.organizer.email))) || '', people: people.slice(0, 10), people_count: people.length,
+        my_answer: me.responseStatus || (e.organizer && e.organizer.self ? 'organizer' : ''), recurring: !!e.recurringEventId, private: e.visibility === 'private' };
+    });
 }
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
@@ -450,4 +489,4 @@ async function chatList({ space, hours, max }) {
   }) };
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contactsSearch, chatSend, chatSpaces, chatList, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, calendarDetails, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contactsSearch, chatSend, chatSpaces, chatList, ALLOWED_DOMAINS };

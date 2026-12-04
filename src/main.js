@@ -118,6 +118,7 @@ ipcMain.handle('auth:signIn', async () => google.signIn());
 ipcMain.handle('auth:signOut', async () => google.signOut());
 ipcMain.handle('api:call', async (_e, action, payload) => google.callBackend(action, payload));
 ipcMain.handle('calendar:events', async (_e, fromIso, toIso) => google.calendarEvents(fromIso, toIso));
+ipcMain.handle('calendar:details', async (_e, fromIso, toIso) => google.calendarDetails(fromIso, toIso));
 ipcMain.handle('gmail:sendReport', async (_e, msg) => google.sendMail(msg));
 ipcMain.handle('drive:upload', async (_e, f) => google.driveUpload(f));
 ipcMain.handle('drive:check', async (_e, q) => google.driveCheck(q));

@@ -34,6 +34,18 @@
     await refreshing; return T;
   }
   const auth = async () => ({ Authorization: 'Bearer ' + (await fresh()).accessToken });
+  // Google said the token is dead (401): get a new one and try once more, instead of failing until it expires.
+  const _fetch = window.fetch.bind(window);
+  const fetch = async (url, opts) => {
+    opts = opts || {}; const h = opts.headers || {};
+    let r = await _fetch(url, opts);
+    if (r.status !== 401 || typeof h.Authorization !== 'string' || !T) return r;
+    T.at = 0; T.idToken = ''; save();
+    let t; try { t = await fresh(); } catch (e) { throw Object.assign(new Error('signin_needed'), { auth: true }); }
+    r = await _fetch(url, Object.assign({}, opts, { headers: Object.assign({}, h, { Authorization: 'Bearer ' + t.accessToken }) }));
+    if (r.status === 401) throw Object.assign(new Error('signin_needed'), { auth: true });
+    return r;
+  };
 
   async function backend(action, payload) {
     const t = await fresh();
@@ -51,6 +63,22 @@
   const b64 = (str) => btoa(unescape(encodeURIComponent(str)));
   const b64url = (str) => b64(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+  async function calendarDetails(fromIso, toIso) {
+    const u = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+    u.search = new URLSearchParams({ timeMin: fromIso, timeMax: toIso, singleEvents: 'true', orderBy: 'startTime', maxResults: '100', fields: 'items(summary,description,location,start,end,visibility,eventType,recurringEventId,organizer(self,email,displayName),attendees(self,email,displayName,responseStatus,resource),hangoutLink,conferenceData(entryPoints(entryPointType,uri)))' }).toString();
+    const r = await fetch(u, { headers: await auth() }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.error && j.error.message) || 'calendar_error');
+    return (j.items || []).filter((e) => e.start && e.end && e.eventType !== 'outOfOffice' && e.eventType !== 'focusTime' && e.eventType !== 'workingLocation' && !((e.attendees || []).find((a) => a.self && a.responseStatus === 'declined')))
+    .map((e) => {
+      const me = (e.attendees || []).find((a) => a.self) || {};
+      const people = (e.attendees || []).filter((a) => !a.self && !a.resource).map((a) => a.displayName || String(a.email || '').split('@')[0]);
+      const video = e.hangoutLink || ((e.conferenceData && e.conferenceData.entryPoints) || []).filter((p) => p.entryPointType === 'video').map((p) => p.uri)[0] || '';
+      const about = String(e.description || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 400);
+      return { title: e.summary || '(no title)', start: e.start.dateTime || e.start.date, end: e.end.dateTime || e.end.date, all_day: !e.start.dateTime,
+        about, where: (e.location && !/^https?:/.test(e.location)) ? e.location : '', online: !!video, join: video,
+        organizer: (e.organizer && (e.organizer.self ? 'me' : (e.organizer.displayName || e.organizer.email))) || '', people: people.slice(0, 10), people_count: people.length,
+        my_answer: me.responseStatus || (e.organizer && e.organizer.self ? 'organizer' : ''), recurring: !!e.recurringEventId, private: e.visibility === 'private' };
+    });
+  }
   async function calendar(fromIso, toIso) {
     const u = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
     u.search = new URLSearchParams({ timeMin: fromIso, timeMax: toIso, singleEvents: 'true', orderBy: 'startTime', maxResults: '500' }).toString();
@@ -228,7 +256,7 @@
     chatSend: async ({ space, text, thread }) => { const j = await chatFetch('https://chat.googleapis.com/v1/' + space + '/messages' + (thread ? '?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ text }, thread ? { thread: { name: thread } } : {})) }); return { name: j.name }; },
     chatSpaces: async () => { const j = await chatFetch('https://chat.googleapis.com/v1/spaces?pageSize=200'); return (j.spaces || []).map((x) => ({ name: x.name, title: x.displayName || '', type: x.spaceType || x.type || '', last: x.lastActiveTime || '' })); },
     chatList,
-    api: backend, calendar, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contacts, reportPdf,
+    api: backend, calendar, calendarDetails, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contacts, reportPdf,
     cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
     splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },
     version: async () => CFG.version,

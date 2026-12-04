@@ -143,7 +143,7 @@ function vErrText(e) {
   if (/voice_not_configured/.test(m)) return 'الصوت لسه مش متفعّل على السيرفر (GEMINI_KEY).';
   if (/voice_daily_limit/.test(m)) return 'خلصت عدد جلسات الصوت المسموح النهارده. تقدر تكتب هنا أو تكمل من الشاشة.';
   if (/voice_token_failed|voice_models_failed|voice_no_live_model/.test(m)) return 'خدمة الصوت مش متاحة دلوقتي. جرّب كمان شوية.';
-  if (/signin_needed|expired or revoked|invalid_grant|not_signed_in|bad_token|no_token|stale_id_token/i.test(m)) {
+  if (/signin_needed|expired or revoked|invalid_grant|not_signed_in|bad_token|no_token|stale_id_token|invalid authentication credentials|UNAUTHENTICATED/i.test(m)) {
     if (typeof offlineWhy === 'function') { S.offline = true; offlineWhy(new Error('signin_needed')).then(() => offlineBar()).catch(() => {}); }
     return 'تسجيل الدخول بجوجل محتاج يتجدد. دوس «Sign in again» فوق، وبعدها كلّمني تاني.';
   }
@@ -458,7 +458,13 @@ async function vTools(calls) {
     let res; const T = VTOOLS[c.name];
     const busy = T && T.read && VTOOL_SAY[c.name] ? { who: 'tool', text: VTOOL_SAY[c.name] } : null;
     if (busy) { VO.lines.push(busy); VO.cur = {}; vRender(); }
-    try { res = await vRun(c.name, c.args || {}); } catch (e) { res = { error: String((e && e.message) || e) }; }
+    try { res = await vRun(c.name, c.args || {}); } catch (e) {
+      const m = String((e && e.message) || e);
+      res = /signin_needed|expired or revoked|invalid_grant|invalid authentication credentials|UNAUTHENTICATED|not_signed_in/i.test(m)
+        ? { error: 'google_signin_expired', say: 'قول للمستخدم بالظبط: تسجيل الدخول بجوجل محتاج يتجدد، دوس Sign in again فوق وبعدها نكمل. متقولش إن مفيش صلاحيات.' }
+        : { error: m };
+      if (res.error === 'google_signin_expired') vErrText(e);
+    }
     if (busy) { const i = VO.lines.indexOf(busy); if (i >= 0) VO.lines.splice(i, 1); }
     if (T && T.read && T.viz && res && !res.error) { try { const v = T.viz(res, c.args || {}); if (v) { VO.lines.push(Object.assign({ who: 'viz' }, v)); VO.cur = {}; } } catch (e) { /* the spoken answer still comes */ } }
     vRender();
@@ -540,7 +546,11 @@ GOOGLE CHAT
 - Summarise like a teammate: who said what, what needs an answer from the user first, anything urgent or a deadline. Don't read every message; offer to read one fully or reply.
 - "رد عليه في الشات"، "قوله…"، "اكتب في الجروب إن…" → reply_chat (with the thread and space_id from read_chat when answering a message). It posts from the user's own account, so it needs the confirmation card first like email.
 
+MEETINGS
+- Any question about meetings ("اجتماعاتي"، "عندي إيه النهارده/بكرة"، "الاجتماع الجاي"، "الاجتماع ده عن إيه") → my_meetings right away. Say the time in words, the title, and what it is about. Never say you cannot see the details.
+
 REMINDERS
+- For "بعد دقيقة / كمان ربع ساعة / بعد ساعة" always use set_reminder with in_minutes — never compute the clock yourself. The tool tells you the real time (now_local); trust it over anything above.
 - "فكّرني"، "افتكرلي"، "نبّهني" + something + a time → set_reminder (no confirmation needed). Resolve the time from the calendar above and the current time ("كمان ساعة"، "بكرة الساعة ١١"، "قبل الاجتماع بربع ساعة"). Say back the time in one line. "إيه اللي مفكرني بيه؟" → set_reminder action=list; "الغي التفكير" → action=cancel.
 
 FILES
@@ -648,7 +658,7 @@ function vRoom(hours, except) {
 }
 const vTask = (t) => ({ id: t.id, title: t.title, project: projectLabel(t.projectId), hours: Number(t.actualHours || t.hours) || 0, status: { open: 'open', notdone: 'not done (waiting)', done: 'done', longer: 'done, took longer', dropped: 'dropped' }[t.status] || t.status, priority: prioOf(t), due: t.due || null });
 
-const VTOOL_SAY = { read_chat: 'بقرا الشات…', my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
+const VTOOL_SAY = { my_meetings: 'بفتح الكالندر…', read_chat: 'بقرا الشات…', my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
 const VTOOLS = {
   my_week: {
     ok: vDoer, read: true,
@@ -967,19 +977,46 @@ const VTOOLS = {
     },
     exec: async (p) => { await vWithChat(() => window.pulse.chatSend(p)); return { note: 'posted' }; }
   },
+  my_meetings: {
+    ok: () => !!window.pulse.calendarDetails, read: true,
+    d: { description: 'The user\'s meetings from their Google Calendar with full details: title, what it is about (description), start and end time, who is invited, organizer, place or online link, and whether they accepted. Use for "اجتماعاتي امتى"، "عندي اجتماع النهارده؟"، "الاجتماع الجاي إيه"، "اجتماع بكرة عن إيه". day: today (default), tomorrow, a date YYYY-MM-DD, or "next" = the next meeting from now. days: how many days from that day (default 1, max 7). Say each meeting as: the time in words, the title, and in one short line what it is about and with whom. To remind before a meeting use set_reminder with at.', parameters: { type: 'OBJECT', properties: { day: { type: 'STRING' }, days: { type: 'NUMBER' } } } },
+    viz: (r) => (r.meetings && r.meetings.length ? { kind: 'list', title: 'Meetings', items: r.meetings.map((m) => ['📅', m.title, m.date + ' ' + m.time]) } : null),
+    run: async (a) => {
+      const want = String(a.day || 'today').trim().toLowerCase();
+      let from = new Date(); from.setHours(0, 0, 0, 0); let next = false;
+      if (want === 'tomorrow' || want === 'بكرة') from.setDate(from.getDate() + 1);
+      else if (want === 'next') { next = true; from = new Date(); }
+      else if (/^\d{4}-\d{2}-\d{2}$/.test(want)) from = new Date(want + 'T00:00:00');
+      const days = Math.max(1, Math.min(7, Number(a.days) || (next ? 7 : 1)));
+      const to = new Date(from); to.setDate(to.getDate() + days); if (!next) to.setHours(0, 0, 0, 0);
+      const list = await window.pulse.calendarDetails(from.toISOString(), to.toISOString());
+      const hm = (x) => new Date(x).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      let meetings = list.filter((m) => !m.all_day).map((m) => ({ date: new Date(m.start).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }), time: hm(m.start) + '–' + hm(m.end), starts_in_min: Math.round((Date.parse(m.start) - Date.now()) / 60000),
+        title: m.private ? 'Private meeting' : m.title, about: m.private ? '' : m.about, organizer: m.organizer, people: m.people, people_count: m.people_count, where: m.where, online: m.online, my_answer: m.my_answer, recurring: m.recurring }));
+      if (next) meetings = meetings.filter((m) => m.starts_in_min > -15).slice(0, 1);
+      return { now_local: vNowLocal(), meetings, count: meetings.length, all_day: list.filter((m) => m.all_day).map((m) => m.title) };
+    }
+  },
   set_reminder: {
     ok: () => true, read: true,
-    d: { description: 'Personal reminders ("فكّرني…"). action add (default): text + at (local time "YYYY-MM-DDTHH:MM"). action list: what is coming. action cancel: text words or "all". Pulse pops up and speaks it at that time; on the phone it is also a notification.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['add', 'list', 'cancel'] }, text: { type: 'STRING' }, at: { type: 'STRING' } } } },
+    d: { description: 'Personal reminders ("فكّرني…"). action add (default): text + EITHER in_minutes (for "بعد دقيقة / كمان ربع ساعة / بعد ساعتين" — ALWAYS use in_minutes for anything relative) OR at (local Cairo time "YYYY-MM-DDTHH:MM" for a clock time like "الساعة ١١"). Never guess the clock for relative times. The result has now_local = the real current time. action list: what is coming. action cancel: text words or "all". Pulse pops up and speaks it at that time; on the phone it is also a notification.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['add', 'list', 'cancel'] }, text: { type: 'STRING' }, in_minutes: { type: 'NUMBER', description: 'Minutes from now' }, at: { type: 'STRING' } } } },
     viz: (r) => (r.reminders ? { kind: 'list', title: 'Reminders', items: r.reminders.map((x) => ['⏰', x.text, x.when]) } : null),
     run: async (a) => {
       const act = a.action || 'add';
       if (act === 'list') return { reminders: nRemList().map((x) => ({ when: nWhen(x.at), text: x.text })) };
       if (act === 'cancel') { const n = nRemCancel(String(a.text || 'all')); return { cancelled: n }; }
-      const at = Date.parse(String(a.at || '')); const text = String(a.text || '').trim().slice(0, 200);
-      if (!text) return { ask: 'What should I remind you about?' };
-      if (!at || isNaN(at)) return { ask: 'When?' };
-      if (at < Date.now() - 60000) return { error: 'that_time_has_passed' };
-      const r = nRemAdd(text, at); return { status: 'done', reminder: { text: r.text, when: nWhen(r.at) } };
+      const now_local = vNowLocal(); const text = String(a.text || '').trim().slice(0, 200);
+      if (!text) return { ask: 'What should I remind you about?', now_local };
+      let at = NaN;
+      const mins = Number(a.in_minutes);
+      if (isFinite(mins) && mins > 0) at = Date.now() + Math.round(mins * 60000);
+      else if (a.at) {
+        at = Date.parse(String(a.at));
+        // a clock time that already passed today (e.g. the model used an old clock) → the same time later today / tomorrow, never an endless "too late" loop
+        if (!isNaN(at) && at < Date.now() - 60000) { const d = new Date(at); const fix = new Date(); fix.setHours(d.getHours(), d.getMinutes(), 0, 0); if (fix.getTime() < Date.now()) fix.setTime(fix.getTime() + 12 * 3600000); if (fix.getTime() < Date.now()) fix.setTime(fix.getTime() + 12 * 3600000); at = fix.getTime(); }
+      }
+      if (!at || isNaN(at)) return { ask: 'When?', now_local };
+      const r = nRemAdd(text, at); return { status: 'done', reminder: { text: r.text, when: nWhen(r.at) }, now_local };
     }
   },
   reply_email: {
@@ -1199,6 +1236,7 @@ async function vMailHtml(paras, greet) {
   return `<div style="font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.6;color:#1F2523">${(greet ? [greet] : []).concat(paras).filter(Boolean).map((p) => `<p style="margin:0 0 13px">${p}</p>`).join('')}${close}</div><br><div class="gmail_signature" data-smartmail="gmail_signature">${sig}</div>`;
 }
 
+function vNowLocal() { const d = new Date(); return todayYmd() + ' ' + d.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' (Cairo)'; }
 async function vTodayMeetings() { return vMemo('cal:' + todayYmd(), vTodayMeetings0); }
 async function vTodayMeetings0() {
   const t0 = todayYmd(); let ev = (S.meet && S.meet.events) || [];
