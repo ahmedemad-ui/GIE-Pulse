@@ -1,5 +1,9 @@
 // Limited, explicit API for the renderer (contextIsolation + sandbox).
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer: ipc } = require('electron');
+// Errors crossing IPC arrive as "Error invoking remote method 'api:call': Error: <real reason>" — keep the reason only,
+// so the app can tell a dead sign-in from a network problem.
+const clean = (e) => { const m = String((e && e.message) || e || '').replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, ''); return new Error(m || 'error'); };
+const ipcRenderer = { invoke: (...a) => ipc.invoke(...a).catch((e) => { throw clean(e); }), on: (...a) => ipc.on(...a), send: (...a) => ipc.send(...a), removeListener: (...a) => ipc.removeListener(...a), removeAllListeners: (...a) => ipc.removeAllListeners(...a) };
 
 contextBridge.exposeInMainWorld('pulse', {
   auth: {
@@ -28,6 +32,14 @@ contextBridge.exposeInMainWorld('pulse', {
   },
   splashStatus: (text) => ipcRenderer.invoke('splash:status', text),
   version: () => ipcRenderer.invoke('app:version'),
+  ring: {
+    muted: () => ipcRenderer.invoke('ring:muted'),
+    setMuted: (v) => ipcRenderer.invoke('ring:setMuted', v),
+    notify: (n) => ipcRenderer.invoke('ring:notify', n),
+    visible: () => ipcRenderer.invoke('app:visible'),
+    onMuted: (cb) => ipcRenderer.on('ring:muted', (_e, v) => cb(v)),
+    onOpen: (cb) => ipcRenderer.on('ring:open', (_e, ref) => cb(ref))
+  },
   micAccess: () => ipcRenderer.invoke('voice:mic'),
   onVoiceToggle: (cb) => ipcRenderer.on('voice:toggle', () => cb()),
   onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),

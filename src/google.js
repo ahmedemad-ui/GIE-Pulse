@@ -54,8 +54,16 @@ async function tokenRequest(params) {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: cfg.client_id, client_secret: cfg.client_secret, ...params })
   });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error_description || json.error || 'token_error');
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // Google no longer accepts this sign-in (revoked, expired, password changed, or the OAuth client changed):
+    // forget it and say so plainly, so the app shows "Sign in again" — never "No internet".
+    if (/^(invalid_grant|invalid_client|unauthorized_client|deleted_client)$/.test(json.error || '') && params.grant_type === 'refresh_token') {
+      tokens = null; save();
+      throw new Error('signin_needed: ' + (json.error_description || json.error));
+    }
+    throw new Error(json.error_description || json.error || 'token_error');
+  }
   return json;
 }
 
@@ -133,9 +141,9 @@ function status() {
 }
 
 async function signOut() {
-  if (tokens?.refresh_token) {
-    fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(tokens.refresh_token), { method: 'POST' }).catch(() => {});
-  }
+  // Only forget the sign-in on this device. Never call Google's /revoke: revoking one token ends the WHOLE grant
+  // for this OAuth client — every other app or device signed in with the same client (another GIE app, the same
+  // app on a second computer) would lose its sign-in too ("Token has been expired or revoked").
   tokens = null; save();
   return { signedIn: false };
 }

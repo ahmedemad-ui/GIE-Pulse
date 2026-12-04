@@ -41,7 +41,7 @@ function nShow() {
     <button type="button" class="vn-go">${n.go || 'اسمعه'}</button><button type="button" class="vn-x" aria-label="Later">×</button>`;
   document.body.appendChild(el); requestAnimationFrame(() => el.classList.add('in'));
   const close = () => { el.classList.remove('in'); setTimeout(() => el.remove(), 200); NU.shown = null; setTimeout(nShow, 1500); };
-  el.querySelector('.vn-go').onclick = () => { close(); if (n.onGo) nLink(n.onGo); vOpen(n.intent); };
+  el.querySelector('.vn-go').onclick = () => { close(); if (n.action) return n.action(); if (n.onGo) nLink(n.onGo); vOpen(n.intent); };
   el.querySelector('.vn-x').onclick = close;
   clearTimeout(NU.hideT); NU.hideT = setTimeout(() => { if (NU.shown === n) close(); }, n.stay || 60000);
   // not looking at the app → a system notification too

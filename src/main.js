@@ -1,19 +1,20 @@
 // GIE Pulse — main process
 // Splash first, main window loads hidden, then fades in. Single instance. Auto-update.
-const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences, globalShortcut, Tray, Menu, Notification, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const google = require('./google');
 
 let splash = null;
 let win = null;
+let tray = null;
+let quitting = false;
+const startHidden = process.argv.includes('--hidden') || (process.platform === 'darwin' && (() => { try { return app.getLoginItemSettings().wasOpenedAsHidden; } catch { return false; } })()); // the window's X only hides it; the app ends only from Quit (tray menu or Cmd/Ctrl+Q)
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
-  });
+  app.on('second-instance', () => showWin());
 }
 
 function createSplash() {
@@ -35,6 +36,42 @@ function setSplashStatus(text) {
   }
 }
 
+function showWin() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+
+// ---------- tray + ring settings ----------
+const prefFile = () => path.join(app.getPath('userData'), 'prefs.json');
+const prefs = () => { try { return JSON.parse(fs.readFileSync(prefFile(), 'utf8')); } catch { return {}; } };
+const setPref = (k, v) => { const p = prefs(); p[k] = v; try { fs.writeFileSync(prefFile(), JSON.stringify(p)); } catch { /* ignore */ } };
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Open GIE Pulse · افتح', click: showWin },
+    { label: 'Mute the ring · اكتم الرنة', type: 'checkbox', checked: !!prefs().ringMuted, click: (m) => { setPref('ringMuted', m.checked); if (win) win.webContents.send('ring:muted', m.checked); } },
+    { type: 'separator' },
+    { label: 'Quit GIE Pulse · اقفل خالص', click: () => { quitting = true; app.quit(); } }
+  ]);
+}
+function createTray() {
+  try {
+    const img = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
+    tray = new Tray(img.resize({ width: process.platform === 'darwin' ? 18 : 16, height: process.platform === 'darwin' ? 18 : 16 }));
+    tray.setToolTip('GIE Pulse');
+    tray.setContextMenu(trayMenu());
+    if (process.platform !== 'darwin') tray.on('click', showWin);
+  } catch (e) { /* no tray on this system: the window just stays */ }
+}
+ipcMain.handle('ring:muted', () => !!prefs().ringMuted);
+ipcMain.handle('ring:setMuted', (_e, v) => { setPref('ringMuted', !!v); if (tray) tray.setContextMenu(trayMenu()); return !!v; });
+// A system notification from the ring; clicking it brings the app back and opens what it is about.
+ipcMain.handle('ring:notify', (_e, n) => {
+  try {
+    if (!Notification.isSupported()) return false;
+    const x = new Notification({ title: String(n.title || 'GIE Pulse').slice(0, 120), body: String(n.body || '').slice(0, 240), silent: true });
+    x.on('click', () => { showWin(); if (win) win.webContents.send('ring:open', n.ref || ''); });
+    x.show(); return true;
+  } catch (e) { return false; }
+});
+ipcMain.handle('app:visible', () => !!(win && win.isVisible() && !win.isMinimized()));
+
 function createMain() {
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 980, minHeight: 640, show: false,
@@ -42,17 +79,20 @@ function createMain() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
-      autoplayPolicy: 'no-user-gesture-required' // Pulse Voice plays its answer right away
+      autoplayPolicy: 'no-user-gesture-required', // Pulse Voice plays its answer right away
+      backgroundThrottling: false // keeps asking for new tasks every minute while it sits in the tray
     }
   });
   win.removeMenu();
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } }); // X = keep running in the tray
+
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   win.once('ready-to-show', () => setTimeout(revealMain, Math.max(0, SPLASH_MIN - (Date.now() - splashAt))));
 }
 function revealMain() {
   {
-    win.show();
+    if (!startHidden) win.show();
     if (splash && !splash.isDestroyed()) {
       splash.setOpacity(1);
       let o = 1;
@@ -147,7 +187,7 @@ function setupUpdater() {
   autoUpdater.checkForUpdates().catch(() => {});
   setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 60 * 60 * 1000);
   ipcMain.removeHandler('update:install');
-  ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
+  ipcMain.handle('update:install', () => { quitting = true; autoUpdater.quitAndInstall(); });
 }
 
 // Pulse Voice from anywhere: Ctrl/⌘ + Shift + Space brings the app to the front and opens (or closes) the voice panel.
@@ -161,13 +201,17 @@ function voiceShortcut() {
     });
   } catch (e) { /* another app owns it: the in-app shortcut still works */ }
 }
+app.on('before-quit', () => { quitting = true; }); // Cmd+Q, the Dock's Quit, shutdown, an update
 app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) { /* ignore */ } });
 
 app.whenReady().then(() => {
   voiceShortcut();
-  createSplash();
+  createTray();
+  // starts with the computer (hidden in the tray when started that way)
+  if (app.isPackaged) { try { app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--hidden'] }); } catch (e) { /* ignore */ } }
+  if (!startHidden) createSplash();
   createMain();
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMain(); });
+app.on('activate', () => { if (win && !win.isDestroyed()) showWin(); else if (BrowserWindow.getAllWindows().length === 0) createMain(); });

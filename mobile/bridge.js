@@ -30,7 +30,7 @@
     // refresh() gives a fresh id token now (patched plugin); if it still comes back expired, sign in again (no loop of "offline")
     const stale = (t) => ((jwt(t || '').exp || 0) * 1000) - Date.now() < 60000;
     if (!refreshing) refreshing = GA.refresh().then((r) => { T.accessToken = r.accessToken || T.accessToken; if (r.idToken) T.idToken = r.idToken; T.at = Date.now(); save(); if (stale(T.idToken)) throw new Error('stale_id_token'); })
-      .catch(async () => { const r = await GA.signIn(); take(r); }).finally(() => { refreshing = null; });
+      .catch(async () => { try { const r = await GA.signIn(); take(r); } catch (e) { throw Object.assign(new Error('signin_needed: ' + ((e && e.message) || 'google')), { auth: true }); } }).finally(() => { refreshing = null; });
     await refreshing; return T;
   }
   const auth = async () => ({ Authorization: 'Bearer ' + (await fresh()).accessToken });
@@ -244,6 +244,20 @@
     },
     notifyCancel: async (id) => { const LN = P.LocalNotifications; if (LN) await LN.cancel({ notifications: [{ id: Number(id) % 2147483647 }] }); return true; },
     onNotifyTap: (cb) => { const LN = P.LocalNotifications; if (LN) LN.addListener('localNotificationActionPerformed', (e) => cb((e && e.notification && e.notification.extra) || {})); },
+    // the ring: a notification with sound for something new (while the app is running or in the background)
+    ring: {
+      muted: async () => { try { return localStorage.getItem('gp_ring_muted') === '1'; } catch (e) { return false; } },
+      setMuted: async (v) => { try { localStorage.setItem('gp_ring_muted', v ? '1' : '0'); } catch (e) { /* ignore */ } return !!v; },
+      visible: async () => document.visibilityState === 'visible',
+      notify: async (n) => {
+        const LN = P.LocalNotifications; if (!LN) return false;
+        try { const q = await LN.checkPermissions(); if (q.display !== 'granted') { const r = await LN.requestPermissions(); if (r.display !== 'granted') return false; } } catch (e) { return false; }
+        await LN.schedule({ notifications: [{ id: (Date.now() % 2000000000), title: String(n.title || 'GIE Pulse').slice(0, 120), body: String(n.body || '').slice(0, 240), extra: { ringRef: n.ref || '' }, smallIcon: 'ic_stat_pulse', iconColor: '#C9F26A' }] });
+        return true;
+      },
+      onMuted: () => {},
+      onOpen: (cb) => { const LN = P.LocalNotifications; if (LN) LN.addListener('localNotificationActionPerformed', (e) => { const x = (e && e.notification && e.notification.extra) || {}; if (x.ringRef !== undefined) cb(x.ringRef); }); }
+    },
     // the home-screen widget reads these (Android SharedPreferences "CapacitorStorage")
     widgetData: async (d) => { const PR = P.Preferences; if (!PR) return false; await PR.set({ key: 'pulse_widget', value: JSON.stringify(d) }); return true; }
   };

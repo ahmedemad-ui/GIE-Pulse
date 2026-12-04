@@ -153,7 +153,7 @@ function offlineBar() {
 async function offlineWhy(e) {
   const m = String((e && e.message) || e || '');
   S.offErr = m;
-  if ((e && e.auth) || /signin_needed|bad_token|no_token|not_signed_in|wrong_audience|stale_id_token|canceled the sign-in/i.test(m)) { S.offWhy = 'auth'; return S.offWhy; }
+  if ((e && e.auth) || /signin_needed|bad_token|no_token|not_signed_in|wrong_audience|stale_id_token|canceled the sign-in|expired or revoked|invalid_grant|invalid_client|deleted_client|unauthorized_client/i.test(m)) { S.offWhy = 'auth'; return S.offWhy; }
   const ping = (u) => Promise.race([fetch(u, { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 6000))]);
   const net = (await ping('https://www.gstatic.com/generate_204')) || (await ping('https://www.google.com/generate_204'));
   S.offWhy = net ? 'server' : 'nonet';
@@ -230,6 +230,7 @@ function showApp() {
   render();
   if (typeof voiceButton === 'function') voiceButton();
   if (typeof nStart === 'function') nStart();
+  if (typeof rgStart === 'function') rgStart();
   if (typeof nWidget === 'function') nWidget();
   offlineBar();
 }

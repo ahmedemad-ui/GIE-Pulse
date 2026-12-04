@@ -198,6 +198,8 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const who = verify_(body.idToken);
+    // the devices ask every minute "anything new for me?" — answered from the cache only, never the sheet
+    if (body.action === 'ping') return json_({ ok: true, data: ringSince_(who.email, Number((body.payload || {}).since) || 0) });
     let user = getUser_(who.email, who);
     if (body.action === 'load' && user.is('superadmin')) ensureSummaryTrigger_();
     // super admin can preview the app as someone else (demo / presentations). Never creates users.
@@ -211,6 +213,7 @@ function doPost(e) {
     if (!fn) throw new Error('unknown_action');
     const payload = body.payload || {};
     let data = fn(user, payload);
+    if (body.action === 'load' && data && typeof data === 'object') { data.seenTasks = seenMap_(user.email); data.ringSeq = ringGet_(user.email).seq; }
     if (payload._withLoad && body.action !== 'load') data = { result: data, load: ACTIONS.load(user) };
     return json_({ ok: true, data });
   } catch (err) {
@@ -468,6 +471,15 @@ const ACTIONS = {
     return out;
   },
 
+  // The person opened their tasks: the one who assigned them sees a small "seen" mark.
+  tasksSeen(user, p) {
+    const ids = (Array.isArray(p.ids) ? p.ids : []).slice(0, 60).map(String); if (!ids.length) return 0;
+    const mine = rows_('Tasks').filter((t) => ids.indexOf(String(t.id)) >= 0 && String(t.assignee).toLowerCase() === user.email && String(t.createdBy).toLowerCase() !== user.email);
+    const by = {}; mine.forEach((t) => { const c = String(t.createdBy).toLowerCase(); (by[c] = by[c] || []).push(t.id); });
+    Object.keys(by).forEach((c) => seenAdd_(c, by[c]));
+    return mine.length;
+  },
+
   markSeen(user) { update_('Users', user._row, { lastSeen: new Date().toISOString() }); return true; },
 
   createProject(user, p) {
@@ -486,6 +498,7 @@ const ACTIONS = {
     const prio = PRIO_KEYS.indexOf(t.priority) >= 0 ? t.priority : 'plan';
     const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '' });
     if (t.estimateReason) append_('EstimateLog', { taskId: task.id, from: s.sizes[t.size], to: hours, by: user.email, reason: t.estimateReason, at: new Date().toISOString() });
+    if (!self) { try { ringAdd_(task.assignee, { kind: 'task', title: user.name, body: task.title, ref: task.id }); } catch (e) { /* extra */ } }
     return task;
   },
 
@@ -930,6 +943,7 @@ function voiceSelfTest() {
 function heads_() { return rows_('Users').filter((u) => /(^|,)\s*head\s*(,|$)/.test(String(u.roles))).map((u) => String(u.email).toLowerCase()); }
 function notify_(email, title, body, kind, refId) {
   append_('Notifications', { id: uid_(), email: String(email).toLowerCase(), title, body, kind, refId: refId || '', createdAt: new Date().toISOString(), read: false });
+  try { ringAdd_(email, { kind: kind || 'note', title, body, ref: refId || '' }); } catch (e) { /* the ring is extra, never block */ }
 }
 function casualUsed_(email, leaves) {
   const y = new Date().getFullYear();
@@ -945,7 +959,54 @@ function installDigest() {
   ScriptApp.newTrigger('weeklySummary').timeBased().onWeekDay(ScriptApp.WeekDay.WEDNESDAY).atHour(20).nearMinute(0).inTimezone('Africa/Cairo').create();
 }
 // Makes sure the Wednesday trigger exists (added automatically the first time the super admin opens the app).
+// ---------- Ring: "something new for you" (a task given to you, a request, a decision, a task due tomorrow) ----------
+// Kept per person (last 15) in Script Properties + Cache; devices ask with 'ping' every minute and ring.
+function ringGet_(email) {
+  const key = 'ring_' + String(email).toLowerCase(); const c = CacheService.getScriptCache();
+  const hit = c.get(key); if (hit) { try { return JSON.parse(hit); } catch (e) { /* fall through */ } }
+  let st = null; try { st = JSON.parse(PropertiesService.getScriptProperties().getProperty(key) || 'null'); } catch (e) { st = null; }
+  st = st || { seq: 0, items: [] }; c.put(key, JSON.stringify(st), 21600); return st;
+}
+function ringAdd_(email, ev) {
+  email = String(email || '').toLowerCase(); if (!email) return;
+  const lock = LockService.getScriptLock(); try { lock.waitLock(8000); } catch (e) { /* go on */ }
+  try {
+    const key = 'ring_' + email; let st = null;
+    try { st = JSON.parse(PropertiesService.getScriptProperties().getProperty(key) || 'null'); } catch (e) { st = null; }
+    st = st || { seq: 0, items: [] }; st.seq++;
+    st.items.push({ n: st.seq, at: new Date().toISOString(), kind: ev.kind || 'note', title: String(ev.title || '').slice(0, 120), body: String(ev.body || '').slice(0, 160), ref: String(ev.ref || '') });
+    st.items = st.items.slice(-15);
+    const txt = JSON.stringify(st); PropertiesService.getScriptProperties().setProperty(key, txt); CacheService.getScriptCache().put(key, txt, 21600);
+  } finally { try { lock.releaseLock(); } catch (e) { /* ignore */ } }
+}
+function ringSince_(email, since) { const st = ringGet_(email); return { seq: st.seq, items: st.items.filter((i) => i.n > since) }; }
+function seenMap_(creator) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('seen_' + String(creator).toLowerCase()) || '{}'); } catch (e) { return {}; } }
+function seenAdd_(creator, ids) {
+  const key = 'seen_' + String(creator).toLowerCase(); const m = seenMap_(creator); const now = new Date().toISOString(); let ch = false;
+  ids.forEach((id) => { if (!m[id]) { m[id] = now; ch = true; } });
+  if (!ch) return; const keys = Object.keys(m); if (keys.length > 300) keys.sort((a, b) => (m[a] < m[b] ? -1 : 1)).slice(0, keys.length - 300).forEach((k) => delete m[k]);
+  PropertiesService.getScriptProperties().setProperty(key, JSON.stringify(m));
+}
+// Every working-day morning: a ring for each open task due tomorrow.
+function dueTomorrowRing() {
+  const tz = 'Africa/Cairo'; const now = new Date(); const dow = Number(Utilities.formatDate(now, tz, 'u')) % 7; // 0 = Sunday
+  if (dow === 5 || dow === 6) return;
+  const tomorrow = Utilities.formatDate(new Date(now.getTime() + 86400000), tz, 'yyyy-MM-dd');
+  rows_('Tasks').filter((t) => (t.status === 'open' || t.status === 'notdone') && String(t.due).slice(0, 10) === tomorrow)
+    .forEach((t) => ringAdd_(t.assignee, { kind: 'due', title: 'ميعادها بكرة', body: t.title, ref: t.id }));
+}
 function ensureSummaryTrigger_() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('dueTrigger') !== 'v1') {
+      if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'dueTomorrowRing'))
+        ScriptApp.newTrigger('dueTomorrowRing').timeBased().everyDays(1).atHour(9).nearMinute(5).inTimezone('Africa/Cairo').create();
+      props.setProperty('dueTrigger', 'v1');
+    }
+  } catch (e) { /* run dueTomorrowRing setup from the editor */ }
+  ensureSummaryTrigger0_();
+}
+function ensureSummaryTrigger0_() {
   try {
     const props = PropertiesService.getScriptProperties();
     if (props.getProperty('summaryTrigger') === 'v1') return;

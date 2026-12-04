@@ -143,6 +143,10 @@ function vErrText(e) {
   if (/voice_not_configured/.test(m)) return 'الصوت لسه مش متفعّل على السيرفر (GEMINI_KEY).';
   if (/voice_daily_limit/.test(m)) return 'خلصت عدد جلسات الصوت المسموح النهارده. تقدر تكتب هنا أو تكمل من الشاشة.';
   if (/voice_token_failed|voice_models_failed|voice_no_live_model/.test(m)) return 'خدمة الصوت مش متاحة دلوقتي. جرّب كمان شوية.';
+  if (/signin_needed|expired or revoked|invalid_grant|not_signed_in|bad_token|no_token|stale_id_token/i.test(m)) {
+    if (typeof offlineWhy === 'function') { S.offline = true; offlineWhy(new Error('signin_needed')).then(() => offlineBar()).catch(() => {}); }
+    return 'تسجيل الدخول بجوجل محتاج يتجدد. دوس «Sign in again» فوق، وبعدها كلّمني تاني.';
+  }
   return 'حصلت مشكلة في الاتصال. دوس المايك وجرّب تاني. (' + m.slice(0, 80) + ')';
 }
 
@@ -616,8 +620,11 @@ function vMemo(key, fn) {
 function vForgetMail() { Object.keys(VO.memo).forEach((k) => { if (/^mail:/.test(k)) delete VO.memo[k]; }); }
 const vGmailList = (a) => vMemo('mail:' + JSON.stringify(a), () => window.pulse.gmailList(a));
 const vChatSpaces = () => vMemo('chat:spaces', () => window.pulse.chatSpaces());
-const V_BRIEF_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:1d -category:promotions -category:social', max: 5 };
-const V_INBOX_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:2d -category:promotions -category:social', max: 15 };
+// automatic mail (security alerts, no-reply, notifications) never counts as important
+const V_AUTO_Q = ' -from:(noreply OR no-reply OR donotreply OR do-not-reply OR mailer-daemon OR postmaster OR notifications OR notification OR alerts OR security-noreply OR accounts-noreply) -subject:(\"security alert\" OR \"تنبيه أمني\")';
+const vIsAuto = (m) => /no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@|alerts?@/i.test(String((m && m.from) || '')) || /security alert|تنبيه أمني|sign-in attempt|new sign-in/i.test(String((m && m.subject) || ''));
+const V_BRIEF_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:1d -category:promotions -category:social' + V_AUTO_Q, max: 5 };
+const V_INBOX_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:2d -category:promotions -category:social' + V_AUTO_Q, max: 15 };
 function vPrefetchData() {
   if (S.viewAs) return;
   const quiet = (p) => { if (p && p.catch) p.catch(() => {}); };
@@ -669,7 +676,7 @@ const VTOOLS = {
         out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings;
       }
       out.meetings_today = await vTodayMeetings();
-      if (window.pulse.gmailList) { try { const m = await vGmailList(V_BRIEF_MAIL); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
+      if (window.pulse.gmailList) { try { const m = (await vGmailList(V_BRIEF_MAIL)).filter((x) => !vIsAuto(x)); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
       if (vMgr()) {
         try {
           const dash = await vDash();
@@ -689,9 +696,10 @@ const VTOOLS = {
     viz: (r) => ({ kind: 'mail', title: r.title, items: r.emails.slice(0, 8) }),
     run: async (a) => {
       const f = a.focus || 'important'; const days = Math.min(Math.max(Number(a.days) || (f === 'mentions' ? 7 : 2), 1), 30);
-      const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social`, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
+      const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
       let list = await vWithGmail(() => vGmailList({ q, max: 15 }));
-      if (f === 'important' && !list.length) list = await vGmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social`, max: 10 });
+      if (f === 'important' && !list.length) list = await vGmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q, max: 10 });
+      if (f === 'important' || f === 'unread') list = list.filter((m) => !vIsAuto(m));
       const who = (x) => String(x).replace(/<[^>]+>/, '').replace(/"/g, '').trim() || x;
       return { title: { important: 'Important mail', unread: 'Unread mail', mentions: 'Mentions in Docs & Sheets', search: 'Mail · ' + (a.query || '') }[f], count: list.length,
         emails: list.map((m) => ({ from: who(m.from), from_email: (vAddrs(m.from)[0] || {}).email || '', subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', gist: m.snippet.slice(0, 220), unread: m.unread, important: m.important || m.starred, thread: m.thread })) };
