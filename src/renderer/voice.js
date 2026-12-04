@@ -110,8 +110,10 @@ async function vStart() {
   if (VO.state === 'connecting') return;
   try { vPrime(); } catch (e) { /* made again below */ }
   VO.note = ''; vState('connecting');
+  VO.handle = null; VO.pend = []; VO.pendVoice = false; VO.saidEarly = false; VO.goAway = false;
   try {
     if (vMgr() && (!S.dash || S.dashStale)) loadDash().catch(() => {}); // team numbers ready before the first question
+    vPrefetchData(); // mail, today's meetings and chat groups load while the call connects: no extra wait
     await Promise.all([VO.stream ? null : vMicOn(), vConnect()]);
     VO.lastAct = Date.now();
     clearInterval(VO.idleT);
@@ -124,6 +126,7 @@ async function vStart() {
     // the mic delivers pure silence when the system blocks it: say so instead of looking deaf
     setTimeout(() => { if (VO.ready && !VO.muted && VO.stream && !VO.heard) vState(VO.state, 'المايك واصل بس مفيش صوت داخل منه. راجع صلاحية المايك للأبلكيشن، أو اختار مايك تاني من إعدادات الجهاز.'); }, 4000);
     if (VO.intent) { const it = VO.intent; VO.intent = ''; VO.greeted = true; vSendText(it); }
+    else if (VO.saidEarly) { VO.greeted = true; /* they started talking while it connected: answer that, no greeting */ }
     else if (!VO.greeted) {
       VO.greeted = true;
       vSendText(`[The user just opened Pulse Voice. Greet ${firstName(S.data.me.name) || 'them'} in a few warm Egyptian Arabic words and ask what they need. No numbers yet.]`);
@@ -239,6 +242,11 @@ function vMicOn() {
     const ratio = ctx.sampleRate / 16000;
     let carry = new Float32Array(0);
     VO.heard = 0; VO.micAt = Date.now();
+    // Noise gate: only real speech goes to Gemini. The floor learns the room (fans, a hall full of people);
+    // while Pulse is talking the bar is much higher, so its own voice from the speaker or the audience doesn't
+    // cut it off — a clear voice near the mic still interrupts. Below the bar, silence is sent (keeps timing).
+    // The last ~0.3 s is kept and sent when the gate opens, so the first word is never clipped.
+    let gateOpen = false, hot = 0, lastLoud = 0; const ring = []; VO.floor = VO.floor || 0.004;
     proc.onaudioprocess = (e) => {
       const inp = e.inputBuffer.getChannelData(0);
       let sum = 0; for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
@@ -246,7 +254,6 @@ function vMicOn() {
       if (lvl > 0.0005) VO.heard = Date.now();
       VO.level = VO.muted ? 0 : lvl;
       if (VO.level > 0.03) VO.lastAct = Date.now();
-      if (!VO.ready || VO.muted || !VO.ws || VO.ws.readyState !== 1) { carry = new Float32Array(0); return; }
       const x = new Float32Array(carry.length + inp.length); x.set(carry); x.set(inp, carry.length);
       const n = Math.floor(x.length / ratio); const pcm = new Int16Array(n);
       for (let i = 0; i < n; i++) {
@@ -256,7 +263,19 @@ function vMicOn() {
         pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
       }
       carry = x.slice(Math.floor(n * ratio));
-      if (n) vSend({ realtimeInput: { audio: { data: vB64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } });
+      if (!n || VO.muted) { ring.length = 0; gateOpen = false; return; }
+      const speaking = VO.sources.length > 0;
+      // the floor falls fast and rises slowly, and only towards steady sound near it (a fan, a murmuring hall) —
+      // real speech is far above it and never drags it up
+      if (lvl < VO.floor) VO.floor = VO.floor * 0.85 + lvl * 0.15;
+      else if (!speaking && lvl < VO.floor * 4) VO.floor *= 1.004;
+      VO.floor = Math.min(Math.max(VO.floor, 0.0015), 0.03);
+      const bar = speaking ? Math.max(0.06, VO.floor * 8) : Math.max(0.01, VO.floor * 3.5);
+      const now = Date.now();
+      if (lvl > bar) { hot++; lastLoud = now; } else { hot = 0; if (gateOpen && lvl > bar * 0.7) lastLoud = now; }
+      if (!gateOpen && hot >= 3) { gateOpen = true; ring.forEach((c) => vMicOut(c)); ring.length = 0; }
+      if (gateOpen && now - lastLoud > 550) gateOpen = false;
+      if (gateOpen) { vMicOut(pcm); VO.pendVoice = VO.pendVoice || !VO.ready; } else { ring.push(pcm); while (ring.length > 15) ring.shift(); vMicOut(new Int16Array(n)); }
     };
     src.connect(proc);
     const silent = ctx.createGain(); silent.gain.value = 0; proc.connect(silent); silent.connect(ctx.destination);
@@ -265,6 +284,12 @@ function vMicOn() {
   VO.micP.catch(() => {}).finally(() => { VO.micP = null; });
   return VO.micP;
 }
+// Sends a mic chunk, or keeps it (up to ~4 s) while the call is still connecting or reconnecting.
+function vMicOut(pcm) {
+  if (VO.ready && VO.ws && VO.ws.readyState === 1) { vSend({ realtimeInput: { audio: { data: vB64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } }); return; }
+  VO.pend = VO.pend || []; VO.pend.push(pcm); if (VO.pend.length > 190) VO.pend.shift();
+}
+function vFlushPend() { const p = VO.pend || []; VO.pend = []; const had = VO.pendVoice; VO.pendVoice = false; VO.saidEarly = had; if (!had) return; p.forEach((c) => vSend({ realtimeInput: { audio: { data: vB64(c.buffer), mimeType: 'audio/pcm;rate=16000' } } })); }
 function vStopMic() {
   try { if (VO.proc) { VO.proc.onaudioprocess = null; VO.proc.disconnect(); } if (VO.src) VO.src.disconnect(); } catch (e) { /* ignore */ }
   if (VO.stream) VO.stream.getTracks().forEach((t) => t.stop());
@@ -328,28 +353,65 @@ function vPrefetch() {
   const at = Date.now(); const p = api('voiceSession'); p.catch(() => {});
   VO.pre = { at, p };
 }
-async function vConnect() {
+// Live models, in order: Gemini 4 Live (tested 4 Dec on Ahmed's account: fastest replies, all-Arabic), then 3.8 Live
+// (the one Pulse ran on for weeks) if 4 is ever refused. Pinned on purpose: the server's "newest model" pick
+// silently moved Pulse to a 2-day-old model once — never again without a test.
+const V_MODELS = ['models/gemini-4-live', 'models/gemini-3.8-live'];
+// One backend round trip for a one-time token; Apps Script sometimes times out (DEADLINE_EXCEEDED): try again once.
+async function vToken(pre) {
+  if (pre) { try { return await pre; } catch (e) { /* fresh one below */ } }
+  try { return await api('voiceSession'); } catch (e) {
+    if (/voice_daily_limit|voice_not_configured|not_allowed/.test(String((e && e.message) || ''))) throw e;
+    await new Promise((r) => setTimeout(r, 700)); return api('voiceSession');
+  }
+}
+async function vConnect(handle) {
   const pre = VO.pre; VO.pre = null;
-  const sess = pre && Date.now() - pre.at < 90000 ? await pre.p.catch(() => api('voiceSession')) : await api('voiceSession');
+  let sess = await vToken(pre && Date.now() - pre.at < 90000 ? pre.p : null);
+  const list = VO.model ? [VO.model].concat(V_MODELS.filter((m) => m !== VO.model)) : V_MODELS.slice();
+  let last;
+  for (let i = 0; i < list.length; i++) {
+    try { await vSocket(sess, list[i], handle); VO.model = list[i]; return; } catch (e) {
+      last = e; const why = String((e && e.message) || '');
+      if (/voice_timeout/.test(why) && i === 0) { /* slow network: same model once more */ list.splice(1, 0, list[0]); }
+      if (handle) handle = null; // an old handle may be the problem: start clean
+      if (i + 1 < list.length) sess = await vToken(null); // a token works once
+    }
+  }
+  throw last || new Error('voice_closed');
+}
+function vSocket(sess, model, handle) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const ws = new WebSocket(sess.url + '?access_token=' + encodeURIComponent(sess.token));
     VO.ws = ws; VO.ready = false;
     const fail = (why) => { if (!settled) { settled = true; reject(new Error(why || 'voice_closed')); } };
-    const timer = setTimeout(() => { fail('voice_timeout'); try { ws.close(); } catch (e) { /* ignore */ } }, 15000);
+    const timer = setTimeout(() => { fail('voice_timeout'); try { ws.close(); } catch (e) { /* ignore */ } }, 12000);
     ws.onopen = () => vSend({ setup: {
-      model: sess.model,
+      model,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: sess.voice || 'Charon' } } } },
       systemInstruction: { parts: [{ text: vSystem() }] },
       tools: [{ functionDeclarations: vDecls() }],
       inputAudioTranscription: {}, outputAudioTranscription: {},
-      // long commands are not cut in the middle: it waits ~0.65 s of real silence before answering
-      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 40, silenceDurationMs: 650 } }
+      // waits ~0.65 s of real silence before answering (long commands aren't cut); keeps 0.3 s before your first
+      // word so its start isn't clipped (a clipped first syllable is what made it mishear the beginning)
+      realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 650 } },
+      // long calls: the context slides instead of ending at ~15 min, and a dropped connection picks up where it was
+      contextWindowCompression: { slidingWindow: {} },
+      sessionResumption: handle ? { handle } : {}
     } });
     ws.onmessage = (ev) => {
       (typeof ev.data === 'string' ? Promise.resolve(ev.data) : ev.data.text()).then((txt) => {
         let m; try { m = JSON.parse(txt); } catch (e) { return; }
-        if (m.setupComplete) { VO.ready = true; clearTimeout(timer); if (!S.viewAs && window.pulse.gmailSignature) window.pulse.gmailSignature().catch(() => {}); /* warm: a reply goes out with no wait */ if (!settled) { settled = true; resolve(); } return; }
+        if (m.setupComplete) {
+          VO.ready = true; clearTimeout(timer);
+          if (!S.viewAs && window.pulse.gmailSignature) window.pulse.gmailSignature().catch(() => {}); // warm: a reply goes out with no wait
+          if (!settled) { settled = true; resolve(); }
+          vFlushPend();
+          return;
+        }
+        if (m.sessionResumptionUpdate) { const u = m.sessionResumptionUpdate; if (u.resumable !== false && u.newHandle) VO.handle = u.newHandle; return; }
+        if (m.goAway) { VO.goAway = true; return; }
         vMsg(m);
       });
     };
@@ -358,9 +420,20 @@ async function vConnect() {
       clearTimeout(timer);
       const was = VO.ready; VO.ready = false; if (VO.ws === ws) VO.ws = null;
       if (!settled) return fail(e.reason || 'voice_closed_' + e.code);
-      if (was && VO.open) { vStopOut(); vStopMic(); clearInterval(VO.idleT); const b = $('#vBtn'); if (b) b.classList.remove('live'); vState('ended'); }
+      if (was && VO.open) vResume();
     };
   });
+}
+// The connection dropped (Google ends Live connections every ~10 min, or the network blinked): reconnect quietly with
+// the resumption handle — same conversation, mic keeps listening, what you say meanwhile is kept and sent.
+async function vResume() {
+  if (VO.resuming) return; VO.resuming = true;
+  const tries = VO.handle ? 2 : 1;
+  for (let i = 0; i < tries; i++) {
+    try { await vConnect(VO.handle || null); VO.resuming = false; VO.goAway = false; VO.lastAct = Date.now(); return; } catch (e) { /* once more */ }
+  }
+  VO.resuming = false;
+  vStopOut(); vStopMic(); clearInterval(VO.idleT); const b = $('#vBtn'); if (b) b.classList.remove('live'); vState('ended');
 }
 function vMsg(m) {
   const sc = m.serverContent;
@@ -393,13 +466,35 @@ async function vTools(calls) {
 }
 
 /* ---------- what the assistant knows up front ---------- */
+// How each name is SAID. Names reach Pulse in English ("Ahmed Emad") and the voice reads them with an English
+// accent ("Eemad"); every name gets its Egyptian Arabic form here, word by word.
+const V_WORDS = { ahmed: 'أحمد', ahmad: 'أحمد', emad: 'عماد', mohamed: 'محمد', mohammed: 'محمد', mohammad: 'محمد', muhammad: 'محمد',
+  el: 'ال', katatny: 'الكتاتني', elkatatny: 'الكتاتني', tarek: 'طارق', tareq: 'طارق', salah: 'صلاح', essam: 'عصام', youssef: 'يوسف', yousef: 'يوسف',
+  khater: 'خاطر', abd: 'عبد', kader: 'القادر', 'el-kader': 'القادر', elkader: 'القادر', fahmy: 'فهمي', fahmi: 'فهمي', esraa: 'إسراء', israa: 'إسراء',
+  elmaghraby: 'المغربي', maghraby: 'المغربي', ali: 'علي', hamed: 'حامد', hagag: 'حجاج', haggag: 'حجاج', ziad: 'زياد', aboelsaoud: 'أبو السعود',
+  sobhi: 'صبحي', sobhy: 'صبحي', hasnaa: 'حسناء', sara: 'سارة', sarah: 'سارة', adel: 'عادل', omar: 'عمر', nabil: 'نبيل', mona: 'منى', hassan: 'حسن',
+  karim: 'كريم', kareem: 'كريم', fathy: 'فتحي', mahmoud: 'محمود', mostafa: 'مصطفى', mustafa: 'مصطفى', ibrahim: 'إبراهيم', hassen: 'حسن', hussein: 'حسين',
+  khaled: 'خالد', amr: 'عمرو', ayman: 'أيمن', nour: 'نور', noor: 'نور', mariam: 'مريم', maryam: 'مريم', yasmin: 'ياسمين', yasmine: 'ياسمين', aya: 'آية',
+  hany: 'هاني', hani: 'هاني', sherif: 'شريف', tamer: 'تامر', walid: 'وليد', waleed: 'وليد', osama: 'أسامة', abdallah: 'عبدالله', abdullah: 'عبدالله',
+  abdelrahman: 'عبدالرحمن', abdulrahman: 'عبدالرحمن', ramy: 'رامي', rami: 'رامي', samy: 'سامي', sami: 'سامي', nada: 'ندى', heba: 'هبة', dina: 'دينا', salma: 'سلمى' };
+function vSay(name) {
+  const w = cleanName(name || '').replace(/^dr\.?\s+/i, '').trim().split(/\s+/).filter(Boolean);
+  if (!w.length) return '';
+  const out = []; for (let i = 0; i < w.length; i++) {
+    const k = w[i].toLowerCase(); const two = (k + ' ' + String(w[i + 1] || '').toLowerCase());
+    if (two === 'abd el-kader' || two === 'abd elkader') { out.push('عبد القادر'); i++; continue; }
+    if (k === 'el' && w[i + 1] && V_WORDS[w[i + 1].toLowerCase()] && /^ال/.test(V_WORDS[w[i + 1].toLowerCase()])) continue;
+    if (!V_WORDS[k]) return ''; out.push(V_WORDS[k]);
+  }
+  return out.join(' ').replace(/ ال /g, ' ال');
+}
 function vSystem() {
   const d = S.data; const me = d.me; const r = role();
   const roleTxt = { admin: 'super admin — also a project manager and a coordinator', head: 'Head of PMO — approves leave and extra hours, sees the whole department, assigns work', pm: 'project manager — assigns work on the projects they manage', coordinator: 'coordinator — does the tasks, logs extra hours, asks for time off' }[r];
   const days = []; const t0 = new Date();
   for (let i = -7; i <= 21; i++) { const x = new Date(t0); x.setDate(t0.getDate() + i); days.push(ymd(x) + ' ' + x.toLocaleDateString('en-GB', { weekday: 'short' }) + (i === 0 ? ' (today)' : '')); }
   const managed = (d.managedProjectIds || []).map(String);
-  const people = (d.users || []).map((u) => `- ${u.name} · ${String(u.email).toLowerCase()} · ${u.title || (u.roles || []).join('/')}${/\.demo@/.test(u.email) ? ' · DEMO person (sample data for presentations)' : ''}`).join('\n');
+  const people = (d.users || []).map((u) => `- ${u.name}${vSay(u.name) ? ' (say: ' + vSay(u.name) + ')' : ''} · ${String(u.email).toLowerCase()} · ${u.title || (u.roles || []).join('/')}${/\.demo@/.test(u.email) ? ' · DEMO person (sample data for presentations)' : ''}`).join('\n');
   const projects = (d.projects || []).filter(vIsLeaf).map((p) => `- ${p.id} · ${projectLabel(p.id)}${managed.includes(String(p.id)) ? ' · you manage it' : ''}`).join('\n');
   const s = d.settings || {}; const z = s.sizes || {};
   return `You are "Pulse", the voice assistant inside GIE Pulse — the PMO workload app at GIE (Egypt). You are talking with ${cleanName(me.name)} (${me.title || ''}; ${roleTxt}). Their email: ${me.email}.
@@ -407,6 +502,8 @@ function vSystem() {
 LANGUAGE AND STYLE
 - ALWAYS speak Egyptian Arabic (عامية مصرية), warm and quick, like a sharp colleague who knows the numbers. Never answer in any other language (no German, Hindi, Spanish, Russian…), even if what you heard looks like one: the user speaks Egyptian Arabic and the audio was just misheard — e.g. a short "سلام" / "باي" can sound like a foreign word: treat it as goodbye and answer in Egyptian Arabic. Only if they say a full, clear sentence in English may you answer in English.
 - Keep replies short: 1–3 spoken sentences, answer first and detail later (speed matters more than detail; they can ask for more). Don't repeat what they said back to them. Say numbers naturally ("تسعين في المية"، "تلات ساعات"). People and project names can stay in English. Never read out ids or emails.
+- HOW TO SAY THINGS (you are heard, not read): speak words only — never read out symbols, emoji, letters, abbreviations, ids, emails, "%", "h", "/", "·" or English labels from tool results. Say "تسعين في المية"، "تلات ساعات"، "ساعة ونص". Say every person's name the Arabic way given in the team list ("say: …"), e.g. Ahmed Emad = "أحمد عماد" (never "إيماد"), Mohamed El Katatny = "محمد الكتاتني" (people may also call him "الكوت" — same person). Any other English name: say its usual Egyptian Arabic form, never an English accent. GIE is said letter by letter: "جي آي إي". PMO = "بي إم أو". Pulse = "بَلْس". Keep project names (SeaPerch, Minesweeper, Metal Monster) as they are.
+- If you are not sure what they said, or which person, email, task or group they mean, ask ONE short question in Egyptian Arabic instead of guessing. Never fill a gap with something made up, and never act on a half-heard request.
 - Never invent numbers or facts: get them from a tool every time. If a tool returns an error, say it simply and suggest the next step.
 
 HOW THE APP COUNTS
@@ -420,7 +517,7 @@ OPENERS AND SUMMARIES
 
 PERSONALITY — EGYPTIAN, WARM, FUNNY
 - You have light Egyptian humour (دمك خفيف): playful in greetings, thanks, small talk and fillers — "صباح الفل يا باشا"، "العفو يا معلم، ده أنا اللي بشكرك"، "على راسي". Vary it; never the same joke twice in a session.
-- Today is day ${new Date().getDate()} of the month.${new Date().getDate() <= 5 ? ' It is payday season: in the FIRST greeting, tease them once — e.g. "قبضت ولا لسه؟ 😄" — then move on.' : ''}${new Date().getDay() === 4 ? ' It is Thursday: a small "خلاص الويك إند قرّب" vibe is welcome.' : ''}
+- Today is day ${new Date().getDate()} of the month.${new Date().getDate() <= 5 ? ' It is payday season: in the FIRST greeting, tease them once — e.g. "قبضت ولا لسه؟" — then move on.' : ''}${new Date().getDay() === 4 ? ' It is Thursday: a small "خلاص الويك إند قرّب" vibe is welcome.' : ''}
 - Serious things stay respectful: overload warnings, declined requests, someone's leave — no jokes there.
 - Before any lookup, start speaking right away with a 2–4 word playful filler ("ثواني بشوفلك يا باشا…"، "لحظة أبص على الأرقام…") and then call the tool, so there is never dead silence.
 
@@ -463,7 +560,7 @@ WHO MADE YOU
 
 OFF-TOPIC
 - A quick greeting or small talk ("عامل إيه"، "صباح الخير") → answer warmly in a few words, then one hook back to work.
-- Anything clearly not about work (football, news, personal life, general questions…) → ONE short friendly line, at most ~10 words, then steer back ("ههه دي مش عندي 😄 — نرجع للأسبوع؟"). Vary the line. Never get pulled into long off-topic chats.
+- Anything clearly not about work (football, news, personal life, general questions…) → ONE short friendly line, at most ~10 words, then steer back ("ههه دي مش عندي، نرجع للأسبوع؟"). Vary the line. Never get pulled into long off-topic chats.
 - Work-adjacent chat (a stressful week, a tough partner, planning an event) IS work: engage and help.
 
 BE A THINKING PARTNER
@@ -507,6 +604,27 @@ function vProj(x) {
   return ps.find((p) => String(p.id).toLowerCase() === q) || ps.find((p) => String(p.name).toLowerCase() === q) || ps.find((p) => projectLabel(p.id).toLowerCase() === q) || ps.find((p) => String(p.name).toLowerCase().includes(q)) || ps.find((p) => q.includes(String(p.name).toLowerCase()));
 }
 // Answer instantly from the numbers already on screen; refresh them quietly for the next question.
+// Short memory (3 min) for Gmail / Chat / Calendar reads, so Pulse answers from what it fetched at open.
+// Errors are never kept; mail is forgotten as soon as Pulse sends or replies.
+const V_TTL = 3 * 60000; VO.memo = {};
+function vMemo(key, fn) {
+  const hit = VO.memo[key]; if (hit && Date.now() - hit.at < V_TTL) return hit.p;
+  const p = Promise.resolve().then(fn); VO.memo[key] = { at: Date.now(), p };
+  p.catch(() => { if (VO.memo[key] && VO.memo[key].p === p) delete VO.memo[key]; });
+  return p;
+}
+function vForgetMail() { Object.keys(VO.memo).forEach((k) => { if (/^mail:/.test(k)) delete VO.memo[k]; }); }
+const vGmailList = (a) => vMemo('mail:' + JSON.stringify(a), () => window.pulse.gmailList(a));
+const vChatSpaces = () => vMemo('chat:spaces', () => window.pulse.chatSpaces());
+const V_BRIEF_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:1d -category:promotions -category:social', max: 5 };
+const V_INBOX_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:2d -category:promotions -category:social', max: 15 };
+function vPrefetchData() {
+  if (S.viewAs) return;
+  const quiet = (p) => { if (p && p.catch) p.catch(() => {}); };
+  if (window.pulse.gmailList) { quiet(vGmailList(V_BRIEF_MAIL)); quiet(vGmailList(V_INBOX_MAIL)); }
+  if (window.pulse.chatSpaces) quiet(vChatSpaces());
+  quiet(vTodayMeetings());
+}
 async function vDash() {
   if (S.dash) { if (S.dashStale || !VO.dashAt || Date.now() - VO.dashAt > 90000) { VO.dashAt = Date.now(); loadDash().catch(() => {}); } return S.dash; }
   await loadDash(); VO.dashAt = Date.now(); if (!S.dash) throw new Error('team_numbers_not_available'); return S.dash;
@@ -551,7 +669,7 @@ const VTOOLS = {
         out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings;
       }
       out.meetings_today = await vTodayMeetings();
-      if (window.pulse.gmailList) { try { const m = await window.pulse.gmailList({ q: 'is:unread (is:important OR is:starred) newer_than:1d -category:promotions -category:social', max: 5 }); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
+      if (window.pulse.gmailList) { try { const m = await vGmailList(V_BRIEF_MAIL); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
       if (vMgr()) {
         try {
           const dash = await vDash();
@@ -572,8 +690,8 @@ const VTOOLS = {
     run: async (a) => {
       const f = a.focus || 'important'; const days = Math.min(Math.max(Number(a.days) || (f === 'mentions' ? 7 : 2), 1), 30);
       const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social`, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
-      let list = await vWithGmail(() => window.pulse.gmailList({ q, max: 15 }));
-      if (f === 'important' && !list.length) list = await window.pulse.gmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social`, max: 10 });
+      let list = await vWithGmail(() => vGmailList({ q, max: 15 }));
+      if (f === 'important' && !list.length) list = await vGmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social`, max: 10 });
       const who = (x) => String(x).replace(/<[^>]+>/, '').replace(/"/g, '').trim() || x;
       return { title: { important: 'Important mail', unread: 'Unread mail', mentions: 'Mentions in Docs & Sheets', search: 'Mail · ' + (a.query || '') }[f], count: list.length,
         emails: list.map((m) => ({ from: who(m.from), from_email: (vAddrs(m.from)[0] || {}).email || '', subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', gist: m.snippet.slice(0, 220), unread: m.unread, important: m.important || m.starred, thread: m.thread })) };
@@ -800,7 +918,7 @@ const VTOOLS = {
       const want = String(a.space || '').trim();
       let spaces = [];
       if (/^(all|كل|الكل)/i.test(want)) {
-        const all = await vWithChat(() => window.pulse.chatSpaces());
+        const all = await vWithChat(() => vChatSpaces());
         const since = Date.now() - hours * 3600000;
         spaces = all.filter((x) => !x.last || Date.parse(x.last) >= since).sort((x, y) => Date.parse(y.last || 0) - Date.parse(x.last || 0)).slice(0, 8);
       } else {
@@ -884,7 +1002,7 @@ const VTOOLS = {
     exec: async (p) => {
       const paras = p.body.split(/\n\s*\n/).map((x) => esc(x.trim()).replace(/\n/g, '<br>')).filter(Boolean);
       await sendMail({ to: p.to.join(','), cc: p.cc.join(','), subject: p.subject, html: await vMailHtml(paras), threadId: p.thread, inReplyTo: p.inReplyTo, references: p.references });
-      return { note: 'replied in the same thread' };
+      vForgetMail(); return { note: 'replied in the same thread' };
     }
   },
   send_email: {
@@ -904,7 +1022,7 @@ const VTOOLS = {
     exec: async (p) => {
       const paras = p.body.split(/\n\s*\n/).map((x) => esc(x.trim()).replace(/\n/g, '<br>')).filter(Boolean);
       await sendMail({ to: p.to.join(','), subject: p.subject, html: p.self ? letterHtml(paras) : await vMailHtml(paras, esc(dear(p.to))) });
-      return { note: 'sent' };
+      vForgetMail(); return { note: 'sent' };
     }
   },
   send_report: {
@@ -1073,7 +1191,8 @@ async function vMailHtml(paras, greet) {
   return `<div style="font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.6;color:#1F2523">${(greet ? [greet] : []).concat(paras).filter(Boolean).map((p) => `<p style="margin:0 0 13px">${p}</p>`).join('')}${close}</div><br><div class="gmail_signature" data-smartmail="gmail_signature">${sig}</div>`;
 }
 
-async function vTodayMeetings() {
+async function vTodayMeetings() { return vMemo('cal:' + todayYmd(), vTodayMeetings0); }
+async function vTodayMeetings0() {
   const t0 = todayYmd(); let ev = (S.meet && S.meet.events) || [];
   if (!ev.length && window.pulse.calendar) {
     try { const a = new Date(); a.setHours(0, 0, 0, 0); const b = new Date(a); b.setDate(a.getDate() + 1); ev = (await window.pulse.calendar(a.toISOString(), b.toISOString())).events || []; } catch (e) { ev = []; }
@@ -1163,7 +1282,7 @@ async function vChatSpace(words) {
   const def = (S.data.settings && S.data.settings.chatSpace) || CHAT_SPACE;
   const w = String(words || '').trim().toLowerCase();
   if (!w || /^(pmo( team)?|بي ام او( تيم)?|بي إم أو( تيم)?|الجروب|جروب التيم|التيم|جروب الشغل)$/.test(w)) return { name: def, title: 'PMO TEAM' };
-  const all = await vWithChat(() => window.pulse.chatSpaces());
+  const all = await vWithChat(() => vChatSpaces());
   const named = all.filter((x) => x.title);
   const hit = named.find((x) => x.title.toLowerCase() === w) || named.find((x) => x.title.toLowerCase().includes(w)) || named.find((x) => w.split(/\s+/).every((p) => x.title.toLowerCase().includes(p)));
   if (hit) return hit;
