@@ -159,6 +159,8 @@ ipcMain.handle('voice:mic', async () => {
 });
 
 // ---------- auto update ----------
+let macNoted = '';
+function sysNote(title, body, onClick) { try { if (!Notification.isSupported()) return; const n = new Notification({ title, body }); if (onClick) n.on('click', onClick); n.show(); } catch (e) { /* ignore */ } }
 async function checkMacUpdate() {
   try {
     const r = await fetch('https://api.github.com/repos/ahmedemad-ui/GIE-Pulse-downloads/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
@@ -168,7 +170,10 @@ async function checkMacUpdate() {
     const a = latest.split('.').map(Number); const c = app.getVersion().split('.').map(Number);
     let newer = false; for (let k = 0; k < 3; k++) { if ((a[k] || 0) !== (c[k] || 0)) { newer = (a[k] || 0) > (c[k] || 0); break; } }
     const dmg = (rel.assets || []).find((x) => x.name.endsWith('.dmg'));
-    if (newer && dmg && win) win.webContents.send('update:manual', { version: latest, url: dmg.browser_download_url });
+    if (newer && dmg && win) {
+      win.webContents.send('update:manual', { version: latest, url: dmg.browser_download_url });
+      if (macNoted !== latest) { macNoted = latest; sysNote('GIE Pulse ' + latest + ' is out · نسخة جديدة', 'Click to download · دوس عشان تنزّلها', () => shell.openExternal(dmg.browser_download_url)); }
+    }
   } catch (e) { /* offline */ }
 }
 ipcMain.handle('update:download', (_e, url) => { if (/^https:\/\/github\.com\/ahmedemad-ui\/GIE-Pulse-downloads\//.test(url)) shell.openExternal(url); });
@@ -182,7 +187,11 @@ function setupUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.allowPrerelease = app.getVersion().includes('-');
   autoUpdater.on('update-available', (info) => { if (win) win.webContents.send('update:available', info.version); });
-  autoUpdater.on('update-downloaded', (info) => { if (win) win.webContents.send('update:ready', info.version); });
+  autoUpdater.on('update-downloaded', (info) => {
+    if (win) win.webContents.send('update:ready', info.version);
+    // it lives in the tray now and rarely quits: say so even when the window is hidden; a click restarts into the new version
+    sysNote('GIE Pulse ' + info.version + ' is ready · نسخة جديدة جاهزة', 'Click to restart and update · دوس عشان يتحدّث', () => { quitting = true; autoUpdater.quitAndInstall(); });
+  });
   autoUpdater.on('error', () => {});
   autoUpdater.checkForUpdates().catch(() => {});
   setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 60 * 60 * 1000);
