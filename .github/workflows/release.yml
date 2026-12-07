@@ -79,6 +79,7 @@ jobs:
           WEB_CLIENT_ID: 359356555489-25l1jcrts47dntsp17h2n0ob0261oa3p.apps.googleusercontent.com
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_B64 }}
         run: |
           if [ -z "$WEB_CLIENT_ID" ] || [ -z "$KEYSTORE_B64" ]; then echo "::notice::Android sign-in client or signing key not set yet - skipping the APK"; exit 0; fi
           echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/release.keystore
