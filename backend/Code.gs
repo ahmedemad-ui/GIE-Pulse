@@ -23,6 +23,7 @@ const TABS = {
   Notifications: ['id', 'email', 'title', 'body', 'kind', 'refId', 'createdAt', 'read'],
   // extra hours a person worked (logged by them, approved by the head of PMO) -> a balance they can take back as overtime leave
   ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt'],
+  PushTokens: ['email', 'kind', 'token', 'updatedAt'],
   Settings: ['key', 'value']
 };
 
@@ -201,6 +202,7 @@ function doPost(e) {
     // the devices ask every minute "anything new for me?" — answered from the cache only, never the sheet
     if (body.action === 'ping') return json_({ ok: true, data: ringSince_(who.email, Number((body.payload || {}).since) || 0) });
     let user = getUser_(who.email, who);
+    user._idToken = body.idToken;
     if (body.action === 'load' && user.is('superadmin')) ensureSummaryTrigger_();
     // super admin can preview the app as someone else (demo / presentations). Never creates users.
     const as = body.payload && body.payload._viewAs;
@@ -498,7 +500,7 @@ const ACTIONS = {
     const prio = PRIO_KEYS.indexOf(t.priority) >= 0 ? t.priority : 'plan';
     const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '' });
     if (t.estimateReason) append_('EstimateLog', { taskId: task.id, from: s.sizes[t.size], to: hours, by: user.email, reason: t.estimateReason, at: new Date().toISOString() });
-    if (!self) { try { ringAdd_(task.assignee, { kind: 'task', title: user.name, body: task.title, ref: task.id }); } catch (e) { /* extra */ } }
+    if (!self) { try { const hasV = att.some((a) => a.type === 'voice'); ringAdd_(task.assignee, { kind: 'task', title: user.name, body: (hasV ? '🎙️ ' : '') + task.title, ref: task.id }); } catch (e) { /* extra */ } }
     return task;
   },
 
@@ -644,6 +646,60 @@ const ACTIONS = {
     if (!(user.is('head') || user.is('superadmin'))) throw new Error('not_allowed');
     const to = p.test ? [user.email] : heads_();
     return weeklySummary_(to, user.name, !!p.test);
+  },
+
+  marsadSummary(user, p) {
+    const url = PropertiesService.getScriptProperties().getProperty('MARSAD_API_URL');
+    if (!url) return { configured: false, projects: [] };
+    const cache = CacheService.getScriptCache();
+    if (!(p && p.fresh)) { const hit = cache.get('marsad:sum'); if (hit) return JSON.parse(hit); }
+    const res = marsadPost_(url, user._idToken, { action: 'summary', fresh: !!(p && p.fresh) });
+    const raw = res.projects || {};
+    const list = Object.keys(raw).map((id) => {
+      const d = raw[id] || {};
+      return { id, name: marsadName_(id), error: d.error || '', teams: d.teams || 0, pending: d.pending || 0, people: d.people || 0, girlsPct: d.girlsPct, weekNew: d.weekNew || 0, prevWeekNew: d.prevWeekNew || 0, byTrack: d.byTrack || null, byLevel: d.byLevel || null };
+    });
+    const out = { configured: true, projects: list, updated: new Date().toISOString() };
+    cache.put('marsad:sum', JSON.stringify(out), 90);
+    return out;
+  },
+
+  marsadDetails(user, p) {
+    const url = PropertiesService.getScriptProperties().getProperty('MARSAD_API_URL');
+    if (!url) return { configured: false, projects: [] };
+    const cache = CacheService.getScriptCache();
+    const want = String((p && p.project) || '').trim().toLowerCase();
+    const ckey = 'marsad:det:' + (want || 'all');
+    if (!(p && p.fresh)) { const hit = cache.get(ckey); if (hit) return JSON.parse(hit); }
+    const sum = marsadPost_(url, user._idToken, { action: 'summary', fresh: !!(p && p.fresh) });
+    const ids = Object.keys(sum.projects || {}).filter((id) => !want || id.toLowerCase() === want || marsadName_(id).toLowerCase().indexOf(want) >= 0);
+    const projects = ids.slice(0, 8).map((id) => {
+      try {
+        const d = marsadPost_(url, user._idToken, { action: 'project', id, fresh: !!(p && p.fresh) }).project || {};
+        const teams = (d.lists && d.lists.teams) || [];
+        const pendingKits = teams.filter((t) => t.paid && t.kit && t.kit !== 'Has a kit' && !t.shipped).slice(0, 25).map((t) => ({ team: t.team, kit: t.kit, track: t.track || '' }));
+        return { id, name: marsadName_(id), registered_or_paid: d.teams || 0, pending_or_unpaid: d.pending || 0, target: d.target || null, target_range: d.targetRange || null, last_year: d.lastYear || null, people: d.people || null, girls_pct: d.girlsPct, week_new: d.weekNew || 0, by_track: d.byTrack || null, by_level: d.byLevel || null, funnel_before_after_filtration: d.funnel || null, kits_summary: d.kits || null, kit_shipping: d.kitShipping || null, pending_kits_not_shipped: pendingKits };
+      } catch (e) { return { id, name: marsadName_(id), error: String(e.message || e) }; }
+    });
+    const out = { configured: true, projects };
+    cache.put(ckey, JSON.stringify(out), 90);
+    return out;
+  },
+
+  savePushToken(user, p) {
+    const kind = String((p && p.kind) || 'fcm');
+    const tok = typeof (p && p.token) === 'string' ? p.token : JSON.stringify((p && p.token) || '');
+    if (!tok) return false;
+    const sh = sheet_('PushTokens') || ensureTab_('PushTokens', TABS.PushTokens);
+    const rows = sh.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]).toLowerCase() === user.email && String(rows[i][1]) === kind && String(rows[i][2]) === tok) {
+        sh.getRange(i + 1, 4).setValue(new Date().toISOString());
+        return true;
+      }
+    }
+    sh.appendRow([user.email, kind, tok, new Date().toISOString()]);
+    return true;
   },
 
   setRole(user, p) {
@@ -977,7 +1033,60 @@ function ringAdd_(email, ev) {
     st.items.push({ n: st.seq, at: new Date().toISOString(), kind: ev.kind || 'note', title: String(ev.title || '').slice(0, 120), body: String(ev.body || '').slice(0, 160), ref: String(ev.ref || '') });
     st.items = st.items.slice(-15);
     const txt = JSON.stringify(st); PropertiesService.getScriptProperties().setProperty(key, txt); CacheService.getScriptCache().put(key, txt, 21600);
+    try { sendPush_(email, ev.title || 'GIE Pulse', ev.body || '', ev.ref || ''); } catch (e) { /* push optional */ }
   } finally { try { lock.releaseLock(); } catch (e) { /* ignore */ } }
+}
+const MARSAD_NAMES_ = { 'seaperch-na': 'SeaPerch North Africa', minesweepers: 'Minesweepers', 'metal-monsters': 'Metal Monsters', fanni: 'Fanni Mobtaker', deeptech: 'Deep Tech Geeks Egypt', 'iot-eg': 'Egypt AI & IoT', 'iot-ae': 'UAE AI & IoT Challenge' };
+function marsadName_(id) { return MARSAD_NAMES_[id] || String(id || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()); }
+function marsadPost_(url, idToken, payload) {
+  const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(Object.assign({ idToken: idToken || '' }, payload)), muteHttpExceptions: true });
+  const j = JSON.parse(res.getContentText() || '{}');
+  if (!j.ok) throw new Error(j.error || 'marsad_error');
+  return j;
+}
+function ensureTab_(name, head) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(); let sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name); sh.appendRow(head); sh.setFrozenRows(1); }
+  return sh;
+}
+function fcmToken_(sa) {
+  const cache = CacheService.getScriptCache(); const hit = cache.get('fcm:tok'); if (hit) return hit;
+  const now = Math.floor(Date.now() / 1000);
+  const enc = (o) => Utilities.base64EncodeWebSafe(JSON.stringify(o)).replace(/=+$/, '');
+  const claim = enc({ alg: 'RS256', typ: 'JWT' }) + '.' + enc({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3500 });
+  const sig = Utilities.base64EncodeWebSafe(Utilities.computeRsaSha256Signature(claim, sa.private_key)).replace(/=+$/, '');
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: claim + '.' + sig }, muteHttpExceptions: true });
+  const j = JSON.parse(res.getContentText() || '{}');
+  if (!j.access_token) return '';
+  cache.put('fcm:tok', j.access_token, 3000);
+  return j.access_token;
+}
+function sendPush_(email, title, body, ref) {
+  const sh = sheet_('PushTokens'); if (!sh) return;
+  const toks = sh.getDataRange().getValues().slice(1).filter((r) => String(r[0]).toLowerCase() === email);
+  if (!toks.length) return;
+  const props = PropertiesService.getScriptProperties();
+  const saRaw = props.getProperty('FCM_SERVICE_ACCOUNT');
+  const hook = props.getProperty('PUSH_WEBHOOK_URL');
+  if (saRaw) {
+    try {
+      const sa = JSON.parse(saRaw); const at = fcmToken_(sa);
+      if (at && sa.project_id) {
+        toks.filter((r) => r[1] === 'fcm').forEach((r) => {
+          UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send', {
+            method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + at }, muteHttpExceptions: true,
+            payload: JSON.stringify({ message: { token: r[2], notification: { title: String(title || 'GIE Pulse'), body: String(body || '') }, data: { ringRef: String(ref || 'tasks') } } })
+          });
+        });
+      }
+    } catch (e) { /* ignore */ }
+  }
+  if (hook) {
+    const subs = toks.filter((r) => r[1] === 'webpush').map((r) => { try { return JSON.parse(r[2]); } catch (e) { return null; } }).filter(Boolean);
+    if (subs.length) {
+      try { UrlFetchApp.fetch(hook, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ title: String(title || 'GIE Pulse'), body: String(body || ''), ref: String(ref || 'tasks'), subscriptions: subs }) }); } catch (e) { /* ignore */ }
+    }
+  }
 }
 function ringSince_(email, since) { const st = ringGet_(email); return { seq: st.seq, items: st.items.filter((i) => i.n > since) }; }
 function seenMap_(creator) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('seen_' + String(creator).toLowerCase()) || '{}'); } catch (e) { return {}; } }
@@ -1048,7 +1157,7 @@ function weeklySummary_(to, sentBy, includeDemo) {
   const teamRows = people.map((p) => '<tr>'
     + '<td style="padding:7px 8px 7px 0;border-bottom:1px solid #ECEAE3"><b style="font-size:12px">' + e_(p.name) + '</b>' + (p.demo ? ' <span style="font-size:8.5px;color:#8A928F">demo</span>' : '') + '<div style="font-size:9.5px;color:#6E7874">' + e_(p.title) + '</div></td>'
     + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;width:34%">' + loadBar_(p.weekPct) + '</td>'
-    + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;text-align:right;white-space:nowrap"><b style="font-size:14px">' + p.weekPct + '%</b><div style="font-size:9.5px;color:#6E7874">' + r1(p.weekHours) + ' of ' + r1(p.sum.capacity) + ' h</div></td>'
+    + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;text-align:right;white-space:nowrap"><b style="font-size:14px">' + p.weekPct + '%</b><div style="font-size:9.5px;color:#6E7874">' + r1(p.weekHours) + ' of ' + r1(p.sum.capacity) + ' h · ' + r1(p.iuDone) + ' IU</div></td>'
     + '<td style="padding:7px 8px;border-bottom:1px solid #ECEAE3;text-align:right;white-space:nowrap"><b style="font-size:13px">' + (p.assigned ? p.donePct + '%' : '—') + '</b><div style="font-size:9.5px;color:#6E7874">' + p.done.length + ' of ' + p.assigned + ' tasks</div></td>'
     + '<td style="padding:7px 0 7px 8px;border-bottom:1px solid #ECEAE3;text-align:right">' + statusChip_(p.weekPct) + '</td></tr>').join('');
   const html = '<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;color:#14201E;margin:0">'
@@ -1085,13 +1194,14 @@ function weeklySummary_(to, sentBy, includeDemo) {
   const mine = test ? people.filter((p) => p.demo).slice(0, 1).map((p) => Object.assign({}, p, { email: to[0] })) : people.filter((p) => !p.demo);
   mine.forEach((p) => {
     try {
+      const coOnly = !p.pm;
       const body = '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6;max-width:640px">'
         + (test ? '<p style="color:#87570A">[Test] Sample of the personal email each person receives — this one shows ' + e_(p.name) + '.</p>' : '')
         + '<p>Dear ' + e_(p.first) + ',</p><p>Here is your week in GIE Pulse so far (week of ' + fmt(week) + '). It is the same picture your head of PMO sees.</p>'
-        + '<div style="font-family:Arial,sans-serif;font-size:13px;border:1px solid #E5E3DB;border-radius:12px;padding:14px 16px">' + personBlock_(p, true) + '</div>' + legend_()
-        + '<p style="margin-top:14px">If a number looks wrong — a task that is done but not ticked, or hours that ran longer — update it in GIE Pulse and the report follows.</p>'
+        + '<div style="font-family:Arial,sans-serif;font-size:13px;border:1px solid #E5E3DB;border-radius:12px;padding:14px 16px">' + personBlock_(p, true, coOnly) + '</div>' + legend_(coOnly)
+        + '<p style="margin-top:14px">If a task looks wrong — done but not ticked, or bigger than expected — update it in GIE Pulse and the report follows.</p>'
         + '<p>Best regards,<br>GIE Pulse</p></div>';
-      MailApp.sendEmail({ to: p.email, subject: (test ? '[Test] ' : '') + 'Your week · ' + p.weekPct + '% of a full week · ' + fmt(week), htmlBody: body, name: 'Ahmed Emad · GIE Pulse' });
+      MailApp.sendEmail({ to: p.email, subject: (test ? '[Test] ' : '') + 'Your week · ' + (coOnly ? r1(p.iuDone) + ' IU delivered' : p.weekPct + '% of a full week') + ' · ' + fmt(week), htmlBody: body, name: 'Ahmed Emad · GIE Pulse' });
       personal++;
     } catch (err) { /* one person failing never stops the rest */ }
   });
@@ -1113,11 +1223,17 @@ function weeklyPerson_(u, week, prevWeek, ctx, pname) {
   const donePct = assigned ? Math.round(done.length / assigned * 100) : 0;
   const longer = done.filter((t) => t.status === 'longer');
   const byProj = {};
-  done.concat(open, stuck).forEach((t) => { const k = pname(t.projectId); (byProj[k] = byProj[k] || { tasks: [], hours: 0 }).tasks.push(t); byProj[k].hours += Number(t.actualHours || t.hours) || 0; });
+  done.concat(open, stuck).forEach((t) => { const k = pname(t.projectId); (byProj[k] = byProj[k] || { tasks: [], hours: 0, iu: 0 }).tasks.push(t); byProj[k].hours += Number(t.actualHours || t.hours) || 0; byProj[k].iu += impactUnits_(t); });
+  const iuDone = r1(done.reduce((a, t) => a + impactUnits_(t), 0));
+  const iuOpen = r1(open.concat(stuck).reduce((a, t) => a + impactUnits_(t), 0));
   const name = String(u.name).replace(/\s*\(demo\)\s*/i, '');
   return { email, name, first: name.split(' ')[0], demo: /\.demo@/.test(email), title: titleOf_(u), pm: /(^|,)\s*pm/.test(roles), sum, prevPct: prev.capacity ? Math.round(prev.total / prev.capacity * 100) : 0,
-    done, open, stuck, longer, plannedLeft, weekHours, weekPct, assigned, donePct, byProj };
+    done, open, stuck, longer, plannedLeft, weekHours, weekPct, assigned, donePct, byProj, iuDone, iuOpen };
 }
+const IMP_MULT_ = { do: 1.5, plan: 1.25, quick: 1.0, later: 0.5 };
+const SENS_META_ = { do: ['Critical', '#B23A26', '#FCE6E1'], plan: ['High impact', '#1F6B47', '#E3F3EA'], quick: ['Operational', '#8A5D00', '#FBF0D9'], later: ['Low impact', '#5B5A54', '#EFEEE9'] };
+const SIZE_NAME_ = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large', grandDay: 'Grand day' };
+function impactUnits_(t) { const k = IMP_MULT_[t && t.priority] ? t.priority : 'plan'; return Math.round((Number(t && (t.actualHours || t.hours)) || 0) * IMP_MULT_[k] * 10) / 10; }
 const loadColor_ = (pc) => (pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : pc >= 70 ? '#2F8F6A' : '#4F86A6');
 function statusChip_(pc) {
   const w = pc > 100 ? ['Overloaded', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Well loaded', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8'];
@@ -1135,14 +1251,15 @@ function loadBar_(pc) {
   const mark = [1, '#14201E', '&#9616;'];
   return blocks_(n <= 20 ? [[n, c], [20 - n, '#F1EFE9'], mark, [6, '#F8F7F3']] : [[20, c], mark, [n - 20, c], [26 - n, '#F8F7F3']], 10);
 }
-function legend_() {
+function legend_(coOnly) {
+  if (coOnly) return '<div style="font-size:9.5px;color:#6E7874;margin-top:8px;line-height:1.6"><b>How to read it:</b> Impact Units (IU) = task difficulty × sensitivity (Critical 1.5× · High impact 1.25× · Operational 1.0× · Low 0.5×) — used to reflect real value and task criticality rather than counting hours alone. &#10003; done · &#9675; open · ! waiting.</div>';
   return '<div style="font-size:9.5px;color:#6E7874;margin-top:8px;line-height:1.6">'
     + '<b>How to read it:</b> load = hours of work this week ÷ hours available (8 h × working days, minus approved days off). The black line on each bar is a full week (100%). '
-    + 'Hours come from the agreed task sizes (easy 1 h · medium 3 h · hard 6 h · very large 10 h), meetings in Google Calendar, outside work and business development time. '
+    + 'Impact Units (IU) = task size × sensitivity (Critical 1.5× · High impact 1.25× · Operational 1.0× · Low 0.5×) — used to reflect real value and task criticality rather than counting hours alone. '
     + 'Status: <b>Has room</b> under 70% · <b>Well loaded</b> 70–89% · <b>Full</b> 90–100% · <b>Overloaded</b> above 100%. &#10003; done · &#9675; open · ! waiting.</div>';
 }
 // One person's section: numbers, where the hours went, projects & tasks, and a written summary.
-function personBlock_(p, you) {
+function personBlock_(p, you, coOnly) {
   const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
   const s = p.sum;
@@ -1155,18 +1272,36 @@ function personBlock_(p, you) {
   const mark = (t) => t.status === 'done' ? '<span style="color:#2F7A5B;font-weight:bold">&#10003;</span>'
     : t.status === 'longer' ? '<span style="color:#87570A;font-weight:bold">&#10003;</span>'
     : t.status === 'notdone' ? '<span style="color:#A63A26;font-weight:bold">!</span>' : '<span style="color:#8A928F">&#9675;</span>';
-  const tline = (t) => '<div style="margin:2px 0">' + mark(t) + '&nbsp; ' + e_(t.title) + '<span style="color:#8A928F"> · ' + r1(t.actualHours || t.hours) + ' h'
-    + (t.status === 'longer' ? ' (planned ' + r1(t.hours) + ' h)' : '') + (t.status === 'notdone' ? ' · waiting: ' + e_(String(t.reason || 'reply').toLowerCase().replace(/^waiting( on| for)?\s*/, '')) : '') + (t.status === 'open' ? ' · open' : '') + '</span></div>';
+  const tline = (t) => {
+    const sm = SENS_META_[t.priority] || SENS_META_.plan;
+    const sz = SIZE_NAME_[t.size] || t.size || 'Medium';
+    const iu = impactUnits_(t);
+    return '<div style="margin:3px 0">' + mark(t) + '&nbsp; ' + e_(t.title)
+      + ' <span style="font-size:9px;color:#3F4B48;font-weight:bold">[' + e_(sz) + ']</span>'
+      + ' <span style="font-size:8.5px;color:' + sm[1] + ';font-weight:bold">' + e_(sm[0]) + '</span>'
+      + '<span style="color:#6E7874"> · ' + r1(iu) + ' IU' + (coOnly ? '' : ' · ' + r1(t.actualHours || t.hours) + ' h')
+      + (!coOnly && t.status === 'longer' ? ' (planned ' + r1(t.hours) + ' h)' : '') + (t.status === 'notdone' ? ' · waiting: ' + e_(String(t.reason || 'reply').toLowerCase().replace(/^waiting( on| for)?\s*/, '')) : '') + (t.status === 'open' ? ' · open' : '') + '</span></div>';
+  };
   const keys = Object.keys(p.byProj).sort((a, b) => p.byProj[b].hours - p.byProj[a].hours);
-  const projHtml = keys.length ? keys.map((k) => '<div style="margin:0 0 8px"><div style="font-weight:bold;font-size:11.5px">' + e_(k) + ' <span style="color:#6E7874;font-weight:normal">· ' + r1(p.byProj[k].hours) + ' h</span></div>'
+  const projHtml = keys.length ? keys.map((k) => '<div style="margin:0 0 8px"><div style="font-weight:bold;font-size:11.5px">' + e_(k) + ' <span style="color:#6E7874;font-weight:normal">· ' + r1(p.byProj[k].iu) + ' IU' + (coOnly ? '' : ' · ' + r1(p.byProj[k].hours) + ' h') + '</span></div>'
     + p.byProj[k].tasks.slice(0, 8).map(tline).join('') + (p.byProj[k].tasks.length > 8 ? '<div style="color:#8A928F">+' + (p.byProj[k].tasks.length - 8) + ' more</div>' : '') + '</div>').join('')
     : '<div style="color:#8A928F">No tasks this week.</div>';
   const stat = (label, big, small) => '<td style="border:1px solid #E5E3DB;padding:7px 9px;vertical-align:top;width:25%"><div style="font-size:8.5px;color:#6E7874;letter-spacing:.5px">' + label.toUpperCase() + '</div><div style="font-size:17px;font-weight:bold;margin:1px 0">' + big + '</div><div style="font-size:9px;color:#8A928F">' + small + '</div></td>';
+  if (coOnly) {
+    return '<table style="width:100%;border-collapse:collapse"><tr><td style="padding:0 0 6px"><span style="font-size:15px;font-weight:bold">' + e_(p.name) + '</span>'
+      + ' <span style="font-size:10.5px;color:#6E7874">· ' + e_(p.title) + '</span></td></tr></table>'
+      + '<table style="width:100%;border-collapse:collapse"><tr>'
+      + stat('Impact delivered', r1(p.iuDone) + ' IU', p.done.length + ' of ' + p.assigned + ' tasks') + '<td style="width:6px"></td>'
+      + stat('Active impact', r1(p.iuOpen) + ' IU', (p.open.length + p.stuck.length) + ' open or waiting') + '<td style="width:6px"></td>'
+      + stat('Tasks done', p.assigned ? p.donePct + '%' : '—', p.done.length + ' closed') + '<td style="width:6px"></td>'
+      + stat('Total this week', r1(p.iuDone + p.iuOpen) + ' IU', 'combined impact') + '</tr></table>'
+      + '<div style="margin:10px 0 4px;font-size:9.5px;letter-spacing:1px;font-weight:bold;color:#3F4B48">PROJECTS &amp; TASKS</div><div style="font-size:10.5px;line-height:1.5">' + projHtml + '</div>';
+  }
   return '<table style="width:100%;border-collapse:collapse"><tr><td style="padding:0 0 6px"><span style="font-size:15px;font-weight:bold">' + e_(p.name) + '</span>'
     + (p.demo ? ' <span style="font-size:9px;color:#8A928F">demo</span>' : '') + ' <span style="font-size:10.5px;color:#6E7874">· ' + e_(p.title) + '</span></td><td style="text-align:right;padding:0 0 6px">' + statusChip_(p.weekPct) + '</td></tr></table>'
     + '<table style="width:100%;border-collapse:collapse"><tr>'
     + stat('Load this week', p.weekPct + '%', r1(p.weekHours) + ' of ' + r1(s.capacity) + ' h available') + '<td style="width:6px"></td>'
-    + stat('Worked so far', r1(s.total) + ' h', '+ ' + r1(p.plannedLeft) + ' h still planned') + '<td style="width:6px"></td>'
+    + stat('Impact delivered', r1(p.iuDone) + ' IU', '+ ' + r1(p.iuOpen) + ' IU still open') + '<td style="width:6px"></td>'
     + stat('Tasks done', p.assigned ? p.donePct + '%' : '—', p.done.length + ' of ' + p.assigned + ' tasks') + '<td style="width:6px"></td>'
     + stat('Last week', p.prevPct + '%', 'load last week') + '</tr></table>'
     + '<div style="margin:9px 0 3px;font-size:9.5px;letter-spacing:1px;font-weight:bold;color:#3F4B48">WHERE THE HOURS WENT <span style="font-weight:normal;letter-spacing:0;color:#8A928F">· full bar = ' + r1(s.capacity) + ' h available</span></div>' + stack
