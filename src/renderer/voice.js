@@ -20,16 +20,22 @@ const VSTATE = {
 const VCOLOR = { off: '#6E7A75', connecting: '#ECE9DF', listening: '#C9F26A', thinking: '#ECE9DF', speaking: '#F5C85F', ended: '#6E7A75', error: '#E0533D' };
 
 /* ---------- the floating button (every screen once signed in) ---------- */
+function pulseDockEl() {
+  let d = $('#pulseDock');
+  if (!d) { d = document.createElement('div'); d.id = 'pulseDock'; d.className = 'pulse-dock'; document.body.appendChild(d); }
+  return d;
+}
 function voiceButton() {
   if ($('#vBtn')) return;
   const b = document.createElement('button');
   b.id = 'vBtn'; b.className = 'vbtn'; b.type = 'button';
   b.setAttribute('aria-label', 'Pulse Voice — talk to GIE Pulse');
   b.title = 'Pulse Voice · Ctrl/⌘ + Shift + Space';
-  b.innerHTML = `<b class="vbtn-ic">${vMicIcon(22)}</b><span class="vbtn-t"><span>Talk to Pulse</span><i class="vbtn-ar" dir="rtl">كلّمني</i></span>`;
+  b.innerHTML = `<b class="vbtn-ic">${vMicIcon(19)}</b><span class="vbtn-t"><span>Talk to Pulse</span><i class="vbtn-ar" dir="rtl">كلّمني</i></span>`;
   b.onclick = () => (VO.open ? vClose() : vOpen());
   b.onmouseenter = b.onfocus = b.ontouchstart = vPrefetch;
-  document.body.appendChild(b);
+  const dock = pulseDockEl();
+  dock.insertBefore(b, dock.firstChild);
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'Space') { e.preventDefault(); if (VO.open) vClose(); else vOpen(); }
   });

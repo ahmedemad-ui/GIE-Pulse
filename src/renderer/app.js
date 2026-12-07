@@ -123,7 +123,9 @@ async function signIn() {
   b.disabled = true; err.hidden = true;
   try { await window.pulse.auth.signIn(); $('#signin').hidden = true; await startApp(); }
   catch (e) {
-    err.textContent = e.message === 'domain_not_allowed' ? 'Only @gie.xyz, @gie.ae and @dsqr.xyz accounts can use GIE Pulse.' : 'Sign-in did not finish. Try again.';
+    err.textContent = e.message === 'domain_not_allowed' ? 'Only @gie.xyz, @gie.ae and @dsqr.xyz accounts can use GIE Pulse.'
+      : e.message === 'popup_failed_to_open' ? 'Pop-up was blocked. Allow pop-ups and tap Continue with Google again.'
+      : 'Sign-in did not finish. Try again.';
     err.hidden = false;
   } finally { b.disabled = false; }
 }

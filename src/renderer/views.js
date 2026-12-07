@@ -70,12 +70,21 @@ function renderProject() {
   const people = S.dash ? S.dash.people.filter((p) => teamEmails.includes(p.email)) : [];
   const reqs = d.pendingRequests.filter((r) => tasks.some((t) => t.id === r.taskId));
   const s = d.settings;
+  if (!S.marsad && !S.marsadP) loadMarsad(false);
+  const mp = marsadForProject(pr);
+  const marsadStrip = mp ? `
+    <div class="card float proj-marsad" style="padding:16px 20px">
+      <div class="proj-marsad-stats">
+        ${[['Teams', mp.teams], ['People', mp.people || '—'], ['Girls', mp.girlsPct != null ? mp.girlsPct + '%' : '—'], ['Pending', mp.pending || 0]].map(([l, v]) => `<div class="proj-stat"><div class="mono" style="font-size:24px;font-weight:700">${esc(v)}</div><div style="font-size:12.5px;color:var(--ink-2)">${l}</div></div>`).join('')}
+      </div>
+      <div class="proj-marsad-cta">
+        <div><b>Kits, filtration &amp; full details</b><span class="muted" style="display:block;font-size:12px">Open or download MARSAD</span></div>
+        <button class="btn small dark" type="button" id="projMarsad">Open MARSAD ↗</button>
+      </div>
+    </div>` : '';
 
-  $('#view').innerHTML = `
-    <div class="card float grid g4" style="padding:18px 20px">
-      ${[['teams', 'Teams'], ['participants', 'Participants'], ['partners', 'Partners & sponsors'], ['judges', 'Judges']].map(([k, l]) => `<div style="background:var(--paper);border-radius:16px;padding:14px 18px"><div class="mono" style="font-size:26px;font-weight:700">${esc(pr[k] || '—')}</div><div style="font-size:13px;color:var(--ink-2)">${l}</div></div>`).join('')}
-    </div>
-    <div class="between"><h2 style="margin:0;font-size:20px">Your team this week</h2><span class="muted" style="font-size:13px">Hours from every project · task details only for your projects</span></div>
+  $('#view').innerHTML = `${marsadStrip}
+    <div class="between" ${marsadStrip ? '' : 'style="margin-top:68px"'}><h2 style="margin:0;font-size:20px">Your team this week</h2><span class="muted" style="font-size:13px">Hours from every project · task details only for your projects</span></div>
     <div class="grid g3" id="team">${people.length ? peopleCards(people, { report: has('pm') }) : '<div class="card empty">Assign tasks to see your team here.</div>'}</div>
     <div class="grid g2">
       <section class="card stack">
@@ -93,6 +102,7 @@ function renderProject() {
       <h3>All tasks in ${esc(pr.name)}</h3>
       ${tasks.length ? tasks.map((t) => `<div class="between" style="padding:8px 0;border-bottom:1px solid #F0EEE8;font-size:14px"><span class="row"><span style="width:4px;height:22px;border-radius:2px;background:${sizeColor[t.size]}"></span>${esc(t.title)}${parseAtt(t.attachments).length ? `<span class="muted" title="Attachments" style="font-size:12px">· ${parseAtt(t.attachments).length} 📎</span>` : ''}</span><span class="row" style="gap:14px"><span class="muted">${esc(userBy(t.assignee).name)}${typeof seenMark === 'function' ? seenMark(t) : ''}</span><span class="mono">${r1(t.actualHours || t.hours)} h</span><span class="pill">${esc(t.status === 'notdone' ? 'not done · ' + t.reason : t.status)}</span></span></div>`).join('') : '<p class="muted" style="margin:0">No tasks yet.</p>'}
     </section>`;
+  const pmBtn = $('#projMarsad'); if (pmBtn) pmBtn.onclick = openMarsadApp;
   wirePeople($('#view'));
   $('#view').querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => {
     if (b.dataset.dec === 'edit') {
@@ -292,6 +302,7 @@ function renderDepartment() {
       <section class="card stack"><h3>Why tasks ran long</h3>${rTotal ? `<div class="bar" style="height:14px;border-radius:7px">${Object.keys(reasons).map((k, i) => `<span style="width:${reasons[k] / rTotal * 100}%;background:${rColors[i % 5]}"></span>`).join('')}</div>${Object.keys(reasons).map((k, i) => `<div class="row" style="font-size:14px"><span style="width:10px;height:10px;border-radius:3px;background:${rColors[i % 5]}"></span><span style="flex:1">${esc(k)}</span><b class="mono">${Math.round(reasons[k] / rTotal * 100)}%</b></div>`).join('')}` : '<p class="muted" style="margin:0">No delays recorded. 👌</p>'}</section>
     </div>` : ''}`;
   $('#view').querySelectorAll('[data-group]').forEach((b) => (b.onclick = () => { S.dashGroup = b.dataset.group; render(); }));
+  const pmBtn = $('#projMarsad'); if (pmBtn) pmBtn.onclick = openMarsadApp;
   wirePeople($('#view'));
 }
 
@@ -327,6 +338,12 @@ function managerAlerts() {
 }
 
 
+function marsadForProject(pr) {
+  const list = (S.marsad && S.marsad.projects) || [];
+  const nm = String((pr && pr.name) || '').toLowerCase().replace(/s$/, '');
+  if (!nm) return null;
+  return list.find((m) => !m.error && (m.name.toLowerCase().includes(nm) || nm.includes(m.name.toLowerCase().replace(/s$/, '')))) || null;
+}
 function renderNumbers() {
   $('#titlebar').innerHTML = `<div><p>Live overview from MARSAD · main competitions</p><h1>Dashboard &amp; numbers</h1></div>
     <div class="row" style="gap:8px"><button class="btn ghostlight" type="button" id="numRefresh">Refresh</button><button class="btn light" type="button" id="numMore">Open more numbers ↗</button></div>`;
@@ -377,10 +394,10 @@ async function loadMarsad(fresh) {
   S.marsadP = api('marsadSummary', { fresh: !!fresh }).then((r) => {
     S.marsad = r;
     if (r && r.configured) { try { localStorage.setItem('gp_marsad', JSON.stringify(r)); } catch (e) {} }
-    if (S.view === 'numbers') render();
+    if (S.view === 'numbers' || S.view === 'project') render();
   }).catch((e) => {
     if (!S.marsad) S.marsad = { configured: true, error: (e && e.message) || 'connection_error', projects: [] };
-    if (S.view === 'numbers') render();
+    if (S.view === 'numbers' || S.view === 'project') render();
   }).finally(() => { S.marsadP = null; });
   return S.marsadP;
 }

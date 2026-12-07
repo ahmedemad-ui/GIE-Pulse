@@ -13,27 +13,31 @@
   const save = () => { try { localStorage.setItem('gp_m_tokens', JSON.stringify(T)); } catch (e) { /* ignore */ } };
   const jwt = (t) => { try { return JSON.parse(decodeURIComponent(escape(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return {}; } };
   let ready = null;
-  const init = () => ready || (ready = GA ? GA.initialize({ clientId: CFG.web_client_id, scopes: CFG.scopes, grantOfflineAccess: false }).catch(() => {}) : Promise.resolve());
+  const init = () => ready || (ready = GA ? GA.initialize({ clientId: CFG.web_client_id, scopes: CFG.scopes, grantOfflineAccess: false }).catch((e) => { ready = null; throw e; }) : Promise.resolve());
   // Web / iPhone PWA Google Identity Services fallback when Capacitor native GoogleAuth is absent
   let gisLoad = null;
   function loadGis() {
-    if (window.google && window.google.accounts) return Promise.resolve();
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) return Promise.resolve();
     if (gisLoad) return gisLoad;
     gisLoad = new Promise((res, rej) => {
       const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
-      s.onload = res; s.onerror = () => rej(new Error('gis_load_failed')); document.head.appendChild(s);
+      s.onload = res; s.onerror = () => { gisLoad = null; rej(new Error('gis_load_failed')); }; document.head.appendChild(s);
     });
     return gisLoad;
   }
+  if (!GA) loadGis().catch(() => {}); // preload so clicking Sign In keeps the browser user-gesture intact for the popup
   async function webSignIn() {
     await loadGis();
     if (!CFG.web_client_id) throw new Error('missing_web_client_id');
     const accessToken = await new Promise((res, rej) => {
-      const tc = window.google.accounts.oauth2.initTokenClient({
-        client_id: CFG.web_client_id, scope: (CFG.scopes || ['openid', 'email', 'profile']).join(' '),
-        callback: (r) => (r && r.access_token ? res(r.access_token) : rej(new Error((r && r.error) || 'signin_cancelled')))
-      });
-      tc.requestAccessToken({ prompt: T ? '' : 'consent' });
+      try {
+        const tc = window.google.accounts.oauth2.initTokenClient({
+          client_id: CFG.web_client_id, scope: (CFG.scopes || ['openid', 'email', 'profile']).join(' '),
+          callback: (r) => (r && r.access_token ? res(r.access_token) : rej(new Error((r && r.error) || 'signin_cancelled'))),
+          error_callback: (e) => rej(new Error((e && e.type) || 'signin_cancelled'))
+        });
+        tc.requestAccessToken({ prompt: T ? '' : 'consent' });
+      } catch (e) { rej(e); }
     });
     const info = await _fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + accessToken } }).then((r) => r.json());
     T = { accessToken, idToken: accessToken, email: String(info.email || '').toLowerCase(), name: info.name || info.email, picture: info.picture || '', at: Date.now() };

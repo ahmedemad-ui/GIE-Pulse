@@ -18,10 +18,11 @@ function mtButton() {
   const b = document.createElement('button');
   b.id = 'mtBtn'; b.type = 'button'; b.className = 'mt-btn';
   b.title = 'Meeting Mode — record & summarize offline or online meetings';
-  b.innerHTML = '<span class="mt-dot" aria-hidden="true"></span><span>🎙️ Meeting</span>';
+  b.innerHTML = '<span class="mt-dot" aria-hidden="true"></span><span class="mt-t"><span>Meeting</span><i dir="rtl">تسجيل اجتماع</i></span>';
   b.onclick = openMeetingModal;
-  const bell = $('#bell');
-  if (bell && bell.parentNode) bell.parentNode.insertBefore(b, bell);
+  let dock = $('#pulseDock');
+  if (!dock) { dock = document.createElement('div'); dock.id = 'pulseDock'; dock.className = 'pulse-dock'; document.body.appendChild(dock); }
+  dock.appendChild(b);
 }
 
 async function mtCalDetect(users) {

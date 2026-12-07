@@ -1,15 +1,18 @@
 /* GIE Pulse — phone layout (Android). Same look as the desktop, arranged for one hand. */
-html.mobile, html.mobile body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
-html.mobile body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+html.mobile, html.mobile body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;background:#0D0E0C}
+html.mobile:has(#app:not([hidden])) body{background:var(--paper)}
+html.mobile #app{min-height:100%;min-height:100dvh;background:var(--paper);padding-bottom:env(safe-area-inset-bottom)}
+html.mobile .band{padding-top:env(safe-area-inset-top)}
 @media (max-width:760px){
-  .topbar{flex-wrap:wrap!important;padding:12px 16px!important;gap:10px!important}
+  .topbar{flex-wrap:nowrap!important;padding:10px 16px!important;gap:10px!important}
   .brand span{display:inline!important;font-size:13px}
-  .me{order:2;margin-left:auto;gap:8px}
+  .me{margin-left:auto;gap:8px}
   .me .who{display:none}
   #btnSignOut{font-size:11px}
-  .nav{order:3;width:100%;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+  .navrow{padding:10px 12px 0!important;justify-content:flex-start}
+  .nav{width:100%;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
   .nav::-webkit-scrollbar{display:none}
-  .nav button{flex:none;padding:9px 14px!important}
+  .nav button{flex:none;padding:8px 13px!important}
   .va select{max-width:110px}
   .backbtn{margin-left:16px}
   .titlebar{padding:14px 16px 0!important;align-items:flex-start}
@@ -44,7 +47,7 @@ html.mobile body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-ar
   .seg{flex-wrap:wrap}
   .between{flex-wrap:wrap}
   .updatebar{flex-wrap:wrap;padding-top:calc(9px + env(safe-area-inset-top))}
-  .signin{padding:24px 20px calc(20px + env(safe-area-inset-bottom))!important;overflow:auto}
+  .signin{padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom))!important;overflow:auto;min-height:100%;min-height:100dvh}
   .signin header .mono{display:none!important}
   .hero h1{font-size:44px!important}
   .access{width:100%;padding:22px}
@@ -70,9 +73,14 @@ html.mobile body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-ar
 @media (max-width:760px){ .me:after{content:"";} }
 #mSplash.first .by{font-size:13px;letter-spacing:.2em;text-align:center;line-height:1.6}
 #mSplash.first .by em{display:block;font-size:30px;letter-spacing:.08em;margin-top:4px;text-shadow:0 0 18px rgba(201,242,106,.45)}
-/* Pulse Voice on the phone: a bottom sheet */
+/* Dual Pulse Dock on the phone */
 @media (max-width:760px){
-  .vbtn{left:14px;bottom:calc(16px + env(safe-area-inset-bottom));height:56px;padding:0 18px 0 6px}
-  .vnudge{left:10px;right:10px;max-width:none;bottom:calc(84px + env(safe-area-inset-bottom))}
-  .vdock{left:8px;right:8px;width:auto;max-width:none;bottom:calc(84px + env(safe-area-inset-bottom));height:min(72vh,580px)}
+  .proj-marsad-stats{grid-template-columns:repeat(2,1fr);min-width:0}
+  .proj-marsad-cta{width:100%;justify-content:space-between}
+  .pulse-dock{left:10px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:calc(100vw - 20px);padding:4px;gap:4px}
+  .vbtn{height:44px;padding:0 14px 0 5px;gap:8px}
+  .vbtn-ic{width:34px;height:34px}
+  .mt-btn{height:44px;padding:0 12px 0 10px;gap:7px}
+  .vnudge{left:10px;right:10px;max-width:none;bottom:calc(80px + env(safe-area-inset-bottom))}
+  .vdock{left:8px;right:8px;width:auto;max-width:none;bottom:calc(80px + env(safe-area-inset-bottom));height:min(72vh,580px)}
 }
