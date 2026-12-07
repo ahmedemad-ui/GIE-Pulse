@@ -26,17 +26,18 @@
     return gisLoad;
   }
   if (!GA) loadGis().catch(() => {}); // preload so clicking Sign In keeps the browser user-gesture intact for the popup
-  async function webSignIn() {
+  async function webSignIn(interactive) {
     await loadGis();
     if (!CFG.web_client_id) throw new Error('missing_web_client_id');
     const accessToken = await new Promise((res, rej) => {
       try {
         const tc = window.google.accounts.oauth2.initTokenClient({
           client_id: CFG.web_client_id, scope: (CFG.scopes || ['openid', 'email', 'profile']).join(' '),
+          hint: (!interactive && T && T.email) ? T.email : undefined,
           callback: (r) => (r && r.access_token ? res(r.access_token) : rej(new Error((r && r.error) || 'signin_cancelled'))),
           error_callback: (e) => rej(new Error((e && e.type) || 'signin_cancelled'))
         });
-        tc.requestAccessToken({ prompt: T ? '' : 'consent' });
+        tc.requestAccessToken({ prompt: interactive ? 'select_account consent' : (T ? '' : 'select_account consent') });
       } catch (e) { rej(e); }
     });
     const info = await _fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + accessToken } }).then((r) => r.json());
@@ -282,7 +283,7 @@
       status: async () => (T && T.idToken ? { signedIn: true, email: T.email, name: T.name, picture: T.picture } : { signedIn: false }),
       signIn: async () => {
         if (!GA) {
-          await webSignIn();
+          await webSignIn(true);
           if (!ALLOWED.includes(String(T.email).split('@')[1])) { T = null; save(); throw new Error('domain_not_allowed'); }
           registerPush().catch(() => {});
           return { signedIn: true, email: T.email };
