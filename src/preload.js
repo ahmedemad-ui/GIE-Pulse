@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('pulse', {
   },
   splashStatus: (text) => ipcRenderer.invoke('splash:status', text),
   version: () => ipcRenderer.invoke('app:version'),
+  openMarsad: () => ipcRenderer.invoke('app:openMarsad'),
   ring: {
     muted: () => ipcRenderer.invoke('ring:muted'),
     setMuted: (v) => ipcRenderer.invoke('ring:setMuted', v),

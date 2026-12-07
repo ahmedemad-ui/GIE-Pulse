@@ -147,6 +147,15 @@ ipcMain.handle('report:pdf', async (_e, { html, fileName, action }) => {
 });
 ipcMain.handle('splash:status', (_e, text) => setSplashStatus(text));
 ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('app:openMarsad', async () => {
+  const { spawn } = require('child_process');
+  const winExe = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'marsad', 'MARSAD.exe') : '';
+  const macApp = '/Applications/MARSAD.app';
+  const urls = { win: 'https://github.com/ahmedemad-ui/MARSAD-downloads/releases/latest/download/MARSAD-Setup.exe', mac: 'https://github.com/ahmedemad-ui/MARSAD-downloads/releases/latest/download/MARSAD-mac.dmg', releases: 'https://github.com/ahmedemad-ui/MARSAD-downloads/releases' };
+  if (process.platform === 'darwin' && fs.existsSync(macApp)) { spawn('open', [macApp], { detached: true, stdio: 'ignore' }).unref(); return { installed: true }; }
+  if (process.platform === 'win32' && winExe && fs.existsSync(winExe)) { spawn(winExe, [], { detached: true, stdio: 'ignore' }).unref(); return { installed: true }; }
+  return Object.assign({ installed: false }, urls);
+});
 // Pulse Voice: macOS asks once for the microphone (Windows uses its own privacy switch).
 // Asked at most once per run, so the system dialog can never repeat.
 let micAsk = null;
