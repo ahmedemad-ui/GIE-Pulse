@@ -217,3 +217,16 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
   1. GitHub Secrets (`GIE-Pulse`): add `ANDROID_GOOGLE_SERVICES_JSON_B64` (base64 of `google-services.json`), then re-run `Release` workflow (or bump version) to bundle `google-services.json` into `GIE-Pulse.apk`.
   2. `GIE Pulse Backend` Script Properties: add `FCM_SERVICE_ACCOUNT` (contents of `gie-pulse-firebase-adminsdk-*.json`) for Android background push when app is killed.
   3. (Optional for iPhone PWA push when killed): generate VAPID keys + host a tiny Web Push relay, then set `VAPID_PUBLIC_KEY` (GitHub Secret) + `PUSH_WEBHOOK_URL` (Apps Script Property).
+
+## 0.9.13 (7 Dec 2026) — Meeting Mode, Voice Prints, Bilingual Meetings Tab & Firebase Push Ready
+- **Meeting Mode (`src/renderer/meeting.js` + `backend/Code.gs` `analyzeMeeting`):**
+  - Available to **everyone** (Managers, Head, Admin, and Coordinators) via the `🎙️ Meeting` button in the topbar.
+  - Works directly for **offline room meetings** (mic) and **online Google Meet calls** (optional system/tab audio mix via `getDisplayMedia` + `AudioContext`, no Meet settings/bot needed).
+  - **Google Calendar auto-detection (`mtCalDetect`):** automatically pre-fills meeting topic and selects matching team members from today's Calendar invite.
+  - **Open 9s Voice Print (`saveVoiceSample` → `VoiceSamples` tab):** any team member can record 9 seconds once (free speech or suggested sample sentence); `analyzeMeeting` passes labeled reference voice clips to Gemini 2.5 Flash to distinguish speakers.
+  - **External Guests (`Marketing / Art / IT`):** quick chips (`Sondos · Marketing`, `Youssef · Marketing`, `Sabbagh · Art`, `Abdelrahman · IT`, `Kholoud · IT`) + custom guest input; logs commitments in `guest_commitments` without requiring voice prints or Pulse accounts.
+  - **Strict separation & literal tasks:** Gemini separates past `status_updates` (never turned into tasks) from genuine new `action_items` (written literally with exact numbers, dates, and deliverables), and drafts go ONLY to the recorder first with **Ignore meeting** or **Approve, Save & Send**. Coordinators recording a meeting only see/approve their own tasks.
+- **Bilingual `Meetings` Tab & Coordinator Task Approval (`app.js`, `meeting.js`, `Code.gs`):**
+  - `Meetings` tab (`MeetingsLog` sheet) stores approved minutes in bilingual EN + AR cards/tables (`Summary & Decisions`, `PMO Tasks`, `External Guests`, `Status Updates`) with **Save PDF**.
+  - Meeting-assigned tasks arrive to coordinators as `status: 'proposed'` with **`✓ Accept · موافق`** (single or **Accept all**) and **`✕ Decline · رفض`** (notifies creator with reason).
+- **Firebase Android Push (`patch-android.js`):** accepts either raw JSON or base64 in `ANDROID_GOOGLE_SERVICES_JSON_B64` secret. `FCM_SERVICE_ACCOUNT` + `ANDROID_GOOGLE_SERVICES_JSON_B64` saved; new Android signing keystore generated via `gen-keystore.yml` (SHA-1 `02:86:8D:35:DA:6C:18:A9:34:93:AD:0A:46:E6:D1:87:FD:2B:C5:54`) and added to Google Cloud + Firebase.
