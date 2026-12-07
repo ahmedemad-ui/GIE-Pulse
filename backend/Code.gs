@@ -24,6 +24,8 @@ const TABS = {
   // extra hours a person worked (logged by them, approved by the head of PMO) -> a balance they can take back as overtime leave
   ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt'],
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
+  VoiceSamples: ['email', 'mime', 'audio', 'updatedAt'],
+  MeetingsLog: ['id', 'title', 'projectId', 'recordedBy', 'recordedAt', 'attendees', 'guests', 'summary', 'decisions', 'statusUpdates', 'actionItems', 'guestCommitments'],
   Settings: ['key', 'value']
 };
 
@@ -435,7 +437,7 @@ const ACTIONS = {
     const ctx = context_(); const s = ctx.settings; const week = weekStart_(new Date(), s);
     const projects = rows_('Projects').filter((p) => p.active !== false && String(p.active).toUpperCase() !== 'FALSE');
     const mine = myProjects_(user).map((p) => p.id);
-    const myTasks = ctx.tasks.filter((t) => String(t.assignee).toLowerCase() === user.email && (t.status === 'open' || t.status === 'notdone' || t.week === week));
+    const myTasks = ctx.tasks.filter((t) => String(t.assignee).toLowerCase() === user.email && (t.status === 'open' || t.status === 'notdone' || t.status === 'proposed' || t.week === week));
     const managed = ctx.tasks.filter((t) => mine.indexOf(t.projectId) >= 0);
     const reqs = rows_('TimeRequests').filter((r) => r.status === 'pending' && managed.some((t) => t.id === r.taskId));
     const myReqs = rows_('TimeRequests').filter((r) => String(r.requester).toLowerCase() === user.email && r.status === 'pending');
@@ -458,7 +460,9 @@ const ACTIONS = {
       myExtra: (sheet_('ExtraHours') ? rows_('ExtraHours') : []).filter((x) => String(x.email).toLowerCase() === user.email && x.status !== 'cancelled').sort((a, b) => String(b.workDate).localeCompare(String(a.workDate))).slice(0, 40).map((x) => Object.assign({}, x, { _row: undefined })),
       extraBalance: extraBalance_(user.email, s),
       pendingExtra: (user.is('head') || user.is('superadmin')) && sheet_('ExtraHours') ? rows_('ExtraHours').filter((x) => x.status === 'pending').length : 0,
-      requests: (user.is('head') || user.is('superadmin')) ? { list: leaveList_(), extra: extraList_(s) } : null
+      requests: (user.is('head') || user.is('superadmin')) ? { list: leaveList_(), extra: extraList_(s) } : null,
+      voiceSamplesReady: sheet_('VoiceSamples') ? rows_('VoiceSamples').map((v) => String(v.email || '').toLowerCase()).filter(Boolean) : [],
+      meetingsLog: sheet_('MeetingsLog') ? rows_('MeetingsLog').slice(-20).reverse().map((m) => Object.assign({}, m, { _row: undefined })) : []
     };
   },
 
@@ -498,9 +502,10 @@ const ACTIONS = {
     const hours = Number(t.hours) || s.sizes[t.size] || 3;
     const att = cleanAttachments_(t.attachments);
     const prio = PRIO_KEYS.indexOf(t.priority) >= 0 ? t.priority : 'plan';
-    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: 'open', actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '' });
+    const st = t.proposed && !self ? 'proposed' : 'open';
+    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: st, actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '' });
     if (t.estimateReason) append_('EstimateLog', { taskId: task.id, from: s.sizes[t.size], to: hours, by: user.email, reason: t.estimateReason, at: new Date().toISOString() });
-    if (!self) { try { const hasV = att.some((a) => a.type === 'voice'); ringAdd_(task.assignee, { kind: 'task', title: user.name, body: (hasV ? '🎙️ ' : '') + task.title, ref: task.id }); } catch (e) { /* extra */ } }
+    if (!self) { try { const hasV = att.some((a) => a.type === 'voice'); ringAdd_(task.assignee, { kind: 'task', title: user.name + (st === 'proposed' ? ' (Meeting)' : ''), body: (hasV ? '🎙️ ' : '') + task.title, ref: task.id }); } catch (e) { /* extra */ } }
     return task;
   },
 
@@ -700,6 +705,115 @@ const ACTIONS = {
     }
     sh.appendRow([user.email, kind, tok, new Date().toISOString()]);
     return true;
+  },
+
+  saveVoiceSample(user, p) {
+    const b64 = String((p && p.audioBase64) || '');
+    const mime = String((p && p.mimeType) || 'audio/webm');
+    if (!b64 || b64.length > 180000) throw new Error('voice_sample_invalid_size');
+    const sh = sheet_('VoiceSamples') || ensureTab_('VoiceSamples', TABS.VoiceSamples);
+    const rows = sh.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]).toLowerCase() === user.email) {
+        sh.getRange(i + 1, 2, 1, 3).setValues([[mime, b64, new Date().toISOString()]]);
+        return true;
+      }
+    }
+    sh.appendRow([user.email, mime, b64, new Date().toISOString()]);
+    return true;
+  },
+
+  analyzeMeeting(user, p) {
+    const isMgr = user.is('pm') || user.is('head') || user.is('superadmin');
+    const key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+    if (!key) throw new Error('gemini_not_configured');
+    const b64 = String((p && p.audioBase64) || '');
+    if (!b64) throw new Error('missing_audio');
+    const users = rows_('Users').filter((u) => active_(u) && !/\.demo@/.test(String(u.email)));
+    const att = Array.isArray(p.attendees) && p.attendees.length ? p.attendees.map((x) => String(x).toLowerCase()) : [];
+    const whoList = users.map((u) => '- ' + u.name + ' (' + u.email + ', ' + titleOf_(u) + ')' + (att.indexOf(String(u.email).toLowerCase()) >= 0 ? ' [IN MEETING]' : '')).join('\n');
+    const projs = rows_('Projects').filter((x) => active_(x));
+    const leafProjs = projs.filter((x) => !projs.some((c) => String(c.parent) === String(x.id)));
+    const projList = leafProjs.map((x) => '- ' + x.id + ': ' + x.name + (x.parent ? ' (parent ' + x.parent + ')' : '')).join('\n');
+    const guests = Array.isArray(p.guests) ? p.guests.filter((g) => g && g.name) : [];
+    const guestList = guests.length ? '\nEXTERNAL GUESTS (NOT in Pulse — log their commitments in guest_commitments):\n' + guests.map((g) => '- ' + g.name + ' (' + (g.dept || 'External') + ')').join('\n') : '';
+    const prompt = 'You are GIE Pulse Meeting Analyst listening to an Egyptian Arabic / English PMO meeting at GIE.\n'
+      + (p.title ? 'Meeting topic: ' + p.title + '\n' : '')
+      + (p.projectHint ? 'Main project id hint: ' + p.projectHint + '\n' : '')
+      + 'TEAM MEMBERS (PMO Pulse users):\n' + whoList + guestList + '\n\nPROJECTS:\n' + projList + '\n\n'
+      + 'INSTRUCTIONS:\n'
+      + '1. Distinguish speakers carefully by matching their voices to any labeled reference voice clips provided below, and by names mentioned and [IN MEETING] tags. Voices not matching any PMO voice print are likely external guests.\n'
+      + '2. Write summary and decisions in clear Egyptian Arabic (عامية مصرية منظمة).\n'
+      + '3. CRITICAL: Separate STATUS UPDATES (things someone says they ALREADY completed or worked on — past tense / progress reports) into "status_updates". NEVER turn a status update into a new action item!\n'
+      + '4. Only put genuine NEW future commitments for PMO TEAM MEMBERS into "action_items" under the exact assignee_email.\n'
+      + '5. Put commitments/deliverables for EXTERNAL GUESTS (Marketing, Art, IT, etc.) into "guest_commitments" ({who, dept, what, project_id}).\n'
+      + '6. Write each action item title and desc LITERALLY with exact numbers, deliverables, names, and dates mentioned (never vague).\n'
+      + '7. Pick project_id from PROJECTS, size from [easy, medium, hard, veryLarge, grandDay], priority from [do, plan, quick, later].\n'
+      + 'Return pure JSON with keys: summary (string), decisions (array of strings), status_updates (array of {who, what}), action_items (array of {assignee_email, assignee_name, project_id, title, desc, size, priority, due}), guest_commitments (array of {who, dept, what, project_id}).';
+    const parts = [{ text: prompt }];
+    // Attach saved voice prints (up to 6 attendees) so Gemini recognizes each person's actual voice
+    const vs = sheet_('VoiceSamples') ? rows_('VoiceSamples') : [];
+    const targetEmails = att.length ? att : [user.email];
+    vs.filter((r) => targetEmails.indexOf(String(r.email || '').toLowerCase()) >= 0 && r.audio).slice(0, 6).forEach((r) => {
+      const u = users.find((x) => String(x.email).toLowerCase() === String(r.email).toLowerCase());
+      if (!u) return;
+      parts.push({ text: 'Reference voice clip for ' + u.name + ' (' + u.email + '):' });
+      parts.push({ inlineData: { mimeType: String(r.mime || 'audio/webm'), data: String(r.audio) } });
+    });
+    parts.push({ text: 'Now analyze this full meeting recording:' });
+    parts.push({ inlineData: { mimeType: String((p && p.mimeType) || 'audio/webm'), data: b64 } });
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
+    const body = { contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } };
+    const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) throw new Error('gemini_error_' + res.getResponseCode());
+    const j = JSON.parse(res.getContentText() || '{}');
+    const txt = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map((x) => x.text || '').join('');
+    let parsed;
+    try { parsed = JSON.parse(txt); } catch (e) { throw new Error('meeting_parse_failed'); }
+    if (!isMgr && Array.isArray(parsed.action_items)) {
+      parsed.action_items = parsed.action_items.filter((it) => String(it.assignee_email || '').toLowerCase() === user.email);
+    }
+    return parsed;
+  },
+
+  saveMeeting(user, p) {
+    ensureTab_('MeetingsLog', TABS.MeetingsLog);
+    const id = uid_();
+    const list = Array.isArray(p.tasks) ? p.tasks.slice(0, 20) : [];
+    const created = list.map((t) => ACTIONS.createTask(user, Object.assign({}, t, { proposed: String(t.assignee || '').toLowerCase() !== user.email })));
+    const rec = append_('MeetingsLog', {
+      id,
+      title: String(p.title || 'Team meeting').slice(0, 160),
+      projectId: String(p.projectId || ''),
+      recordedBy: user.email,
+      recordedAt: new Date().toISOString(),
+      attendees: JSON.stringify(p.attendees || []),
+      guests: JSON.stringify(p.guests || []),
+      summary: String(p.summary || '').slice(0, 4000),
+      decisions: JSON.stringify(p.decisions || []),
+      statusUpdates: JSON.stringify(p.status_updates || []),
+      actionItems: JSON.stringify(list.map((t) => ({ title: t.title, assignee: t.assignee, projectId: t.projectId, size: t.size, priority: t.priority }))),
+      guestCommitments: JSON.stringify(p.guest_commitments || [])
+    });
+    return { meeting: rec, created: created.length };
+  },
+
+  respondMeetingTask(user, p) {
+    const ids = Array.isArray(p.ids) ? p.ids.map(String) : [String(p.taskId || '')];
+    const accept = p.decision === 'accept';
+    const reason = String(p.reason || '').trim().slice(0, 300);
+    const rows = rows_('Tasks');
+    let count = 0;
+    ids.forEach((id) => {
+      const t = rows.find((r) => String(r.id) === id && String(r.assignee).toLowerCase() === user.email && r.status === 'proposed');
+      if (!t) return;
+      update_('Tasks', t._row, { status: accept ? 'open' : 'declined', reason: accept ? '' : reason });
+      if (!accept && t.createdBy && String(t.createdBy).toLowerCase() !== user.email) {
+        try { notify_(String(t.createdBy).toLowerCase(), user.name + ' declined meeting task', t.title + (reason ? ' — ' + reason : ''), 'meetingDecline', t.id); } catch (e) {}
+      }
+      count++;
+    });
+    return { count, accept };
   },
 
   setRole(user, p) {
