@@ -45,8 +45,8 @@ function loadGuard(dlg, { email, hours, cap, loadOf, onPick }) {
 /* ---------- task sizes: smallest to biggest, each with its colour; the biggest gets the fire ---------- */
 function sizeChips(cur, s) {
   const per = s.eventHoursPerDay || 12;
-  const list = Object.keys(s.sizes).map((k) => ({ k, h: Number(s.sizes[k]), label: sizeName[k] || k, sub: s.sizes[k] + ' h' }))
-    .concat([{ k: 'event', h: per, label: 'Event final tasks', sub: per + ' h / day', note: 'workload, not leave' }])
+  const list = Object.keys(s.sizes).map((k) => ({ k, h: Number(s.sizes[k]), label: sizeName[k] || k, sub: s.sizes[k] + ' IU' }))
+    .concat([{ k: 'event', h: per, label: 'Event final tasks', sub: per + ' IU / day', note: 'workload, not leave' }])
     .sort((a, b) => a.h - b.h);
   const top = list.reduce((a, x) => (x.h > a.h ? x : a), list[0]).k;
   return `<div class="sizes">${list.map((x) => `<button type="button" class="szchip sz-${x.k}${cur === x.k ? ' on' : ''}${x.k === top ? ' fire' : ''}" data-size="${x.k}" title="${x.note ? esc(x.note) : ''}">
@@ -58,7 +58,7 @@ function suggestBox(f, s) {
   const P = packsOf(s); const open = f.open.sugg; const og = f.open.group || '';
   return `<div class="fold sugg${open ? ' open' : ''}"><button type="button" class="foldhead" data-sugg="1"><span>Suggested tasks</span><small>pick one task from a label · اختار تاسك واحدة</small><i aria-hidden="true"></i></button>
     ${open ? `<div class="sgg">${Object.keys(P).map((k) => { const p = P[k]; return `<div class="sggroup${og === k ? ' open' : ''}" style="--pk:${p.color}"><button type="button" class="sgghead" data-sgg="${k}"><span class="pkdot"></span><b>${esc(p.name)}</b><span dir="rtl" class="ar">${esc(p.ar)}</span><small>${p.tasks.length}</small><i aria-hidden="true"></i></button>
-      ${og === k ? p.tasks.map(([n, h, ar], i) => `<button type="button" class="sgtask" data-sgt="${k}|${i}"><span><b>${esc(n)}</b><span dir="rtl">${esc(ar)}</span></span><span class="sghrs">${r1(h)} h</span></button>`).join('') : ''}</div>`; }).join('')}</div>` : ''}</div>`;
+      ${og === k ? p.tasks.map(([n, h, ar], i) => `<button type="button" class="sgtask" data-sgt="${k}|${i}"><span><b>${esc(n)}</b><span dir="rtl">${esc(ar)}</span></span><span class="sghrs">${r1(h)} IU</span></button>`).join('') : ''}</div>`; }).join('')}</div>` : ''}</div>`;
 }
 function bindSuggest(dlg, f, s, redraw) {
   const P = packsOf(s);
@@ -114,13 +114,15 @@ function packTasks(f, s, key) {
 
 /* ---------- a package in "My tasks": one card, a checklist ---------- */
 function packCards(tasks) {
-  const s = S.data.settings; const P = packsOf(s);
+  const s = S.data.settings; const P = packsOf(s); const coOnly = isCoordinatorOnly();
   const groups = {};
   tasks.forEach((t) => { const k = t.pack + '|' + t.packWeek + '|' + t.projectId; (groups[k] = groups[k] || []).push(t); });
   return Object.keys(groups).map((k) => {
     const list = groups[k]; const t0 = list[0]; const p = P[t0.pack] || { name: t0.pack, ar: '', color: '#5F6B68' };
     const done = list.filter((t) => t.status === 'done' || t.status === 'longer');
     const hrs = list.reduce((a, t) => a + Number(t.hours || 0), 0); const dh = done.reduce((a, t) => a + Number(t.actualHours || t.hours || 0), 0);
+    const iuAll = r1(list.reduce((a, t) => a + impactUnits(t), 0));
+    const iuDone = r1(done.reduce((a, t) => a + impactUnits(t), 0));
     const pct = hrs ? Math.round(dh / hrs * 100) : 0;
     const old = t0.packWeek && t0.packWeek < S.data.week && done.length < list.length;
     const pr = list.reduce((a, t) => (PRIO[prioOf(t)].rank < PRIO[a].rank ? prioOf(t) : a), 'later');
@@ -128,14 +130,14 @@ function packCards(tasks) {
       <div class="pkband"><div><span class="pkdot"></span><b>${esc(p.name)}</b> <span dir="rtl" class="ar">· ${esc(p.ar)}</span></div><span class="pill">${esc(projectLabel(t0.projectId))}</span></div>
       <div class="between" style="margin:10px 0 6px"><span class="muted" style="font-size:12.5px">Week of ${esc(fmtDate(t0.packWeek))} · ${done.length} of ${list.length} done</span>${prioChip({ priority: pr })}</div>
       <div class="pkprog"><i style="width:${pct}%"></i></div>
-      <div class="pkitems">${list.sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank).map((t) => { const ok = t.status === 'done' || t.status === 'longer'; return `<div class="pkitem${ok ? ' ok' : ''}${t.status === 'notdone' ? ' stuck' : ''}">
+      <div class="pkitems">${list.sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank).map((t) => { const ok = t.status === 'done' || t.status === 'longer'; const iu = impactUnits(t); return `<div class="pkitem${ok ? ' ok' : ''}${t.status === 'notdone' ? ' stuck' : ''}">
           <button type="button" class="pktick" data-act="${ok ? 'undo' : 'done'}" data-id="${esc(t.id)}" aria-label="${ok ? 'Mark as not done' : 'Mark as done'}: ${esc(t.title)}">${ok ? '✓' : ''}</button>
           <div class="pkt"><b>${esc(t.title)}</b>${t.desc ? `<p class="desc" dir="auto" tabindex="0">${esc(t.desc)}</p>` : ''}${t.status === 'notdone' ? `<span class="muted" style="font-size:12px;color:var(--over-t)">Waiting · ${esc(t.reason)}</span>` : ''}</div>
-          <span class="mono pkhrs">${r1(t.hours)} h</span>
+          <span class="mono pkhrs">${coOnly ? r1(iu) + ' IU' : r1(iu) + ' IU · ' + r1(t.hours) + ' h'}</span>
           ${!ok && t.status !== 'notdone' ? `<button type="button" class="btn link pkmore" data-act="not" data-id="${esc(t.id)}" title="Not done / waiting">…</button>` : ''}${canEdit(t) ? `<button type="button" class="btn link pkmore" data-edit="${esc(t.id)}" aria-label="Edit ${esc(t.title)}">✏️</button>` : ''}</div>`; }).join('')}</div>
       ${S.panel && list.some((t) => t.id === S.panel.id) ? taskCard(list.find((t) => t.id === S.panel.id)).replace(/^<article[^>]*>|<\/article>$/g, '') : ''}
       ${old ? `<div class="note pkold">From last week, ${list.length - done.length} still open. <button class="btn small dark" type="button" data-carry="${esc(t0.pack)}|${esc(t0.packWeek)}">Move to this week</button> <button class="btn small" type="button" data-drop="${esc(t0.pack)}|${esc(t0.packWeek)}">Not needed</button></div>` : ''}
-      <div class="pkfoot"><span><b class="mono">${r1(dh)}</b> of ${r1(hrs)} h counted</span></div></article>`;
+      <div class="pkfoot"><span>${coOnly ? `<b class="mono">${iuDone}</b> of ${iuAll} IU counted ${iuTip()}` : `<b class="mono">${iuDone}</b> of ${iuAll} IU ${iuTip()} · <b class="mono">${r1(dh)}</b> of ${r1(hrs)} h`}</span></div></article>`;
   }).join('');
 }
 function bindPacks(root) {
@@ -153,11 +155,12 @@ function openEditTask(id) {
   const t = all.find((x) => x.id === id); if (!t) return;
   const f = { title: t.title, hours: t.hours, due: t.due || '', desc: t.desc || '', priority: prioOf(t), prioBy: 'manual', projectId: String(t.projectId) };
   const leaf = S.data.projects.filter((p) => !S.data.projects.some((c) => String(c.parent) === String(p.id)));
+  const coOnly = isCoordinatorOnly();
   const draw = (dlg, close) => {
     dlg.querySelector('#edBody').innerHTML = `
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="eTitle" value="${esc(f.title)}"></label>
       <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="eProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${f.projectId === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
-      <div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Hours</span><input class="field" id="eHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+      <div class="grid ${coOnly ? '' : 'g2'}" style="gap:10px">${coOnly ? '' : `<label class="stack" style="gap:6px"><span class="label">Hours</span><input class="field" id="eHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>`}
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="eDue" type="date" value="${esc(f.due)}"></label></div>
       ${matrixField(f, 'ePrio')}
       <label class="stack" style="gap:6px"><span class="label">Description</span><textarea class="field" id="eDesc" dir="auto" rows="3">${esc(f.desc)}</textarea></label>

@@ -88,12 +88,12 @@ function reportLetter(st, to, note, fileName) {
   const delivered = st.done ? (st.done - st.longer) + ' of ' + st.done + ' tasks' : 'no tasks delivered';
   const kpis = `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px;margin:4px 0 6px;font-family:Calibri,'Segoe UI',Arial,sans-serif"><tr>
     ${kpi('Utilization', st.used + '%', esc(st.hours) + ' h worked of ' + esc(st.capAll) + ' h available')}
-    ${kpi('Tasks delivered', st.done, st.done ? esc(st.onPlan) + '% within planned hours' : '—')}
+    ${kpi('Impact delivered', st.iu + ' IU', st.done + ' task' + (st.done === 1 ? '' : 's') + ' · ' + (st.done ? esc(st.onPlan) + '% on plan' : '—'))}
     ${kpi('Within planned hours', st.done ? st.onPlan + '%' : '—', delivered)}
     ${kpi('Outside planned tasks', st.unseen + '%', 'meetings + unplanned work')}</tr></table>`;
   const people = st.rows.length > 1 || !st.person ? `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px;font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:13.5px">
-    <tr>${['Person', 'Hours worked / available', 'Utilization', 'Status'].map((h, i) => `<th style="text-align:${i ? 'right' : 'left'};padding:6px 10px;border-bottom:2px solid #14201E;font-size:11.5px;color:#4A524F;text-transform:uppercase;letter-spacing:.04em">${h}</th>`).join('')}</tr>
-    ${st.rows.map((r) => `<tr><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA"><b>${esc(r.name)}</b><br><span style="color:#6B7370;font-size:12px">${esc(r.role)}</span></td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right">${esc(r.hours)} / ${esc(r.cap)} h</td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right;font-weight:bold">${r.pc}%</td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right;color:${r.word[1]};font-weight:bold">${r.word[0]}</td></tr>`).join('')}</table>` : '';
+    <tr>${['Person', 'Hours worked / available', 'Impact', 'Utilization', 'Status'].map((h, i) => `<th style="text-align:${i ? 'right' : 'left'};padding:6px 10px;border-bottom:2px solid #14201E;font-size:11.5px;color:#4A524F;text-transform:uppercase;letter-spacing:.04em">${h}</th>`).join('')}</tr>
+    ${st.rows.map((r) => `<tr><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA"><b>${esc(r.name)}</b><br><span style="color:#6B7370;font-size:12px">${esc(r.role)}</span></td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right">${esc(r.hours)} / ${esc(r.cap)} h</td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right;font-weight:bold">${esc(r.iu)} IU</td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right;font-weight:bold">${r.pc}%</td><td style="padding:6px 10px;border-bottom:1px solid #E3E1DA;text-align:right;color:${r.word[1]};font-weight:bold">${r.word[0]}</td></tr>`).join('')}</table>` : '';
   const lead = st.person
     ? `Please find attached, as a PDF, the workload report for <b>${esc(st.person)}</b> covering <b>${esc(st.period)}</b> (${plural(st.weeks, 'week')}). ${esc(firstName(st.person))} worked <b>${esc(st.hours)} of ${esc(st.capAll)} available hours (${st.used}%)</b> — <span style="color:${st.usedWord[1]};font-weight:bold">${st.usedWord[0].toLowerCase()}</span>.`
     : `Please find attached, as a PDF, the workload report for <b>${esc(st.title)}</b> covering <b>${esc(st.period)}</b> (${plural(st.weeks, 'week')}). Together they worked <b>${esc(st.hours)} of ${esc(st.capAll)} available hours (${st.used}%)</b>, about ${esc(st.fte)} full working weeks.`;
@@ -132,8 +132,23 @@ function reportHTML(data) {
   const rs = {}; longer.forEach((t) => { rs[t.reason || 'Other'] = (rs[t.reason || 'Other'] || 0) + 1; });
   const rsTop = Object.keys(rs).sort((a, b) => rs[b] - rs[a]);
   const pname = (id) => { const p = data.projects.find((x) => String(x.id) === String(id)); if (!p) return 'Other'; const par = p.parent && data.projects.find((x) => String(x.id) === String(p.parent)); return par ? par.name + ' · ' + p.name : p.name; };
-  const projH = {}; done.forEach((t) => { const k = pname(t.projectId); projH[k] = (projH[k] || 0) + (Number(t.actualHours || t.hours) || 0); });
+  const projH = {}; const projIU = {};
+  done.forEach((t) => { const k = pname(t.projectId); projH[k] = (projH[k] || 0) + (Number(t.actualHours || t.hours) || 0); projIU[k] = (projIU[k] || 0) + impactUnits(t); });
   const projList = Object.keys(projH).sort((a, b) => projH[b] - projH[a]).slice(0, 7); const projMax = projList.length ? projH[projList[0]] : 1;
+  const doneIU = r1(done.reduce((a, t) => a + impactUnits(t), 0));
+  const iuOf = (p) => r1(done.filter((t) => String(t.assignee).toLowerCase() === String(p.email).toLowerCase()).reduce((a, t) => a + impactUnits(t), 0));
+  const personTasksHtml = (p) => {
+    const em = String(p.email).toLowerCase();
+    const list = data.tasks.filter((t) => String(t.assignee).toLowerCase() === em);
+    if (!list.length) return '<div style="color:#6E7874;font-size:11px">No tasks recorded in this period.</div>';
+    const orderS = { open: 0, notdone: 1, longer: 2, done: 3 };
+    const sortedT = list.slice().sort((a, b) => (orderS[a.status] ?? 4) - (orderS[b.status] ?? 4) || (Number(b.hours) || 0) - (Number(a.hours) || 0));
+    const stIcon = (t) => t.status === 'done' || t.status === 'longer' ? '<span style="color:#21684F;font-weight:700">✓</span>' : t.status === 'notdone' ? '<span style="color:#A63A26;font-weight:700">!</span>' : '<span style="color:#6E7874">○</span>';
+    return `<table><tr><th>Task</th><th>Project</th><th>Difficulty &amp; Sensitivity</th><th class="n">Impact</th><th class="n">Hours</th></tr>${sortedT.slice(0, 18).map((t) => {
+      const s = sensOf(t); const iu = impactUnits(t);
+      return `<tr><td>${stIcon(t)} ${esc(t.title)}</td><td>${esc(pname(t.projectId))}</td><td><span style="font-weight:600">${esc(sizeName[t.size] || t.size || 'Medium')}</span> · <span style="font-size:9.5px;font-weight:600;padding:1px 6px;border-radius:999px;color:${s.c};background:${s.bg}">${esc(s.label)}</span></td><td class="n"><b>${r1(iu)} IU</b></td><td class="n" style="color:${Number(t.actualHours) > Number(t.hours) ? '#A63A26' : '#14201E'}">${r1(t.actualHours || t.hours)} h</td></tr>`;
+    }).join('')}${sortedT.length > 18 ? `<tr><td colspan="5" style="color:#6E7874">+${sortedT.length - 18} more tasks</td></tr>` : ''}</table>`;
+  };
   const hidden = Math.round(((tot('meetings') + tot('extra')) / (hours || 1)) * 100);
   const word = (pc) => (pc > 100 ? ['Overloaded', '#A63A26', '#FBE6E0'] : pc >= 90 ? ['Full', '#87570A', '#FAF0DA'] : pc >= 70 ? ['Well loaded', '#21684F', '#E3F2EA'] : ['Has room', '#3F4B48', '#EFEEE8']);
   const pcOf = (p) => Math.round(sum(p, 'total') / (cap * n) * 100);
@@ -187,7 +202,7 @@ function reportHTML(data) {
     .legend{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}.legend div{display:flex;gap:6px;align-items:flex-start}.legend s{width:9px;height:9px;border-radius:2px;margin-top:3px;flex:none;text-decoration:none}
     .legend b{display:block;white-space:nowrap;font:600 14px Bahnschrift,sans-serif}.legend span{color:#6E7874;font-size:10.5px}
     .two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
-    .row{display:grid;grid-template-columns:150px 1fr 74px 40px 84px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #EFEDE6}
+    .row{display:grid;grid-template-columns:150px 1fr 74px 58px 40px 84px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #EFEDE6}
     .row.rh{border-bottom:1px solid #14201E;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#6E7874;padding:2px 0}.row.rh>span:nth-child(2){position:relative}.row.rh>span:nth-child(2) b{position:absolute;top:0;transform:translateX(-50%);font-weight:600;color:#14201E}.row.rh>span:nth-child(2) b:last-child{transform:translateX(-100%);color:#6E7874;font-weight:400}
     .row .hh{font-size:11px;color:#3F4B48;white-space:nowrap}.row b.n{font:600 13px Bahnschrift,sans-serif}
     .scale{font-size:10px;color:#6E7874;margin-top:6px}.hs{letter-spacing:0;text-transform:none;font:400 10.5px "Segoe UI",sans-serif;color:#6E7874}
@@ -217,7 +232,7 @@ function reportHTML(data) {
       <section class="tiles">
         <div class="tile"><span>Utilization</span><b>${used}% <em class="wd" style="color:${pw[1]};background:${pw[2]}">${pw[0]}</em></b><i>${hours} h worked ÷ ${capAll} h available</i></div>
         <div class="tile"><span>Within planned hours</span><b>${done.length ? onPlan + '%' : '—'}</b><i>${done.length - longer.length} of ${done.length} delivered tasks</i></div>
-        <div class="tile"><span>Tasks delivered</span><b>${done.length}</b><i>${r1(done.reduce((a, t) => a + (Number(t.actualHours || t.hours) || 0), 0))} h of task work</i></div>
+        <div class="tile"><span>Tasks &amp; impact</span><b>${doneIU} IU</b><i>${done.length} delivered · ${r1(done.reduce((a, t) => a + (Number(t.actualHours || t.hours) || 0), 0))} h</i></div>
         <div class="tile"><span>Outside planned tasks</span><b>${hidden}%</b><i>of hours: meetings + unplanned work</i></div>
       </section>
       <section><div class="h"><span>2 · Where the hours went</span><span class="num" style="letter-spacing:0">${hours} h worked in total</span></div>
@@ -226,19 +241,22 @@ function reportHTML(data) {
       ${person ? `
       <div class="two"><section><div class="h"><span>3 · Load week by week</span><span class="hs">% of available hours</span></div><div class="bars"><u class="ref"><em>100% · full week</em></u>${span(person).map((w) => `<div>${w.pct}%<small>${r1(w.total)} h</small><i style="height:${Math.min(w.pct / 120 * 100, 100)}%;background:${w.pct > 100 ? '#D9573F' : w.pct >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
           <div style="display:flex;gap:10px;font-size:10px;color:#6E7874;margin-top:4px">${span(person).map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w.week))}</span>`).join('')}</div></section>
-        <section><div class="h"><span>Hours by project</span><span class="hs">finished tasks</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
-      <section><div class="h"><span>4 · Tasks delivered</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">planned vs actual</span></div><table><tr><th>Task</th><th>Project</th><th class="n">Planned</th><th class="n">Actual</th></tr>${done.slice(0, 14).map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(pname(t.projectId))}</td><td class="n">${r1(t.hours)} h</td><td class="n" style="color:${Number(t.actualHours) > Number(t.hours) ? '#A63A26' : '#14201E'}">${r1(t.actualHours || t.hours)} h</td></tr>`).join('') || '<tr><td colspan="4" style="color:#6E7874">—</td></tr>'}</table></section>` : `
+        <section><div class="h"><span>Hours by project</span><span class="hs">finished tasks</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h · ${r1(projIU[k])} IU</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
+      <section><div class="h"><span>4 · Projects &amp; tasks</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">✓ done · ○ open · ! waiting · sensitivity &amp; Impact Units</span></div>${personTasksHtml(person)}</section>` : `
       <section><div class="h"><span>3 · Load per person</span><span class="hs">hours worked ÷ hours available · black line = a full week (${cap * n} h)</span></div>
-        <div class="row rh"><span>Person</span><span>0%<b style="left:${100 / 1.3}%">100%</b><b style="left:100%">130%</b></span><span class="n">Hours</span><span class="n">Load</span><span>Status</span></div>
-        ${sorted.map((p) => { const pc = pcOf(p); const wd = word(pc); const capP = r1(span(p).reduce((a, x) => a + (Number(x.capacity) || cap), 0)); return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>${esc(roleOf(p))}</span></div><div class="track"><b class="hb"></b><i style="width:${Math.min(pc / 130 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : pc >= 70 ? '#3A9B78' : '#4F86A6'}"></i><u style="left:${100 / 1.3}%"></u></div><span class="n hh">${sum(p, 'total')} / ${capP} h</span><b class="n">${pc}%</b><span class="w" style="color:${wd[1]};background:${wd[2]}">${wd[0]}</span></div>`; }).join('')}
+        <div class="row rh"><span>Person</span><span>0%<b style="left:${100 / 1.3}%">100%</b><b style="left:100%">130%</b></span><span class="n">Hours</span><span class="n">Impact</span><span class="n">Load</span><span>Status</span></div>
+        ${sorted.map((p) => { const pc = pcOf(p); const wd = word(pc); const capP = r1(span(p).reduce((a, x) => a + (Number(x.capacity) || cap), 0)); return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>${esc(roleOf(p))}</span></div><div class="track"><b class="hb"></b><i style="width:${Math.min(pc / 130 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : pc >= 70 ? '#3A9B78' : '#4F86A6'}"></i><u style="left:${100 / 1.3}%"></u></div><span class="n hh">${sum(p, 'total')} / ${capP} h</span><b class="n">${iuOf(p)} IU</b><b class="n">${pc}%</b><span class="w" style="color:${wd[1]};background:${wd[2]}">${wd[0]}</span></div>`; }).join('')}
         <div class="scale">Shaded band = healthy range 70–90%. Status: <b>Has room</b> under 70% · <b>Well loaded</b> 70–89% · <b>Full</b> 90–100% · <b>Overloaded</b> above 100% of available hours.</div></section>
       <div class="two"><section><div class="h"><span>4 · Team utilization by week</span><span class="hs">% of available hours</span></div><div class="bars"><u class="ref"><em>100% · full week</em></u>${weekLoad.map((pc) => `<div>${pc}%<i style="height:${Math.min(pc / 120 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
           <div style="display:flex;gap:10px;font-size:10px;color:#6E7874;margin-top:4px">${weeks.map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w))}</span>`).join('')}</div></section>
-        <section><div class="h"><span>Hours by project</span><span class="hs">finished tasks</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>`}
+        <section><div class="h"><span>Hours by project</span><span class="hs">finished tasks</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h · ${r1(projIU[k])} IU</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>
+      <section><div class="h"><span>5 · Projects &amp; tasks by person</span><span class="hs">✓ done · ○ open · ! waiting · sensitivity &amp; Impact Units</span></div>
+        ${sorted.map((p) => `<div style="margin-top:10px;break-inside:avoid"><div style="font-weight:700;font-size:12px;margin-bottom:4px">${esc(p.name)} <span style="font-weight:400;color:#6E7874">· ${esc(roleOf(p))} · ${iuOf(p)} IU delivered</span></div>${personTasksHtml(p)}</div>`).join('')}</section>`}
       <div class="two"><section><div class="h"><span>Why some tasks took longer</span><span class="hs">share of overruns</span></div>${rsTop.length ? rsTop.slice(0, 4).map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${rs[k] / rs[rsTop[0]] * 100}%;background:#D99A26"></s></div><b class="n">${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('') : '<div style="color:#6E7874">Everything finished on plan.</div>'}</section>
         <section class="howto"><div class="h"><span>How to read this report</span></div>
           <div><b>Utilization</b> = hours worked ÷ hours available. Available = 8 h × working days (Sun–Thu), minus approved leave.</div>
           <div><b>Hours worked</b> = agreed task sizes (easy 1 h · medium 3 h · hard 6 h · very large 10 h; actual hours if a task ran longer) + meetings from Google Calendar + logged unplanned work + business development time + event days.</div>
+          <div><b>Impact Units (IU)</b> = task difficulty (Easy 1 · Medium 3 · Hard 6 · Very large 10 · Grand day 16) × sensitivity (Critical 1.5× · High impact 1.25× · Operational 1.0× · Low 0.5×). We use Impact Units to reflect real value and criticality — so high-stakes tasks carry more weight than routine work, rather than counting hours alone.</div>
           <div><b>Within planned hours</b> = delivered tasks that did not exceed their planned size.</div>
           <div>No timers are used; people are listed by role and name, never ranked.</div></section></div>
       <section class="notes"><div class="h" style="margin:0 0 2px"><span>Observations &amp; recommended actions</span></div>${notes.slice(0, 3).map((x) => `<div>${x}</div>`).join('')}${actions.map((x) => `<div class="act">${x}</div>`).join('')}</section>
@@ -247,8 +265,8 @@ function reportHTML(data) {
     <div class="foot"><span>Source: GIE Pulse — agreed task sizes, Google Calendar, logged work · Internal use · Generated ${esc(fmtDate(new Date().toISOString()))}</span><span class="num" style="letter-spacing:.14em">GIE PULSE</span></div>
   </div></body></html>`;
   const fileName = 'GIE-Pulse_Workload-Report_' + title.replace(/[^A-Za-z0-9\u0600-\u06FF]+/g, '-').replace(/^-|-$/g, '') + '_' + weeks[0] + '_to_' + addDays(weeks[n - 1], 6) + '.pdf';
-  const rows = sorted.map((p) => { const pc = pcOf(p); return { name: p.name, role: roleOf(p), hours: sum(p, 'total'), cap: r1(span(p).reduce((a, x) => a + (Number(x.capacity) || cap), 0)), pc, word: word(pc) }; });
-  return { html, title: title + ' · ' + period, fileName, stats: { title, period, person: person ? person.name : '', hours, capAll, fte, used, usedWord: pw, done: done.length, longer: longer.length, onPlan, unseen: hidden, weeks: n, rows } };
+  const rows = sorted.map((p) => { const pc = pcOf(p); return { name: p.name, role: roleOf(p), hours: sum(p, 'total'), cap: r1(span(p).reduce((a, x) => a + (Number(x.capacity) || cap), 0)), iu: iuOf(p), pc, word: word(pc) }; });
+  return { html, title: title + ' · ' + period, fileName, stats: { title, period, person: person ? person.name : '', hours, capAll, fte, used, usedWord: pw, iu: doneIU, done: done.length, longer: longer.length, onPlan, unseen: hidden, weeks: n, rows } };
 }
 
 /* ---------- dates ---------- */

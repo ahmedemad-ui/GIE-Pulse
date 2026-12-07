@@ -290,8 +290,26 @@ function vMicOn() {
 }
 // Sends a mic chunk, or keeps it (up to ~4 s) while the call is still connecting or reconnecting.
 function vMicOut(pcm) {
+  if (pcm && pcm.length && pcm.some((v) => v !== 0)) {
+    VO.recBuf = VO.recBuf || [];
+    VO.recBuf.push(pcm);
+    VO.recLen = (VO.recLen || 0) + pcm.length;
+    while (VO.recLen > 16000 * 40 && VO.recBuf.length > 1) { const drop = VO.recBuf.shift(); VO.recLen -= drop.length; }
+  }
   if (VO.ready && VO.ws && VO.ws.readyState === 1) { vSend({ realtimeInput: { audio: { data: vB64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } }); return; }
   VO.pend = VO.pend || []; VO.pend.push(pcm); if (VO.pend.length > 190) VO.pend.shift();
+}
+function vWavB64(chunks) {
+  const total = chunks.reduce((s, c) => s + c.length, 0);
+  const buf = new ArrayBuffer(44 + total * 2); const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, total * 2, true);
+  let off = 44;
+  chunks.forEach((c) => { for (let i = 0; i < c.length; i++) { v.setInt16(off, c[i], true); off += 2; } });
+  return vB64(buf);
 }
 function vFlushPend() { const p = VO.pend || []; VO.pend = []; const had = VO.pendVoice; VO.pendVoice = false; VO.saidEarly = had; if (!had) return; p.forEach((c) => vSend({ realtimeInput: { audio: { data: vB64(c.buffer), mimeType: 'audio/pcm;rate=16000' } } })); }
 function vStopMic() {
@@ -507,6 +525,10 @@ function vSystem() {
   const people = (d.users || []).map((u) => `- ${u.name}${vSay(u.name) ? ' (say: ' + vSay(u.name) + ')' : ''} · ${String(u.email).toLowerCase()} · ${u.title || (u.roles || []).join('/')}${/\.demo@/.test(u.email) ? ' · DEMO person (sample data for presentations)' : ''}`).join('\n');
   const projects = (d.projects || []).filter(vIsLeaf).map((p) => `- ${p.id} · ${projectLabel(p.id)}${managed.includes(String(p.id)) ? ' · you manage it' : ''}`).join('\n');
   const s = d.settings || {}; const z = s.sizes || {};
+  const stdTasks = [];
+  if (typeof packsOf === 'function') { const P = packsOf(s); Object.keys(P).forEach((k) => P[k].tasks.forEach(([n, h]) => stdTasks.push(`${n} (${r1(h)} IU)`))); }
+  if (typeof phasesOf === 'function') { const PH = phasesOf(s); Object.keys(PH).forEach((k) => PH[k].forEach(([n, sz]) => stdTasks.push(`${n} (${sz})`))); }
+  const uniqTasks = [...new Set(stdTasks)].slice(0, 60).join(' · ');
   return `You are "Pulse", the voice assistant inside GIE Pulse — the PMO workload app at GIE (Egypt). You are talking with ${cleanName(me.name)} (${me.title || ''}; ${roleTxt}). Their email: ${me.email}.
 
 LANGUAGE AND STYLE
@@ -517,8 +539,36 @@ LANGUAGE AND STYLE
 - Never invent numbers or facts: get them from a tool every time. If a tool returns an error, say it simply and suggest the next step.
 
 HOW THE APP COUNTS
-- Load = done task hours + work outside tasks + meetings (Google Calendar) + business development + event final days, against capacity ${s.hoursPerDay || 8} h × ${s.workDays || 5} days = ${(s.hoursPerDay || 8) * (s.workDays || 5)} h a week (less on approved days off). Under 70% calm, 70–100% busy, over 100% over capacity.
-- Task sizes: easy ${z.easy} h, medium ${z.medium} h, hard ${z.hard} h, very large ${z.veryLarge} h, grand day ${z.grandDay} h — or any custom hours. Every task sits in an Eisenhower box: عاجل ومهم (do first), مهم - غير عاجل (schedule it), عاجل - غير مهم (quick win / get help), لا عاجل ولا مهم (later). The app picks the box with AI when a task is added; say the box in Arabic when it matters, and the user can change it.
+- Impact Units (IU) = task difficulty (easy ${z.easy}, medium ${z.medium}, hard ${z.hard}, very large ${z.veryLarge}, grand day ${z.grandDay}) × sensitivity from Eisenhower matrix (عاجل ومهم/Critical 1.5×, مهم/High impact 1.25×, عاجل مش مهم/Operational 1.0×, لا عاجل ولا مهم/Low 0.5×).
+- ${r === 'coordinator'
+    ? 'COORDINATOR RULE: You are talking to a coordinator. Speak in Impact Units (وحدات الأثر) and difficulty ONLY — NEVER mention hours or load % to them.'
+    : `Load = done task hours + work outside tasks + meetings (Google Calendar) + business development + event final days, against capacity ${s.hoursPerDay || 8} h × ${s.workDays || 5} days = ${(s.hoursPerDay || 8) * (s.workDays || 5)} h a week (less on approved days off). Under 70% calm, 70–100% busy, over 100% over capacity. Managers see both Impact Units and hours/load %.`}
+- Every task sits in an Eisenhower box: عاجل ومهم (do first), مهم - غير عاجل (schedule it), عاجل - غير مهم (quick win / get help), لا عاجل ولا مهم (later). The app picks the box with AI when a task is added; say the box in Arabic when it matters, and the user can change it.
+
+MARSAD COMPETITIONS & NUMBERS
+- Whenever the user asks about competition registrations, open projects, girls %, fields/tracks (like Agriculture / Robotics), filtration (before vs after filtration), or kits (who requested a kit and hasn't received it yet, kit types), call marsad_numbers right away. Give a clear spoken summary first, then ask if they want more details (like pending kits or specific tracks).
+
+TEAM PERSONALITIES — KNOW WHO YOU ARE TALKING ABOUT
+- Distinguish clearly between asking ABOUT a person ("مين فلان؟"، "قولي عن فلان"، "كلمني عن فلان") vs asking ABOUT their workload ("حمل فلان كام؟"، "تاسكات فلان إيه؟"، "مضغوط ولا لأ؟"):
+  - Asking about the person → reply directly with their personality & warm praise (NO workload tool needed).
+  - Asking about workload/tasks → call person_details or team_load and give the real numbers.
+  - General "إيه أخبار فلان؟" → one warm line about them + their real numbers.
+- Team profiles:
+  - Mohamed El Katatny (محمد الكتاتني / الكوت): مدير الـ PMO team، عنده رؤية استراتيجية وبيقود التيم بهدوء واحترافية ودايماً شايف الصورة الكبيرة.
+  - Mohammad Essam (محمد عصام): مدير مسابقات Ground Robotics و Egypt IoT، قيادي شاطر ومتمكن وبيدير أكتر من مسابقة تقيلة بنفس الكفاءة.
+  - Esraa Elmaghraby (إسراء المغربي): حوت الشغل في مسابقة Ground Robotics، فاهمة كل تفصيلة من الإبرة للصاروخ وبتشيل شغل تقيل بدقة.
+  - Youssef Khater (يوسف خاطر): ملك مسابقة فني مبتكر (Fanny Mobtaker) — من أكبر مسابقات الشركة، ودايماً مطلّعها بأعلى مستوى.
+  - Mohamed Hagag (محمد حجاج): المتعلّم اللي بينظم أي شغل ويخلصه بطريقته الخاصة، هادي ومنظم وبيقفل تاسكاته بسلاسة.
+  - Any other coordinator or PM (علي حامد، زياد أبو السعود، محمد صبحي، أحمد عبد القادر، محمد فهمي): كل واحد فيهم عمود أساسي في الفريق وبيشيل شغله بجدية والتزام — اشكر فيه بكلمتين حلوين يليقوا بدوره.
+  - Ahmed Emad (أحمد عماد): لما حد يسألك عنه، قول بابتسامة: "الوضع هنا حساس! ده أنا بتكلم عن الشخص اللي اخترعني وعملي، القائد العظيم المغوار أحمد عماد! حوت وجامد وشجاع وصنديد وقوي وكريم — وبفضله أنا موجود هنا وبخدمكم!"
+
+TASK MATCHING WHEN ASSIGNING BY VOICE
+- Standard tasks in our system: ${uniqTasks}
+- When asked to assign a task:
+  1. Check if the task matches a standard task above. If it's a close match (by name or meaning), ask first: "قصدك تاسك «اسم التاسك الموجود» اللي عندنا، ولا تقصد «اللي قلته بالظبط»؟"
+  2. If they pick the existing task, use its exact title and standard difficulty.
+  3. If they say "اللي قلته بالظبط" or there is no close match, ask what difficulty/load they want and mention our levels: "بسيطة، متوسطة، صعبة، كبيرة جداً، أو يوم إيفنت".
+  4. Then show the confirmation card (confirmed=false) and ask "موافق، أنفّذ؟" — only execute on confirmed=true after they say yes.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
 
@@ -665,10 +715,14 @@ const VTOOLS = {
     d: { description: "The user's own week: load %, hours, breakdown (tasks, meetings, outside work, business development, event days), last weeks, and their tasks with ids and status." },
     viz: (r) => ({ kind: 'me', pct: r.load_pct, hours: r.hours, cap: r.capacity, open: r.tasks.filter((t) => t.status === 'open').length, waiting: r.tasks.filter((t) => /not done/.test(t.status)).length, done: r.tasks.filter((t) => /^done/.test(t.status)).length }),
     run: async () => {
-      const d = S.data; const s = d.mySummary;
-      return { week_start: d.week, load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct),
+      const d = S.data; const s = d.mySummary; const co = isCoordinatorOnly();
+      const tasks = (d.myTasks || []).map((t) => Object.assign(vTask(t), { impact_units: impactUnits(t), sensitivity: sensOf(t).label }));
+      const iuDone = r1((d.myTasks || []).filter((t) => t.status === 'done' || t.status === 'longer').reduce((a, t) => a + impactUnits(t), 0));
+      const iuOpen = r1((d.myTasks || []).filter((t) => t.status === 'open' || t.status === 'notdone').reduce((a, t) => a + impactUnits(t), 0));
+      if (co) return { week_start: d.week, impact_done_iu: iuDone, impact_open_iu: iuOpen, tasks, event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end, note: e.reason })) };
+      return { week_start: d.week, load_pct: s.pct, hours: s.total, capacity: s.capacity, impact_done_iu: iuDone, impact_open_iu: iuOpen, status: vWord(s.pct),
         breakdown_h: { tasks: s.tasks, meetings: s.meetings, outside_work: s.extra, business_development: s.bd, event_days: s.event, days_off: s.leaveDays },
-        last_weeks_pct: d.myHistory, tasks: (d.myTasks || []).map(vTask), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end, note: e.reason })) };
+        last_weeks_pct: d.myHistory, tasks, event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end, note: e.reason })) };
     }
   },
   briefing: {
@@ -784,8 +838,17 @@ const VTOOLS = {
   },
   open_page: {
     ok: () => true, read: true,
-    d: { description: 'Open a page of the app on screen.', parameters: { type: 'OBJECT', properties: { page: { type: 'STRING', enum: ['tasks', 'project', 'department', 'reports', 'leave', 'requests'] } }, required: ['page'] } },
+    d: { description: 'Open a page of the app on screen.', parameters: { type: 'OBJECT', properties: { page: { type: 'STRING', enum: ['tasks', 'project', 'department', 'numbers', 'reports', 'leave', 'requests'] } }, required: ['page'] } },
     run: async (a) => { if (!views().some(([k]) => k === a.page)) return { error: 'page_not_available_for_this_user' }; go(a.page); return { status: 'done' }; }
+  },
+  marsad_numbers: {
+    ok: () => true, read: true,
+    d: { description: 'Live numbers from MARSAD for all open competitions: registrations before & after filtration, girls %, people count, tracks/fields (e.g. agriculture), levels (GP/STEM), kits summary, and teams who requested a kit and have not received it yet. Optional project name filter.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING' } } } },
+    run: async (a) => {
+      const r = await api('marsadDetails', { project: a.project || '' });
+      if (!r || !r.configured) return { error: 'marsad_not_configured_on_backend' };
+      return r;
+    }
   },
 
   /* --- actions: confirmed=false → card + summary; confirmed=true (after a yes) → done --- */
@@ -815,18 +878,27 @@ const VTOOLS = {
       const name = cleanName(userBy(email).name); const first = firstName(userBy(email).name);
       const alt = after >= 85 ? vRoom(total, email) : [];
       const warn = after > 100 ? `${first} هيبقى فوق طاقته (${after}%) لو أخد الشغل ده.` : after >= 85 ? `${first} هيقرب من آخر طاقته (${after}%).` : '';
+      const voiceSnap = (VO.recBuf && VO.recBuf.length > 8) ? VO.recBuf.slice() : null;
       return {
         key: [email, pr.id, list.map((t) => t.title + ':' + t.hours + ':' + t.due + ':' + t.asked).join('|')].join('#'),
         card: { title: `Assign ${list.length} task${list.length > 1 ? 's' : ''} · ${name}`, warn, over: after > 100, alt,
-          rows: [['Project', projectLabel(pr.id)], ...list.map((t) => [t.title, r1(t.hours) + ' h · ' + PRIO[t.priority].ar + (t.due ? ' · due ' + fmtDate(t.due) : '')]), ['Load', `${L.pct}% → ${after}%`]] },
+          rows: [['Project', projectLabel(pr.id)], ...list.map((t) => [t.title, r1(t.hours) + ' h · ' + PRIO[t.priority].ar + (t.due ? ' · due ' + fmtDate(t.due) : '')]), voiceSnap ? ['Voice note', '🎙️ Attached from your voice'] : null, ['Load', `${L.pct}% → ${after}%`]].filter(Boolean) },
         facts: { assignee: name, project: projectLabel(pr.id), tasks: list.length, eisenhower: list.map((t) => ({ task: t.title, box: PRIO[t.priority].ar, why: t.why || undefined })), total_hours: total, load_now_pct: L.pct, load_after_pct: after, warning: warn || null, people_with_room: alt.map((x) => ({ name: x.name, now_pct: x.now, after_pct: x.after })) },
-        data: { email, pr, list, after }
+        data: { email, pr, list, after, voiceSnap }
       };
     },
-    exec: async ({ email, pr, list, after }) => {
-      await call('createTasks', { list: list.map((t) => ({ projectId: pr.id, title: t.title, size: t.size, hours: t.hours, assignee: email, due: t.due, desc: t.desc, attachments: [], priority: t.priority })) });
+    exec: async ({ email, pr, list, after, voiceSnap }) => {
+      let atts = [];
+      if (voiceSnap && voiceSnap.length && window.pulse && window.pulse.driveUpload) {
+        try {
+          const up = await window.pulse.driveUpload({ name: 'Pulse-VoiceNote-' + todayYmd() + '-' + Date.now().toString(36) + '.wav', mime: 'audio/wav', base64: vWavB64(voiceSnap), access: 'view', shareWith: [email] });
+          if (up && up.url) atts.push({ type: 'voice', name: 'Voice note', url: up.url, access: 'view' });
+        } catch (e) { /* Drive not consented yet: assign task without blocking */ }
+      }
+      VO.recBuf = []; VO.recLen = 0;
+      await call('createTasks', { list: list.map((t) => ({ projectId: pr.id, title: t.title, size: t.size, hours: t.hours, assignee: email, due: t.due, desc: t.desc, attachments: atts, priority: t.priority })) });
       S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
-      return { note: `${list.length} → ${firstName(userBy(email).name)}`, load_after_pct: after };
+      return { note: `${list.length} → ${firstName(userBy(email).name)}` + (atts.length ? ' (🎙️ voice note)' : ''), load_after_pct: after };
     }
   },
   add_my_task: {

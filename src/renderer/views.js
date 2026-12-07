@@ -112,7 +112,7 @@ function suggRows(s) {
   return Object.keys(ph).map((k, gi) => `<details class="sgroup"${gi === 0 && S.sgOpen === k ? ' open' : ''}><summary><span>${esc(k)}</span><small>${ph[k].length} tasks</small></summary>` + ph[k].map(([n, size, ar], i) => `<div class="sgrow">
     <span class="sgbar" style="background:${sizeColor[size] || '#B9B6AD'}"></span>
     <div class="sgt"><b>${esc(n)}</b>${ar ? `<span dir="rtl">${esc(ar)}</span>` : ''}</div>
-    <span class="sghrs" title="Suggested time">${s.sizes[size]} h</span>
+    <span class="sghrs" title="Suggested impact">${s.sizes[size]} IU</span>
     <button class="btn small sgadd" type="button" data-sg="${esc(k)}|${i}" aria-label="Add ${esc(n)}">+</button></div>`).join('') + '</details>').join('');
 }
 
@@ -170,7 +170,7 @@ function openAddTask(pre = {}) {
             <div class="seg mini">${[['view', 'View'], ['edit', 'Edit']].map(([k, l]) => `<button type="button" class="${f.access === k ? 'on' : ''}" data-acc="${k}">${l}</button>`).join('')}</div></div>
           <span class="muted" style="font-size:11.5px" dir="rtl">الملف بيتحفظ على الدرايف بتاعك إنت وبيتشير تلقائي. اللينكات اتأكد إن الشير بتاعها مفتوح ${f.access === 'edit' ? 'Edit' : 'View'} لناس GIE.</span>
         </div>` : ''}</div>
-      <span class="label">Size</span>${sizeChips(f.size, s)}
+      <span class="label">Difficulty &amp; Impact ${iuTip()}</span>${sizeChips(f.size, s)}
       ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
         <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="fDue" type="date" value="${esc(f.due)}"></label></div>
       ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}`}
@@ -327,6 +327,72 @@ function managerAlerts() {
 }
 
 
+function renderNumbers() {
+  $('#titlebar').innerHTML = `<div><p>Live overview from MARSAD · main competitions</p><h1>Dashboard &amp; numbers</h1></div>
+    <div class="row" style="gap:8px"><button class="btn ghostlight" type="button" id="numRefresh">Refresh</button><button class="btn light" type="button" id="numMore">Open more numbers ↗</button></div>`;
+  $('#numRefresh').onclick = () => { S.marsad = null; loadMarsad(true); };
+  $('#numMore').onclick = openMarsadApp;
+  if (!S.marsad && !S.marsadP) {
+    $('#view').innerHTML = '<div class="card empty"><span class="loaddots">Loading MARSAD numbers</span></div>';
+    loadMarsad(false);
+    return;
+  }
+  if (!S.marsad) { $('#view').innerHTML = '<div class="card empty"><span class="loaddots">Loading MARSAD numbers</span></div>'; return; }
+  if (!S.marsad.configured) {
+    $('#view').innerHTML = `<div class="card empty">MARSAD link is not configured on the backend yet.<span class="ar" dir="rtl">أضف MARSAD_API_URL في إعدادات Apps Script عشان الأرقام تظهر هنا تلقائي.</span>
+      <div style="margin-top:12px"><button class="btn dark" type="button" id="numDl">Download MARSAD</button></div></div>`;
+    const b = $('#numDl'); if (b) b.onclick = () => marsadDownloadModal();
+    return;
+  }
+  const list = S.marsad.projects || [];
+  if (!list.length) { $('#view').innerHTML = '<div class="card empty">No open projects in MARSAD right now.</div>'; return; }
+  $('#view').innerHTML = `
+    <div class="num-grid">${list.map((p) => {
+      if (p.error) return `<article class="card lift num-card"><div class="between"><b>${esc(p.name)}</b><span class="pill">Paused</span></div><p class="muted" style="margin:8px 0 0;font-size:12.5px">Data unavailable right now.</p></article>`;
+      return `<article class="card lift num-card">
+        <div class="between"><b style="font-size:16px">${esc(p.name)}</b><span class="pill" style="background:var(--calm-bg);color:var(--calm-t)">Open</span></div>
+        <div class="row" style="align-items:baseline;gap:10px;margin:12px 0 8px"><span class="mono" style="font-size:32px;font-weight:800">${p.teams}</span><span class="muted" style="font-size:13px">registered${p.weekNew ? ` · <b style="color:var(--calm-t)">+${p.weekNew}</b> this week` : ''}</span></div>
+        <div class="num-stats">
+          <div><span>Girls</span><b>${p.girlsPct == null ? '—' : p.girlsPct + '%'}</b></div>
+          <div><span>People</span><b>${p.people || '—'}</b></div>
+          <div><span>Pending</span><b>${p.pending || 0}</b></div>
+        </div>
+      </article>`;
+    }).join('')}</div>
+    <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+      <div><b>Want kits, filtration, tracks, and team contacts?</b><div class="muted" style="font-size:13px">Open MARSAD for full details, or ask Pulse Voice anytime.</div></div>
+      <button class="btn dark" type="button" id="numMore2">Open more numbers ↗</button>
+    </div>`;
+  const m2 = $('#numMore2'); if (m2) m2.onclick = openMarsadApp;
+}
+async function loadMarsad(fresh) {
+  if (S.marsadP) return S.marsadP;
+  S.marsadP = api('marsadSummary', { fresh: !!fresh }).then((r) => { S.marsad = r; if (S.view === 'numbers') render(); }).catch(() => { S.marsad = { configured: false, projects: [] }; if (S.view === 'numbers') render(); }).finally(() => { S.marsadP = null; });
+  return S.marsadP;
+}
+async function openMarsadApp() {
+  if (window.pulse && window.pulse.openMarsad) {
+    try {
+      const r = await window.pulse.openMarsad();
+      if (r && r.installed) return toast('Opening MARSAD…');
+      return marsadDownloadModal(r);
+    } catch (e) { /* fall through */ }
+  }
+  marsadDownloadModal();
+}
+function marsadDownloadModal(urls) {
+  const u = urls || { win: 'https://github.com/ahmedemad-ui/MARSAD-downloads/releases/latest/download/MARSAD-Setup.exe', mac: 'https://github.com/ahmedemad-ui/MARSAD-downloads/releases/latest/download/MARSAD-mac.dmg', releases: 'https://github.com/ahmedemad-ui/MARSAD-downloads/releases' };
+  modal(`<div class="stack" style="gap:12px">
+    <h2 style="margin:0">لسه محمّلتش مرصاد؟ مستني إيه يا بطل! 🚀</h2>
+    <p class="muted" style="margin:0;line-height:1.6" dir="rtl">أبلكيشن <b>MARSAD</b> مش متثبت على الجهاز ده. نزّله دلوقتي عشان تشوف كل تفاصيل التسجيل، الفلترة، الكيتات، والمحافظات في ثانية!</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <a class="btn dark" href="${esc(u.win)}" target="_blank" rel="noopener">Download for Windows</a>
+      <a class="btn light" href="${esc(u.mac)}" target="_blank" rel="noopener">Download for Mac</a>
+      <a class="btn" href="${esc(u.releases)}" target="_blank" rel="noopener">All releases (incl. Android)</a>
+    </div>
+  </div>`);
+}
+
 /* ---------- PERSON PROFILE (from Department / Team load) ---------- */
 function openProfile(email) {
   S.person = email;
@@ -363,6 +429,7 @@ function renderPerson() {
   const open = tasks.filter((x) => x.status === 'open');
   const onPlan = done.length ? Math.round((done.length - longer.length) / done.length * 100) : null;
   const doneH = r1(done.reduce((a, x) => a + (Number(x.actualHours || x.hours) || 0), 0));
+  const doneIU = r1(done.reduce((a, x) => a + impactUnits(x), 0));
   const projH = {}; done.forEach((x) => { const k = pname(x.projectId) || 'Other'; projH[k] = (projH[k] || 0) + (Number(x.actualHours || x.hours) || 0); });
   const topProj = Object.keys(projH).sort((a, b) => projH[b] - projH[a]);
   const meet = W.reduce((a, x) => a + x.meetings, 0); const tot = W.reduce((a, x) => a + x.total, 0) || 1;
@@ -370,7 +437,7 @@ function renderPerson() {
   const topReason = Object.keys(reasons).sort((a, b) => reasons[b] - reasons[a])[0];
   const first = (u.name || '').split(' ')[0];
   // plain-language summary
-  const summary = `${esc(first)} closed <b>${done.length} task${done.length === 1 ? '' : 's'}</b> (${doneH} h) in the last 4 weeks${topProj.length ? ', mostly on <b>' + esc(topProj.slice(0, 2).join(' and ')) + '</b>' : ''}. This week ${esc(first)} is at <b>${now.pct}%</b> — ${word.toLowerCase()}.${stuck.length ? ` ${stuck.length} task${stuck.length > 1 ? 's are' : ' is'} stuck.` : ''}`;
+  const summary = `${esc(first)} closed <b>${done.length} task${done.length === 1 ? '' : 's'}</b> (${doneIU} IU ${iuTip()} · ${doneH} h) in the last 4 weeks${topProj.length ? ', mostly on <b>' + esc(topProj.slice(0, 2).join(' and ')) + '</b>' : ''}. This week ${esc(first)} is at <b>${now.pct}%</b> — ${word.toLowerCase()}.${stuck.length ? ` ${stuck.length} task${stuck.length > 1 ? 's are' : ' is'} stuck.` : ''}`;
   // coaching points: neutral, practical
   const coach = []; const good = [];
   if (longer.length >= 2 && onPlan !== null && onPlan < 70) coach.push(['Estimates', `${longer.length} of ${done.length} tasks took longer than planned. Sit together on sizing — the planned hours may be too small for this kind of work.`]);
@@ -384,7 +451,7 @@ function renderPerson() {
   if (done.some((x) => x.size === 'veryLarge' || x.size === 'grandDay')) good.push('Closed big pieces of work: ' + esc(done.filter((x) => x.size === 'veryLarge' || x.size === 'grandDay').slice(0, 2).map((x) => x.title).join(', ')) + '.');
   if (!stuck.length && open.length <= 3) good.push('Nothing stuck right now.');
   const list = (arr, fn, empty) => arr.length ? arr.map(fn).join('') : `<p class="muted" style="margin:0">${empty}</p>`;
-  const trow = (x, right) => `<div class="prow"><span class="sgbar" style="background:${sizeColor[x.size] || '#B9B6AD'}"></span><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(pname(x.projectId))}</div></div>${right}</div>`;
+  const trow = (x, right) => `<div class="prow"><span class="sgbar" style="background:${sizeColor[x.size] || '#B9B6AD'}"></span><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(pname(x.projectId))} · ${r1(impactUnits(x))} IU · ${esc(sensOf(x).label)}</div></div>${right}</div>`;
   $('#view').innerHTML = `
     <div class="grid g4">
       <div class="card float ${t}"><span class="label">This week</span><div class="big tone-t" style="margin-top:6px">${now.pct}%</div><div style="font-size:13px;color:var(--ink-2)">${r1(now.total)} of ${now.capacity || cap} h · ${word}</div></div>

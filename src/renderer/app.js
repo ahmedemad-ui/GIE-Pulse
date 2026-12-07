@@ -311,10 +311,10 @@ function views() {
   const nReq = S.data ? (S.data.pendingLeaves || 0) + (S.data.pendingExtra || 0) : 0;
   const badge = nReq ? ` <span class="navbadge">${nReq}</span>` : '';
   return {
-    head: [['department', 'Department'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
-    pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['reports', 'Reports'], ['leave', 'Time off']],
-    coordinator: [['tasks', 'My tasks'], ['leave', 'Time off']],
-    admin: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Department'], ['reports', 'Reports'], ['leave', 'Time off'], ['requests', 'Requests' + badge]]
+    head: [['department', 'Department'], ['numbers', 'Dashboard & numbers'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
+    pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off']],
+    coordinator: [['tasks', 'My tasks'], ['numbers', 'Dashboard & numbers'], ['leave', 'Time off']],
+    admin: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Department'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off'], ['requests', 'Requests' + badge]]
   }[role()];
 }
 /* ---------- navigation with Back ---------- */
@@ -356,7 +356,7 @@ function render() {
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
   bell();
   const bb = $('#backBtn'); if (bb) { bb.hidden = !(S.nav && S.nav.length); bb.onclick = goBack; }
-  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, reports: renderReports, leave: renderLeave, requests: renderRequests, person: renderPerson }[S.view] || renderTasks)();
+  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, numbers: renderNumbers, reports: renderReports, leave: renderLeave, requests: renderRequests, person: renderPerson }[S.view] || renderTasks)();
 }
 
 /* ---------- MY TASKS ---------- */
@@ -380,6 +380,11 @@ function renderTasks() {
   const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
   const blocked = tasks.filter((x) => x.status === 'notdone').length;
   const open = tasks.filter((x) => x.status === 'open').length;
+  const coOnly = isCoordinatorOnly();
+  const iuDone = r1(tasks.filter((x) => x.status === 'done' || x.status === 'longer').reduce((a, x) => a + impactUnits(x), 0));
+  const iuOpen = r1(tasks.filter((x) => x.status === 'open' || x.status === 'notdone').reduce((a, x) => a + impactUnits(x), 0));
+  const iuTotal = r1(iuDone + iuOpen);
+  const iuPct = iuTotal ? Math.round(iuDone / iuTotal * 100) : 0;
   const mxOn = S.mxTab && S.mxTab !== 'all';
   const base = mxOn ? mxFilter(tasks) : single; // a matrix tab shows every task in that box (package tasks too)
   const shownTasks = !S.taskFilter ? base : base.filter((x) => (S.taskFilter === 'done' ? x.status === 'done' || x.status === 'longer' : x.status === S.taskFilter));
@@ -387,14 +392,19 @@ function renderTasks() {
 
   $('#view').innerHTML = `
     <div class="grid g3">
-      <div class="card float ${t} tone-bg" style="position:relative">
+      <div class="card float ${coOnly ? 'calm' : t} tone-bg" style="position:relative">
         <div class="ring">
-          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" fill="none" stroke="rgba(28,29,26,.08)" stroke-width="10"/><circle class="v" cx="48" cy="48" r="40" fill="none" stroke="${toneColor[t]}" stroke-width="10" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="${ring}"/></svg>
+          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" fill="none" stroke="rgba(28,29,26,.08)" stroke-width="10"/><circle class="v" cx="48" cy="48" r="40" fill="none" stroke="${coOnly ? toneColor.calm : toneColor[t]}" stroke-width="10" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="${coOnly ? (251.3 * (1 - Math.min(iuPct, 100) / 100)).toFixed(1) : ring}"/></svg>
           <div class="stack" style="gap:4px">
-            <span class="label">Your load</span>
-            <span class="big tone-t">${p}%</span>
-            <span style="font-size:13px;color:var(--ink-2)">${r1(sum.total)} of ${sum.capacity} h · ${toneLabel(p)}</span>
-            ${tag ? `<span class="tag" style="background:rgba(255,255,255,.7)"><span class="tone-t">${esc(tag)}</span></span>` : ''}
+            ${coOnly
+              ? `<span class="label">Your impact ${iuTip()}</span>
+                 <span class="big tone-t">${iuDone} <small style="font-size:16px;font-weight:600">IU</small></span>
+                 <span style="font-size:13px;color:var(--ink-2)">${iuOpen} IU active · ${iuTotal} IU total this week</span>`
+              : `<span class="label">Your load</span>
+                 <span class="big tone-t">${p}%</span>
+                 <span style="font-size:13px;color:var(--ink-2)">${r1(sum.total)} of ${sum.capacity} h · ${toneLabel(p)}</span>
+                 <span style="font-size:12px;color:var(--ink-2)">Impact: <b>${iuDone} IU</b> done${iuOpen ? ` · ${iuOpen} IU open` : ''} ${iuTip()}</span>
+                 ${tag ? `<span class="tag" style="background:rgba(255,255,255,.7)"><span class="tone-t">${esc(tag)}</span></span>` : ''}`}
           </div>
         </div>
         <div id="floater"></div>
@@ -404,14 +414,14 @@ function renderTasks() {
         <div class="row counters" style="gap:10px;align-items:stretch">
           ${[['done', doneN, 'done', ''], ['open', open, 'open', ''], ['notdone', blocked, 'not done', 'color:var(--over-t)']].map(([k, n, l, c]) => `<button type="button" class="counter${S.taskFilter === k ? ' on' : ''}" data-tfilter="${k}" title="Show ${l} tasks"><span class="big" style="${c}">${n}</span><span class="muted" style="font-size:13px">${l} ›</span></button>`).join('')}
         </div>
-        <div style="font-size:12px;color:var(--ink-2)">Tasks ${r1(sum.tasks)} h · outside tasks ${r1(sum.extra)} h${sum.bd ? ` · business development ${r1(sum.bd)} h` : ''}</div>
+        <div style="font-size:12px;color:var(--ink-2)">${coOnly ? `Delivered <b>${iuDone} IU</b> · ${iuOpen} IU remaining` : `Tasks ${r1(sum.tasks)} h · outside tasks ${r1(sum.extra)} h${sum.bd ? ` · business development ${r1(sum.bd)} h` : ''}`}</div>
       </div>
       <div class="card float stack">
         <div class="between"><span class="label">Meetings · Google Calendar</span>
           <button class="btn small" type="button" id="btnSync" aria-label="Refresh meetings"><svg class="${m.syncing ? 'spin' : ''}" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M13.5 8 A5.5 5.5 0 1 1 11.8 4"/><path d="M12 1 V4.2 H8.8"/></svg></button></div>
-        <div class="row" style="align-items:baseline"><span class="big">${r1(m.hours || sum.meetings)} h</span><span class="muted" style="font-size:13px">this week · ${m.count} meetings</span></div>
-        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Recurring (same time every day/week)</span><b class="mono">${r1(m.recurring)} h</b></div>
-        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Added during the week</span><b class="mono">${r1(m.added)} h</b></div>
+        <div class="row" style="align-items:baseline">${coOnly ? `<span class="big">${m.count}</span><span class="muted" style="font-size:13px">meetings this week</span>` : `<span class="big">${r1(m.hours || sum.meetings)} h</span><span class="muted" style="font-size:13px">this week · ${m.count} meetings</span>`}</div>
+        ${coOnly ? '' : `<div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Recurring (same time every day/week)</span><b class="mono">${r1(m.recurring)} h</b></div>
+        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Added during the week</span><b class="mono">${r1(m.added)} h</b></div>`}
         ${m.newText ? `<div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12px;padding:8px 10px">${esc(m.newText)}</div>` : ''}
         ${meetingList(m.events)}
         <span class="muted" style="font-size:11px">${m.syncing ? 'Checking your calendar…' : m.syncedAt ? 'Synced ' + timeAgo(m.syncedAt) + ' · checks every 30 min' : 'Connect happens on first sync'}</span>
@@ -438,6 +448,35 @@ function renderTasks() {
 const order = (t) => ({ open: 0, notdone: 1, longer: 2, done: 3 }[t.status] ?? 4);
 const sizeColor = { easy: '#7CC6A6', medium: '#7FA6E0', hard: '#E8B04B', veryLarge: '#E07A5F', grandDay: '#C2410C' };
 const sizeName = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large', grandDay: 'Grand day' };
+const IMP_MULT = { do: 1.5, plan: 1.25, quick: 1.0, later: 0.5 };
+const SENS_META = {
+  do: { label: 'Critical', ar: 'حساسية عالية', c: '#B23A26', bg: '#FCE6E1' },
+  plan: { label: 'High impact', ar: 'تأثير قوي', c: '#1F6B47', bg: '#E3F3EA' },
+  quick: { label: 'Operational', ar: 'تشغيلي', c: '#8A5D00', bg: '#FBF0D9' },
+  later: { label: 'Low impact', ar: 'أثر محدود', c: '#5B5A54', bg: '#EFEEE9' }
+};
+const isCoordinatorOnly = () => role() === 'coordinator';
+function sensOf(t) { const k = typeof prioOf === 'function' ? prioOf(t) : (PRIO[t && t.priority] ? t.priority : 'plan'); return Object.assign({ key: k, mult: IMP_MULT[k] || 1 }, SENS_META[k] || SENS_META.plan); }
+function impactUnits(t) { const h = Number(t && (t.actualHours || t.hours)) || 0; const k = typeof prioOf === 'function' ? prioOf(t) : 'plan'; return Math.round(h * (IMP_MULT[k] || 1) * 10) / 10; }
+const IU_TIP_TEXT = 'Impact Units (IU) = Difficulty (Easy 1 · Medium 3 · Hard 6 · Very large 10 · Grand day 16) × Sensitivity (Critical 1.5× · High impact 1.25× · Operational 1.0× · Low 0.5×). Measures real value & criticality, not just time.';
+function iuTip() { return `<button type="button" class="iu-info" data-iutip="1" title="${esc(IU_TIP_TEXT)}" aria-label="How Impact Units are calculated">!</button>`; }
+if (!window._iuBound) {
+  window._iuBound = true;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-iutip]');
+    if (!b) return;
+    e.stopPropagation();
+    modal(`<h2>Impact Units (IU)</h2>
+      <p class="muted" style="margin:4px 0 12px">How we measure real work impact — without turning your day into a clock.</p>
+      <div class="stack" style="gap:10px;font-size:13.5px;line-height:1.6">
+        <div class="note" style="background:var(--paper);color:var(--ink)"><b>Formula:</b> <code>Impact Units = Difficulty × Sensitivity</code><br>
+          <span class="muted" style="font-size:12px">Difficulty: Easy (1) · Medium (3) · Hard (6) · Very large (10) · Grand day (16)</span><br>
+          <span class="muted" style="font-size:12px">Sensitivity: Critical (1.5×) · High impact (1.25×) · Operational (1.0×) · Low impact (0.5×)</span></div>
+        <div class="note" style="background:var(--calm-bg);color:var(--calm-t)" dir="rtl"><b>ليه بنحسبها كده؟</b><br>عشان نقيس <b>القيمة والأثر الحقيقي</b> للشغل مش مجرد عدد ساعات. التاسك الحساسة اللي بتأثر على نجاح الإيفنت أو العميل ليها وزن وأثر أكبر بكتير من الشغل الروتيني، وفي نفس الوقت تشتغل بمرونة من غير إحساس عدّاد الوقت.</div>
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn dark" type="button" data-close>Got it</button></div>`);
+  });
+}
 
 function taskCard(t) {
   const d = S.data; const pr = { name: projectLabel(t.projectId) };
@@ -445,14 +484,17 @@ function taskCard(t) {
   const isNew = (d.newTasks || []).some((n) => n.id === t.id);
   const p = S.panel && S.panel.id === t.id ? S.panel : null;
   const chip = (on) => `chip${on ? ' on' : ''}`;
+  const coOnly = isCoordinatorOnly();
+  const iu = impactUnits(t); const sens = sensOf(t);
+  const voiceAtt = parseAtt(t.attachments).find((a) => a.type === 'voice');
   let foot = '';
   if (p) {
     const s = d.settings;
     const opts = p.kind === 'low' ? [t.hours + 2, t.hours + 4, t.hours * 2] : p.kind === 'longer' ? [1, 2, 6, 12] : [];
-    const fmt = (v) => (p.kind === 'low' ? v + ' h' : v === 6 ? '+1 day' : v === 12 ? '+2 days' : '+' + v + ' h');
+    const fmt = (v) => (coOnly ? (p.kind === 'low' ? r1(v * sens.mult) + ' IU' : v === 6 ? '+1 day' : v === 12 ? '+2 days' : '+' + r1(v * sens.mult) + ' IU') : (p.kind === 'low' ? v + ' h' : v === 6 ? '+1 day' : v === 12 ? '+2 days' : '+' + v + ' h'));
     const whys = p.kind === 'not' ? s.reasonsNotDone : s.reasonsLonger;
     foot = `<div class="panel">
-      <span class="label">${p.kind === 'low' ? 'How many hours does it really need?' : p.kind === 'not' ? 'Why is it not done?' : 'How much longer did it take?'}</span>
+      <span class="label">${p.kind === 'low' ? (coOnly ? 'What effort does it really need?' : 'How many hours does it really need?') : p.kind === 'not' ? 'Why is it not done?' : 'How much longer did it take?'}</span>
       ${opts.length ? `<div class="chips">${opts.map((v) => `<button type="button" class="${chip(p.opt === v)}" data-opt="${v}">${fmt(v)}</button>`).join('')}</div>` : ''}
       ${p.kind !== 'low' ? `<span class="label">${p.kind === 'not' ? 'Reason' : 'Why?'}</span><div class="chips">${whys.map((w) => `<button type="button" class="${chip(p.why === w)}" data-why="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
       <input class="field" id="panelNote" type="text" placeholder="Note (optional)" aria-label="Note" value="${esc(p.note || '')}">
@@ -461,22 +503,22 @@ function taskCard(t) {
   } else if (t.status === 'open') {
     foot = `<div class="actions"><button class="btn dark" type="button" data-act="done" data-id="${t.id}">Done</button><button class="btn" type="button" data-act="longer" data-id="${t.id}">Took longer</button><button class="btn" type="button" data-act="not" data-id="${t.id}">Not done</button></div>`;
   } else if (t.status === 'done') {
-    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · ${r1(t.actualHours || t.hours)} h counted <button class="btn link" type="button" data-act="undo" data-id="${t.id}" style="margin-left:8px">Undo</button></div>`;
+    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · ${r1(iu)} IU${coOnly ? '' : ' (' + r1(t.actualHours || t.hours) + ' h)'} counted <button class="btn link" type="button" data-act="undo" data-id="${t.id}" style="margin-left:8px">Undo</button></div>`;
   } else if (t.status === 'longer') {
-    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · extra time sent to your PM${pend ? ' — waiting' : ''}</div>`;
+    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · extra effort sent to your PM${pend ? ' — waiting' : ''}</div>`;
   } else if (t.status === 'notdone') {
     foot = `<div class="note" style="background:var(--over-bg);color:#8E2B1B">Not done · ${esc(t.reason)} — stays open <button class="btn link" type="button" data-act="reopen" data-id="${t.id}" style="margin-left:8px">Reopen</button></div>`;
   }
-  if (pend && pend.kind === 'low' && !p) foot = `<div class="note" style="background:var(--work-bg);color:var(--work-t)">Asked PM for ${esc(pend.toHours)} h · waiting</div>` + (t.status === 'open' ? foot : '');
+  if (pend && pend.kind === 'low' && !p) foot = `<div class="note" style="background:var(--work-bg);color:var(--work-t)">Asked PM for ${coOnly ? r1(Number(pend.toHours) * sens.mult) + ' IU' : esc(pend.toHours) + ' h'} · waiting</div>` + (t.status === 'open' ? foot : '');
   return `<article class="card lift task ${t.status === 'done' || t.status === 'longer' ? 'done' : ''}">
     <div class="stripe" style="background:${sizeColor[t.size] || '#B9B6AD'}"></div>
     <div class="body">
-      <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${esc(pr.name)}</span>${prioChip(t)}</span><span class="row" style="gap:8px">${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span>${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" aria-label="Edit task" title="Edit">✏️</button>` : ''}</span></div>
+      <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${esc(pr.name)}</span>${prioChip(t)}<span class="sens-badge" style="color:${sens.c};background:${sens.bg}">${esc(sens.label)}</span></span><span class="row" style="gap:8px">${voiceAtt ? `<a class="voice-badge" href="${esc(voiceAtt.url)}" target="_blank" rel="noopener" title="Listen to the voice note">🎙️ Voice note</a>` : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span>${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" aria-label="Edit task" title="Edit">✏️</button>` : ''}</span></div>
       <h4>${esc(t.title)}</h4>
       ${t.desc ? `<p class="desc" dir="auto" tabindex="0" title="Click to read all">${esc(t.desc)}</p>` : ''}
       ${attachChips(t.attachments)}
-      <div class="row" style="align-items:baseline"><span class="mono" style="font-size:26px;font-weight:700">${r1(t.hours)} h</span><span class="muted" style="font-size:13px">${esc(sizeName[t.size] || '')}</span>
-        ${t.status === 'open' && !p && !pend ? `<button class="btn link" type="button" data-act="low" data-id="${t.id}" style="margin-left:auto;font-size:13px">Time too low?</button>` : ''}</div>
+      <div class="row" style="align-items:baseline;gap:10px"><span class="mono" style="font-size:24px;font-weight:700">${r1(iu)} <small style="font-size:13px;font-weight:600">IU</small></span><span class="muted" style="font-size:13px">${esc(sizeName[t.size] || '')}${coOnly ? '' : ' · ' + r1(t.hours) + ' h'}</span>
+        ${t.status === 'open' && !p && !pend ? `<button class="btn link" type="button" data-act="low" data-id="${t.id}" style="margin-left:auto;font-size:13px">${coOnly ? 'Bigger effort?' : 'Time too low?'}</button>` : ''}</div>
       ${foot}
     </div></article>`;
 }
@@ -490,9 +532,9 @@ async function taskAction(id, act) {
   // Instant: the card changes right away, the save happens in the background (in order).
   const p = act === 'submit' ? S.panel : null; S.panel = null;
   let payload = null; let local = null;
-  if (act === 'done') { payload = ['setTaskStatus', { taskId: id, status: 'done' }]; local = { status: 'done', actualHours: t.hours }; float('+' + r1(t.hours) + ' h'); }
+  if (act === 'done') { payload = ['setTaskStatus', { taskId: id, status: 'done' }]; local = { status: 'done', actualHours: t.hours }; float(isCoordinatorOnly() ? '+' + r1(impactUnits(t)) + ' IU' : '+' + r1(t.hours) + ' h · +' + r1(impactUnits(t)) + ' IU'); }
   if (act === 'undo' || act === 'reopen') { payload = ['setTaskStatus', { taskId: id, status: 'open' }]; local = { status: 'open', reason: '' }; }
-  if (p && p.kind === 'longer') { payload = ['setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }]; local = { status: 'longer', actualHours: t.hours, reason: p.why }; float('+' + r1(t.hours) + ' h'); }
+  if (p && p.kind === 'longer') { payload = ['setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }]; local = { status: 'longer', actualHours: t.hours, reason: p.why }; float(isCoordinatorOnly() ? '+' + r1(impactUnits(t)) + ' IU' : '+' + r1(t.hours) + ' h · +' + r1(impactUnits(t)) + ' IU'); }
   if (p && p.kind === 'not') { payload = ['setTaskStatus', { taskId: id, status: 'notdone', reason: p.why, note: p.note }]; local = { status: 'notdone', reason: p.why }; }
   if (p && p.kind === 'low') { payload = ['requestTimeChange', { taskId: id, toHours: p.opt, note: p.note }]; S.data.myRequests = (S.data.myRequests || []).concat([{ taskId: id, kind: 'low', toHours: p.opt }]); toast('Sent to your PM for approval'); }
   if (!payload) return render();
@@ -563,6 +605,7 @@ function linkReminder(access) {
 // Attachments: one quiet row of chips. Opens in the browser (Drive / Sheets / files).
 function parseAtt(v) { try { const a = typeof v === 'string' ? JSON.parse(v || '[]') : v; return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function attIcon(a) {
+  if (a.type === 'voice') return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
   const n = String(a.name || a.url).toLowerCase(); const u = String(a.url);
   if (/spreadsheets|\.xlsx?$|\.csv$/.test(n + ' ' + u)) return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="1.5" width="12" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6h12M2 10h12M7 6v8.5" stroke="currentColor" stroke-width="1.2"/></svg>';
   if (/\.pdf$/.test(n)) return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 9h5M6 11.5h3.5" stroke="currentColor" stroke-width="1.2"/></svg>';
@@ -578,13 +621,15 @@ function attachChips(v, max = 3) {
 function float(text) { setTimeout(() => { const f = $('#floater'); if (f) f.innerHTML = `<span class="floater tone-t">${esc(text)}</span>`; }, 50); }
 
 function showNewTasks(list) {
+  const coOnly = isCoordinatorOnly();
   const hours = list.reduce((a, t) => a + Number(t.hours || 0), 0);
+  const iuSum = r1(list.reduce((a, t) => a + impactUnits(t), 0));
   const p = S.data.mySummary.pct; const t = tone(p);
   modal(`<div class="row" style="gap:12px"><span class="avatar" style="border-radius:14px;width:44px;height:44px;background:var(--ink);font-family:var(--mono)">${list.length}</span>
       <div><h2>New tasks for you</h2><p class="muted" style="margin:2px 0 0;font-size:13px">Assigned since you last opened GIE Pulse</p></div></div>
     ${list.map((x) => `<div class="card" style="padding:0;display:flex;overflow:hidden;border-radius:16px"><span style="width:6px;background:${sizeColor[x.size] || '#B9B6AD'}"></span>
-      <div class="between" style="flex:1;padding:12px 14px"><div><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(projectLabel(x.projectId))}${x.due ? ' · Due ' + esc(fmtDate(x.due)) : ''} · from ${esc(userBy(x.createdBy).name)}</div></div><b class="mono" style="font-size:18px">${r1(x.hours)} h</b></div></div>`).join('')}
-    <div class="note ${t} tone-bg" style="font-weight:500;color:var(--ink)">These add <b>${r1(hours)} h</b> to your week · you are at <b>${p}%</b> now</div>
+      <div class="between" style="flex:1;padding:12px 14px"><div><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(projectLabel(x.projectId))}${x.due ? ' · Due ' + esc(fmtDate(x.due)) : ''} · from ${esc(userBy(x.createdBy).name)}</div></div><b class="mono" style="font-size:18px">${r1(impactUnits(x))} IU</b></div></div>`).join('')}
+    <div class="note ${coOnly ? 'calm' : t} tone-bg" style="font-weight:500;color:var(--ink)">${coOnly ? `These add <b>${iuSum} IU</b> to your week` : `These add <b>${r1(hours)} h</b> (${iuSum} IU) to your week · you are at <b>${p}%</b> now`}</div>
     <button class="btn dark" type="button" data-close style="min-height:48px">See my tasks</button>`);
   modal.onClose = () => call('markSeen').catch(() => {});
 }
@@ -607,13 +652,14 @@ function openMyTask() {
   const d = S.data; const st = d.settings;
   const leaf = d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id)));
   const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', due: '', note: '', priority: '', prioBy: '', ev: { start: '', end: '' } };
+  const coOnly = isCoordinatorOnly();
   const draw = (dlg, close) => {
     const isEv = f.size === 'event';
     dlg.querySelector('#myBody').innerHTML = `
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="mTitle" value="${esc(f.title)}" placeholder="${isEv ? 'e.g. SeaPerch finals' : 'e.g. Prepare certificates'}"></label>
       <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="mProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${String(f.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
-      <span class="label">Size</span>${sizeChips(f.size, st)}
-      ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+      <span class="label">Difficulty &amp; Impact ${iuTip()}</span>${sizeChips(f.size, st)}
+      ${isEv ? eventFields(f.ev) : `<div class="grid ${coOnly ? '' : 'g2'}" style="gap:10px">${coOnly ? '' : `<label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>`}
         <label class="stack" style="gap:6px"><span class="label">Due <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mDue" type="date" value="${esc(f.due)}"></label></div>`}
       ${isEv ? '' : matrixField(f, 'mPrio')}
       <label class="stack" style="gap:6px"><span class="label">Note <span class="muted" style="font-weight:400">· optional</span></span><textarea class="field" id="mNote" dir="auto" rows="2" placeholder="أي ملاحظة لنفسك… (مش إجباري)">${esc(f.note)}</textarea></label>
@@ -635,7 +681,7 @@ function openMyTask() {
       toast(isEv ? '🔥 Event final tasks added' : 'Added to your tasks'); await refresh();
     };
   };
-  modal(`<h2>My task</h2><p class="muted" style="margin:0;font-size:13px">Something you'll do yourself — it counts in your load.</p><div class="stack" id="myBody"></div>`, draw);
+  modal(`<h2>My task</h2><p class="muted" style="margin:0;font-size:13px">${coOnly ? "Something you'll do yourself — it counts in your impact." : "Something you'll do yourself — it counts in your load."}</p><div class="stack" id="myBody"></div>`, draw);
 }
 
 function openLogExtra() {
