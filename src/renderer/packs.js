@@ -253,21 +253,54 @@ function ciButton() {
   if (st.outAt) return `<button class="btn ghostlight cibtn done" type="button" id="btnCheck" title="Checked out at ${esc(new Date(st.outAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))}">✓ Checked out</button>`;
   return st.inAt ? '<button class="btn ghostlight cibtn out" type="button" id="btnCheck">🌙 Check out</button>' : '<button class="btn ghostlight cibtn" type="button" id="btnCheck">☀️ Check in</button>';
 }
-function openCheck() {
+async function openCheck() {
   const st = ciState(); const out = !!st.inAt;
   const word = out ? 'Check out' : 'Check in';
   const hasHrm = !!(window.pulse && window.pulse.hrm);
   let hrmOn = hasHrm && localStorage.getItem('gp_hrm_sync') !== '0';
+  let hrmWebOn = !hasHrm && localStorage.getItem('gp_hrm_web') !== '0';
+  let hrmSt = hasHrm && window.pulse.hrm.status ? await window.pulse.hrm.status().catch(() => ({ saved: false })) : { saved: false };
+  let showCreds = false;
   let text = out && st.in ? String(st.in).replace(/^Check in:/i, 'Check out:') : ciMessage(word);
   modal(`<div class="cihead ${out ? 'out' : ''}"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><div><h2 style="margin:0">${word}</h2><span class="muted" style="font-size:13px">Goes to <b>PMO TEAM</b> on Google Chat, from your account</span></div></div>
     <textarea class="field citext" id="ciText" dir="auto" rows="12" aria-label="Message">${esc(text)}</textarea>
-    ${hasHrm ? `<label class="row" style="gap:8px;font-size:13px;cursor:pointer;background:var(--paper);padding:9px 12px;border-radius:12px"><input type="checkbox" id="ciHrm" ${hrmOn ? 'checked' : ''}><span>Also <b>Clock ${out ? 'Out' : 'In'}</b> automatically on <b>employee.gie.xyz</b></span></label>` : `<div class="between" style="font-size:12px;color:var(--muted)"><span>Need employee.gie.xyz?</span><a href="https://employee.gie.xyz/app/dashboard" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">Open GIE HRM ↗</a></div>`}
+    ${hasHrm ? `<div class="stack" style="gap:6px;background:var(--paper);padding:10px 12px;border-radius:12px">
+      <div class="between" style="gap:8px;flex-wrap:wrap">
+        <label class="row" style="gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="ciHrm" ${hrmOn ? 'checked' : ''}><span>Also <b>Clock ${out ? 'Out' : 'In'}</b> on <b>employee.gie.xyz</b></span></label>
+        <button class="btn link" type="button" id="ciHrmCreds" style="font-size:11.5px">${hrmSt.saved ? '✓ Auto-login saved (' + esc(hrmSt.user) + ') · Change' : 'Save HRM login (auto)'}</button>
+      </div>
+      <div id="ciHrmBox" hidden class="row" style="gap:6px;flex-wrap:wrap;padding-top:4px">
+        <input class="field" id="hrmU" placeholder="Email or Username" value="${esc(hrmSt.user || '')}" style="min-height:34px;flex:1;min-width:130px">
+        <input class="field" id="hrmP" type="password" placeholder="Password" style="min-height:34px;flex:1;min-width:120px">
+        <button class="btn small dark" type="button" id="hrmSave">Save</button>
+      </div>
+    </div>` : `<div class="between" style="gap:8px;flex-wrap:wrap;background:var(--paper);padding:9px 12px;border-radius:12px;font-size:13px">
+      <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="ciHrmWeb" ${hrmWebOn ? 'checked' : ''}><span>Open <b>employee.gie.xyz</b> to Clock ${out ? 'Out' : 'In'}</span></label>
+      <a href="https://employee.gie.xyz/app/dashboard" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600;font-size:12px">Open now ↗</a>
+    </div>`}
     <div class="between" style="gap:8px;flex-wrap:wrap"><button class="btn link" type="button" id="ciFresh">↻ Rebuild from my tasks</button>
       <div class="row" style="gap:8px"><button class="btn" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="ciSend">Send ${out ? 'check out' : 'check in'}</button></div></div>`,
   (dlg, close) => {
     const ta = dlg.querySelector('#ciText'); ta.oninput = () => { text = ta.value; };
     const hcb = dlg.querySelector('#ciHrm');
     if (hcb) hcb.onchange = () => { hrmOn = hcb.checked; try { localStorage.setItem('gp_hrm_sync', hrmOn ? '1' : '0'); } catch (e) {} };
+    const hwcb = dlg.querySelector('#ciHrmWeb');
+    if (hwcb) hwcb.onchange = () => { hrmWebOn = hwcb.checked; try { localStorage.setItem('gp_hrm_web', hrmWebOn ? '1' : '0'); } catch (e) {} };
+    const hb = dlg.querySelector('#ciHrmCreds');
+    const hbox = dlg.querySelector('#ciHrmBox');
+    if (hb && hbox) {
+      hb.onclick = () => { showCreds = !showCreds; hbox.hidden = !showCreds; };
+      dlg.querySelector('#hrmSave').onclick = async () => {
+        const u = dlg.querySelector('#hrmU').value.trim();
+        const p = dlg.querySelector('#hrmP').value;
+        if (!u || !p) return toast('Enter your GIE HRM username/email & password');
+        await window.pulse.hrm.save({ user: u, pass: p });
+        hrmSt = { saved: true, user: u };
+        hb.textContent = '✓ Auto-login saved (' + u + ') · Change';
+        hbox.hidden = true; showCreds = false;
+        toast('✓ Saved securely — HRM will auto-login whenever Remember Me expires');
+      };
+    }
     dlg.querySelector('#ciFresh').onclick = () => { text = ciMessage(word); ta.value = text; };
     dlg.querySelector('#ciSend').onclick = async () => {
       const msg = String(ta.value).trim(); if (!msg) return toast('The message is empty');
@@ -291,7 +324,16 @@ function openCheck() {
           if (hr && hr.ok) hrmMsg = hr.already ? ' · GIE HRM already clocked ' + (out ? 'out' : 'in') : ' + Clocked ' + (out ? 'Out' : 'In') + ' on GIE HRM';
         } catch (e) { /* skip silently if HRM unreachable */ }
       }
-      close(); toast((out ? '🌙 Checked out — see you tomorrow' : '☀️ Checked in — have a good day') + hrmMsg); render();
+      close();
+      const baseToast = (out ? '🌙 Checked out — see you tomorrow' : '☀️ Checked in — have a good day') + hrmMsg;
+      if (!hasHrm && hrmWebOn) {
+        const openHrm = () => window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener');
+        const opened = openHrm();
+        toast(baseToast, opened ? null : { label: '🕒 Clock ' + (out ? 'Out' : 'In') + ' ↗', run: openHrm });
+      } else {
+        toast(baseToast);
+      }
+      render();
     };
   });
 }

@@ -1,6 +1,6 @@
 // GIE Pulse — main process
 // Splash first, main window loads hidden, then fades in. Single instance. Auto-update.
-const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences, globalShortcut, Tray, Menu, Notification, nativeImage, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences, globalShortcut, Tray, Menu, Notification, nativeImage, session, desktopCapturer, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const google = require('./google');
@@ -72,11 +72,30 @@ ipcMain.handle('ring:notify', (_e, n) => {
 });
 ipcMain.handle('app:visible', () => !!(win && win.isVisible() && !win.isMinimized()));
 
-// GIE HRM (employee.gie.xyz): one-time sign-in in a persistent window, then automatic Clock In / Clock Out on Check in / Check out.
+// GIE HRM (employee.gie.xyz): OS-encrypted local login (Keychain / Windows DPAPI) + automatic Clock In / Clock Out.
+const hrmFile = () => path.join(app.getPath('userData'), 'hrm.bin');
+function saveHrmCreds(u, p) {
+  const raw = JSON.stringify({ u: String(u || '').trim(), p: String(p || '') });
+  const buf = (safeStorage && safeStorage.isEncryptionAvailable()) ? safeStorage.encryptString(raw) : Buffer.from(raw, 'utf8');
+  fs.writeFileSync(hrmFile(), buf);
+}
+function loadHrmCreds() {
+  try {
+    const buf = fs.readFileSync(hrmFile());
+    const txt = (safeStorage && safeStorage.isEncryptionAvailable()) ? safeStorage.decryptString(buf) : buf.toString('utf8');
+    const j = JSON.parse(txt);
+    return (j && j.u && j.p) ? j : null;
+  } catch { return null; }
+}
+ipcMain.handle('hrm:status', () => { const c = loadHrmCreds(); return { saved: !!c, user: c ? c.u : '' }; });
+ipcMain.handle('hrm:save', (_e, { user, pass }) => { if (!user || !pass) return false; saveHrmCreds(user, pass); return true; });
+ipcMain.handle('hrm:clear', () => { try { fs.unlinkSync(hrmFile()); } catch {} return true; });
+
 ipcMain.handle('hrm:clock', (_e, kind) => new Promise((resolve) => {
   const wantOut = kind === 'out';
   let done = false;
   let timer = null;
+  const creds = loadHrmCreds();
   const hw = new BrowserWindow({
     width: 480, height: 660, show: false, parent: (win && !win.isDestroyed()) ? win : undefined,
     title: 'GIE HRM — Sign in once (Remember Me)',
@@ -93,16 +112,40 @@ ipcMain.handle('hrm:clock', (_e, kind) => new Promise((resolve) => {
   hw.on('closed', () => finish({ ok: false, reason: 'cancelled' }));
   let ticks = 0;
   let needsLogin = false;
+  let autoTried = false;
+  let autoAt = 0;
   const poll = async () => {
     if (done || hw.isDestroyed()) return;
     ticks++;
     try {
       const url = hw.webContents.getURL() || '';
       if (/\/login/i.test(url)) {
+        if (creds && !autoTried) {
+          const filled = await hw.webContents.executeJavaScript(`(() => {
+            const u = document.querySelector('input[type="text"], input[type="email"]');
+            const p = document.querySelector('input[type="password"]');
+            const b = Array.from(document.querySelectorAll('button')).find((x) => /sign\\s*in/i.test(x.textContent || ''));
+            if (!u || !p || !b) return false;
+            const setVal = (el, val) => {
+              const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+              if (d && d.set) d.set.call(el, val); else el.value = val;
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              el.dispatchEvent(new Event('change', { bubbles: true }));
+            };
+            setVal(u, ${JSON.stringify(creds.u)});
+            setVal(p, ${JSON.stringify(creds.p)});
+            const cb = document.querySelector('input[type="checkbox"]');
+            if (cb && !cb.checked) cb.click();
+            setTimeout(() => b.click(), 120);
+            return true;
+          })()`, true);
+          if (filled) { autoTried = true; autoAt = Date.now(); return; }
+        }
+        if (autoTried && Date.now() - autoAt < 5000) return; // give auto-login 5s to redirect
         if (!needsLogin) { needsLogin = true; hw.show(); hw.focus(); }
-        return; // wait patiently while user signs in
+        return;
       }
-      if (!needsLogin && ticks > 35) return finish({ ok: false, reason: 'timeout' });
+      if (!needsLogin && ticks > 40) return finish({ ok: false, reason: 'timeout' });
       const res = await hw.webContents.executeJavaScript(`(() => {
         const btns = Array.from(document.querySelectorAll('button, a'));
         const b = btns.find((x) => /^\\s*Clock\\s*(In|Out)\\s*$/i.test(x.textContent || ''));

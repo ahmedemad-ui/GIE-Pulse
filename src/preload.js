@@ -43,7 +43,12 @@ contextBridge.exposeInMainWorld('pulse', {
     onOpen: (cb) => ipcRenderer.on('ring:open', (_e, ref) => cb(ref))
   },
   micAccess: () => ipcRenderer.invoke('voice:mic'),
-  hrm: { clock: (kind) => ipcRenderer.invoke('hrm:clock', kind) },
+  hrm: {
+    clock: (kind) => ipcRenderer.invoke('hrm:clock', kind),
+    status: () => ipcRenderer.invoke('hrm:status'),
+    save: (creds) => ipcRenderer.invoke('hrm:save', creds),
+    clear: () => ipcRenderer.invoke('hrm:clear')
+  },
   onVoiceToggle: (cb) => ipcRenderer.on('voice:toggle', () => cb()),
   onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
   onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (_e, v) => cb(v)),
