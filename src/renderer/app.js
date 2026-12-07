@@ -311,10 +311,10 @@ function views() {
   const nReq = S.data ? (S.data.pendingLeaves || 0) + (S.data.pendingExtra || 0) : 0;
   const badge = nReq ? ` <span class="navbadge">${nReq}</span>` : '';
   return {
-    head: [['department', 'Department'], ['numbers', 'Dashboard & numbers'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
-    pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off']],
-    coordinator: [['tasks', 'My tasks'], ['numbers', 'Dashboard & numbers'], ['leave', 'Time off']],
-    admin: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Department'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off'], ['requests', 'Requests' + badge]]
+    head: [['department', 'Department'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
+    pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off']],
+    coordinator: [['tasks', 'My tasks'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['leave', 'Time off']],
+    admin: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Department'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off'], ['requests', 'Requests' + badge]]
   }[role()];
 }
 /* ---------- navigation with Back ---------- */
@@ -355,8 +355,9 @@ function render() {
   document.body.classList.toggle('stale', !!S.dashStale && (S.view === 'department' || S.view === 'project'));
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
   bell();
+  if (typeof mtButton === 'function') mtButton();
   const bb = $('#backBtn'); if (bb) { bb.hidden = !(S.nav && S.nav.length); bb.onclick = goBack; }
-  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, numbers: renderNumbers, reports: renderReports, leave: renderLeave, requests: renderRequests, person: renderPerson }[S.view] || renderTasks)();
+  ({ tasks: renderTasks, project: renderProject, department: renderDepartment, meetings: renderMeetings, numbers: renderNumbers, reports: renderReports, leave: renderLeave, requests: renderRequests, person: renderPerson }[S.view] || renderTasks)();
 }
 
 /* ---------- MY TASKS ---------- */
@@ -376,6 +377,7 @@ function renderTasks() {
   const tag = hashtag(p, two, d.me.hashtagsOff, hist.length >= 2 ? hist[hist.length - 2] : 0);
   const ring = (251.3 * (1 - Math.min(p, 100) / 100)).toFixed(1);
   const tasks = d.myTasks.slice().sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank);
+  const proposed = tasks.filter((x) => x.status === 'proposed');
   const packed = tasks.filter((x) => x.pack); const single = tasks.filter((x) => !x.pack);
   const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
   const blocked = tasks.filter((x) => x.status === 'notdone').length;
@@ -428,6 +430,7 @@ function renderTasks() {
       </div>
     </div>
     ${(d.myEvents || []).length ? `<div class="stack" style="gap:10px">${d.myEvents.map(eventCard).join('')}</div>` : ''}
+    ${proposed.length ? `<div class="card" style="background:#FFFBF0;border:1.5px solid #E8B04B;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><b>📋 ${proposed.length} proposed task${proposed.length > 1 ? 's' : ''} from a meeting</b><div class="muted" style="font-size:12.5px" dir="rtl">راجعهم تحت: وافق على الكل أو تاسك تاسك، أو ارفض اللي مش تبعك.</div></div>${proposed.length > 1 ? '<button class="btn dark small" type="button" id="btnAccAll">✓ Accept all · موافقة على الكل</button>' : ''}</div>` : ''}
     <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Not done yet' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
     ${tasks.length ? mxTabs(tasks) : ''}
     ${packed.length && !S.taskFilter && !mxOn ? `<div class="stack" style="gap:14px">${packCards(packed)}</div>` : ''}
@@ -435,6 +438,7 @@ function renderTasks() {
       `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
 
   $('#btnSync').onclick = () => syncCalendar(false, true);
+  const accAll = $('#btnAccAll'); if (accAll) accAll.onclick = async () => { await call('respondMeetingTask', { ids: proposed.map((x) => x.id), decision: 'accept' }); toast('✓ Accepted all meeting tasks'); await refresh(); };
   bindMxTabs();
   $('#view').querySelectorAll('[data-tfilter]').forEach((b) => (b.onclick = () => { const k = b.dataset.tfilter; S.taskFilter = S.taskFilter === k ? '' : k; render(); if (S.taskFilter) { const el = $('#taskList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
   $('#view').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => taskAction(b.dataset.id, b.dataset.act, b)));
@@ -445,7 +449,7 @@ function renderTasks() {
   const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
   bindPacks($('#view'));
 }
-const order = (t) => ({ open: 0, notdone: 1, longer: 2, done: 3 }[t.status] ?? 4);
+const order = (t) => ({ proposed: 0, open: 1, notdone: 2, longer: 3, done: 4 }[t.status] ?? 5);
 const sizeColor = { easy: '#7CC6A6', medium: '#7FA6E0', hard: '#E8B04B', veryLarge: '#E07A5F', grandDay: '#C2410C' };
 const sizeName = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large', grandDay: 'Grand day' };
 const IMP_MULT = { do: 1.5, plan: 1.25, quick: 1.0, later: 0.5 };
@@ -500,6 +504,9 @@ function taskCard(t) {
       <input class="field" id="panelNote" type="text" placeholder="Note (optional)" aria-label="Note" value="${esc(p.note || '')}">
       <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-act="cancel" data-id="${t.id}">Cancel</button><button class="btn dark" type="button" data-act="submit" data-id="${t.id}">${p.kind === 'not' ? 'Save' : 'Send to PM'}</button></div>
     </div>`;
+  } else if (t.status === 'proposed') {
+    foot = `<div class="note" style="background:#FFFBF0;color:#87570A;margin-bottom:6px">📋 Proposed from meeting · by ${esc(userBy(t.createdBy).name)}</div>
+      <div class="actions"><button class="btn dark" type="button" data-act="accept" data-id="${t.id}">✓ Accept · موافق</button><button class="btn" type="button" data-act="decline" data-id="${t.id}" style="color:var(--over-t)">✕ Decline · رفض</button></div>`;
   } else if (t.status === 'open') {
     foot = `<div class="actions"><button class="btn dark" type="button" data-act="done" data-id="${t.id}">Done</button><button class="btn" type="button" data-act="longer" data-id="${t.id}">Took longer</button><button class="btn" type="button" data-act="not" data-id="${t.id}">Not done</button></div>`;
   } else if (t.status === 'done') {
@@ -525,6 +532,15 @@ function taskCard(t) {
 
 async function taskAction(id, act) {
   const t = S.data.myTasks.find((x) => x.id === id);
+  if (act === 'accept') { await call('respondMeetingTask', { taskId: id, decision: 'accept' }); toast('✓ Added to your tasks'); return refresh(); }
+  if (act === 'decline') {
+    modal(`<h2>Decline meeting task</h2><p class="muted" style="margin:4px 0 10px">${esc(t.title)}</p>
+      <input class="field" id="decWhy" placeholder="Reason (optional) · السبب باختصار" dir="auto">
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn link" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="decGo">Decline &amp; Notify</button></div>`, (dlg, close) => {
+      dlg.querySelector('#decGo').onclick = async () => { const reason = dlg.querySelector('#decWhy').value.trim(); close(); await call('respondMeetingTask', { taskId: id, decision: 'decline', reason }); toast('Declined'); await refresh(); };
+    });
+    return;
+  }
   if (act === 'longer') { S.panel = { id, kind: 'longer', opt: 1, why: S.data.settings.reasonsLonger[0], note: '' }; return render(); }
   if (act === 'not') { S.panel = { id, kind: 'not', why: S.data.settings.reasonsNotDone[0], note: '' }; return render(); }
   if (act === 'low') { S.panel = { id, kind: 'low', opt: t.hours + 2, note: '' }; return render(); }

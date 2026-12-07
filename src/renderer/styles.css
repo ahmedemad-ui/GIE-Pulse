@@ -758,3 +758,8 @@ body:has(.modal) .vnudge,body:has(.guard) .vnudge{display:none}
 .num-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 .num-stats div span{display:block;font-size:11px;color:var(--muted)}
 .num-stats div b{font-family:var(--mono);font-size:15px;font-weight:700}
+.mt-btn{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:var(--night-txt);font-size:12.5px;font-weight:600;transition:background .15s,border-color .15s}
+.mt-btn:hover{background:rgba(255,255,255,.14);border-color:rgba(201,242,106,.5)}
+.mt-btn .mt-dot{width:7px;height:7px;border-radius:50%;background:#C9F26A;display:none}
+.mt-btn.live{border-color:#E0533D;background:rgba(224,83,61,.18);color:#FFD9D3}
+.mt-btn.live .mt-dot{display:inline-block;background:#E0533D;animation:blip 1.1s infinite}
