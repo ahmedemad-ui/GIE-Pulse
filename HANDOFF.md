@@ -1,4 +1,4 @@
-# GIE Pulse — handoff (state on 30 Nov 2026)
+# GIE Pulse — handoff (state on 7 Dec 2026)
 
 Read this first in a new chat. Reply to Ahmed in **Egyptian Arabic (Arabic script)** always.
 
@@ -231,9 +231,14 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
   - Meeting-assigned tasks arrive to coordinators as `status: 'proposed'` with **`✓ Accept · موافق`** (single or **Accept all**) and **`✕ Decline · رفض`** (notifies creator with reason).
 - **Firebase Android Push (`patch-android.js`):** accepts either raw JSON or base64 in `ANDROID_GOOGLE_SERVICES_JSON_B64` secret. `FCM_SERVICE_ACCOUNT` + `ANDROID_GOOGLE_SERVICES_JSON_B64` saved; new Android signing keystore generated via `gen-keystore.yml` (SHA-1 `02:86:8D:35:DA:6C:18:A9:34:93:AD:0A:46:E6:D1:87:FD:2B:C5:54`) and added to Google Cloud + Firebase.
 
-## 0.9.14 (7 Dec 2026) — Topbar layout fix & Web/PWA auth verification
-- **Desktop/Laptop Topbar fix (`styles.css` + `mobile.css`):** wrapped `.nav` cleanly to row 2 below `1420px` (keeping `.me`, avatar, and `Sign out` pinned inside the right edge on 1280px–1366px laptop screens); kept `#btnSignOut` visible on mobile/PWA.
+## 0.9.14 (7 Dec 2026) — Topbar, Theme, MARSAD Speed, Meeting Mode & Reports Polish
+- **Desktop/Laptop Topbar & Theme (`styles.css` + `mobile.css`):** wrapped `.nav` cleanly to row 2 below `1420px` (keeping `.me`, avatar, and `Sign out` pinned inside the right edge on 1280px–1366px laptop screens); kept `#btnSignOut` visible on mobile/PWA; refreshed Midnight & Ivory/Lime theme (`#0B1311 → #12201C` header gradient, `#C9F26A` active tab/button, prominent `.mt-btn`).
 - **Web App / iPhone PWA Auth (`backend/Code.gs` `verify_`):** supports Google `ya29.` OAuth access tokens (`tokeninfo?access_token=`) alongside JWT ID tokens so Web/Safari PWA sign-in works seamlessly.
-- **Meeting Mode & Gemini Fix (`backend/Code.gs` `analyzeMeeting`, `meeting.js`, `styles.css`):** replaced hardcoded `gemini-2.5-flash` (404) with dynamic `textModels_(key)` + fallback; added explicit **Offline / Online** mode cards and prominent lime `🎙️ Meeting` button.
+- **Meeting Mode, Gemini Fix & Voice Connection (`backend/Code.gs` `analyzeMeeting`, `meeting.js`, `voice.js`):**
+  - Deployed **Version 16** of `GIE Pulse Backend`: replaced hardcoded `gemini-2.5-flash` (404) with dynamic `textModels_(key)` (picks `models/gemini-3.8-flash` + fallback to `3.7-flash` / `3.6-flash` / `gemini-flash-latest`), and sharpened Egyptian multi-speaker group audio + story/chat vs real-task filtering.
+  - Added explicit **🏢 Offline / 💻 Online** mode cards and optional voice print label in `meeting.js`.
+  - Connected **Pulse Voice** (`voice.js`) to `MeetingsLog` via `meeting_notes` tool so voice users can ask about past meeting summaries, decisions, action items, and guest commitments.
 - **MARSAD Speed & Diagnostics (`views.js`, `app.js`, `google.js`, `bridge.js`, `Code.gs`):** added `localStorage` + background prefetch for `marsadSummary` & `loadDash`, 5-min server cache, `viewAs: 'team'` (open projects only), `SAFE_READS` retry, real error display, and `marsadSelfTest()`.
-- **Calendar Meeting Status (`app.js`, `styles.css`):** past meetings show `✓ Done`, active show `● Live`.
+- **Management PDF & Calendar (`reports.js`, `app.js`):**
+  - Management PDF (`reports.js`): keeps 1-person reports with `<= 4` tasks on 1 page; for `> 4` tasks or multi-person reports, places `Why some tasks took longer`, `How to read this report` (printed once), and `Observations & recommended actions` on Page 1 and starts `Projects & tasks` cleanly on Page 2.
+  - Calendar (`app.js`): past meetings show `✓ Done`, active show `● Live`.
