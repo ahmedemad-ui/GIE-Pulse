@@ -208,7 +208,12 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - **Web App / iPhone PWA ($0) & Background Push:**
   - `web/build-web.js` + `web/sw.js` + `.github/workflows/pages.yml`: builds `web-dist/` with `manifest.webmanifest`, Apple PWA meta tags, and GIS web sign-in fallback in `mobile/bridge.js`, deploying to GitHub Pages.
   - `mobile/package.json` + `mobile/patch-android.js` + `mobile/bridge.js` + `backend/Code.gs`: `@capacitor/push-notifications` + `PushTokens` tab + `savePushToken` + `sendPush_` (FCM v1 via `FCM_SERVICE_ACCOUNT` + Web Push via `PUSH_WEBHOOK_URL`).
-- **Pending manual setup after 0.9.12 push:**
-  1. Paste updated `backend/Code.gs` into Apps Script and Deploy → New version; add Script Property `MARSAD_API_URL` (MARSAD `/exec` URL), and optionally `FCM_SERVICE_ACCOUNT` / `PUSH_WEBHOOK_URL`.
-  2. Enable GitHub Pages (`Source: GitHub Actions`) on `ahmedemad-ui/GIE-Pulse` and add `https://ahmedemad-ui.github.io` to Authorized JavaScript origins on the Web OAuth client in Google Cloud.
-  3. Optionally add `ANDROID_GOOGLE_SERVICES_JSON_B64` and `VAPID_PUBLIC_KEY` to GitHub Secrets for background push when apps are closed.
+- **Completed after 0.9.12 push (7 Dec 2026):**
+  1. `backend/Code.gs` deployed as **Version 13** on `GIE Pulse Backend`; `MARSAD_API_URL` Script Property set to MARSAD Backend `/exec` URL.
+  2. `MARSAD Backend` `CLIENT_ID` Script Property updated to include both Desktop + Web/Android Client IDs (`...euk7u96vrnko9qp8k3gh2bje1dpp2j3d` + `...25l1jcrts47dntsp17h2n0ob0261oa3p`).
+  3. GitHub Pages enabled (`Source: GitHub Actions`) and live at `https://ahmedemad-ui.github.io/GIE-Pulse/`; `https://ahmedemad-ui.github.io` added to Authorized JavaScript origins on `GIE Pulse Android (sign-in)` in Google Cloud Console.
+  4. Firebase added to `gie-pulse` (free **Spark** plan), Android app `xyz.gie.pulse` registered with SHA-1 `F1:86:23:6A:91:9F:79:9F:8C:49:71:8F:4D:70:A9:81:B8:6E:89:47`, Cloud Messaging API (V1) enabled, and `google-services.json` + `gie-pulse-firebase-adminsdk-*.json` downloaded to Ahmed's Downloads folder.
+- **Remaining manual secret pastes (Ahmed pastes secrets himself):**
+  1. GitHub Secrets (`GIE-Pulse`): add `ANDROID_GOOGLE_SERVICES_JSON_B64` (base64 of `google-services.json`), then re-run `Release` workflow (or bump version) to bundle `google-services.json` into `GIE-Pulse.apk`.
+  2. `GIE Pulse Backend` Script Properties: add `FCM_SERVICE_ACCOUNT` (contents of `gie-pulse-firebase-adminsdk-*.json`) for Android background push when app is killed.
+  3. (Optional for iPhone PWA push when killed): generate VAPID keys + host a tiny Web Push relay, then set `VAPID_PUBLIC_KEY` (GitHub Secret) + `PUSH_WEBHOOK_URL` (Apps Script Property).
