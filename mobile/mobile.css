@@ -4,9 +4,9 @@ html.mobile body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-ar
 @media (max-width:760px){
   .topbar{flex-wrap:wrap!important;padding:12px 16px!important;gap:10px!important}
   .brand span{display:inline!important;font-size:13px}
-  .me{order:2;margin-left:auto}
+  .me{order:2;margin-left:auto;gap:8px}
   .me .who{display:none}
-  #btnSignOut{display:none}
+  #btnSignOut{font-size:11px}
   .nav{order:3;width:100%;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
   .nav::-webkit-scrollbar{display:none}
   .nav button{flex:none;padding:9px 14px!important}

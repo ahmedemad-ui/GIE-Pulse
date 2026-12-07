@@ -79,7 +79,7 @@
 
   async function backend(action, payload) {
     const t = await fresh();
-    const safe = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll'].includes(action);
+    const safe = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll', 'marsadSummary', 'marsadDetails'].includes(action);
     for (let i = 0; i < (safe ? 3 : 1); i++) {
       try {
         const res = await fetch(CFG.backend_url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ idToken: t.idToken, action, payload }) });
