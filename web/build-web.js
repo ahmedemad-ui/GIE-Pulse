@@ -1,0 +1,56 @@
+// Builds web-dist/ for the Web App + iPhone PWA (Add to Home Screen, $0).
+// env: VERSION, BACKEND_URL, WEB_CLIENT_ID, VAPID_PUBLIC_KEY (optional)
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+const src = path.join(root, 'src', 'renderer');
+const mob = path.join(root, 'mobile');
+const out = path.join(root, 'web-dist');
+
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+for (const f of fs.readdirSync(src)) {
+  if (f !== 'splash.html') fs.copyFileSync(path.join(src, f), path.join(out, f));
+}
+fs.copyFileSync(path.join(mob, 'bridge.js'), path.join(out, 'bridge.js'));
+fs.copyFileSync(path.join(mob, 'mobile.css'), path.join(out, 'mobile.css'));
+fs.copyFileSync(path.join(__dirname, 'sw.js'), path.join(out, 'sw.js'));
+fs.copyFileSync(path.join(mob, 'icons', 'xxxhdpi.png'), path.join(out, 'icon-192.png'));
+fs.copyFileSync(path.join(root, 'build', 'icon-1024.png'), path.join(out, 'icon-512.png'));
+
+const cfg = JSON.parse(fs.readFileSync(path.join(mob, 'capacitor.config.json'), 'utf8'));
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const conf = {
+  version: process.env.VERSION || pkg.version,
+  backend_url: process.env.BACKEND_URL || '',
+  web_client_id: process.env.WEB_CLIENT_ID || '359356555489-25l1jcrts47dntsp17h2n0ob0261oa3p.apps.googleusercontent.com',
+  vapid_public_key: process.env.VAPID_PUBLIC_KEY || '',
+  scopes: cfg.plugins.GoogleAuth.scopes
+};
+fs.writeFileSync(path.join(out, 'config.js'), 'window.PULSE_MOBILE = ' + JSON.stringify(conf) + ';\n');
+
+const manifest = {
+  name: 'GIE Pulse',
+  short_name: 'GIE Pulse',
+  description: 'GIE Pulse — Make the invisible work visible.',
+  start_url: './',
+  display: 'standalone',
+  background_color: '#0E1817',
+  theme_color: '#0E1817',
+  icons: [
+    { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+    { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }
+  ]
+};
+fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify(manifest, null, 2));
+
+let html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+html = html
+  .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' https: data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' https://accounts.google.com; connect-src \'self\' https: wss:; media-src \'self\' blob:; frame-src \'self\' https://accounts.google.com data: about:">')
+  .replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n<meta name="apple-mobile-web-app-title" content="GIE Pulse">\n<meta name="theme-color" content="#0E1817">\n<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="icon-192.png">')
+  .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n<link rel="stylesheet" href="mobile.css">')
+  .replace('<script src="app.js"></script>', '<script src="config.js"></script>\n  <script src="bridge.js"></script>\n  <script src="app.js"></script>');
+fs.writeFileSync(path.join(out, 'index.html'), html);
+console.log('web-dist ready', conf.version);
