@@ -261,12 +261,15 @@ function verify_(idToken) {
   const key = 'tok_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, idToken)).slice(0, 40);
   const hit = cache.get(key);
   if (hit) return JSON.parse(hit);
-  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken), { muteHttpExceptions: true });
+  const isAt = /^ya29\./.test(idToken);
+  const url = isAt ? 'https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(idToken) : 'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken);
+  const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
   if (res.getResponseCode() !== 200) throw new Error('bad_token');
   const t = JSON.parse(res.getContentText());
   const clientId = PropertiesService.getScriptProperties().getProperty('CLIENT_ID');
-  // several OAuth clients (desktop + Android/web) — comma separated in the CLIENT_ID property
-  if (!clientId || String(clientId).split(',').map((x) => x.trim()).indexOf(t.aud) < 0) throw new Error('wrong_audience');
+  const allowed = clientId ? String(clientId).split(',').map((x) => x.trim()) : [];
+  const aud = t.aud || t.azp || '';
+  if (!allowed.length || (allowed.indexOf(aud) < 0 && allowed.indexOf(t.azp || '') < 0)) throw new Error('wrong_audience');
   if (String(t.email_verified) !== 'true') throw new Error('email_not_verified');
   const domain = String(t.email).split('@')[1].toLowerCase();
   if (ALLOWED_DOMAINS.indexOf(domain) < 0) throw new Error('domain_not_allowed');
@@ -665,7 +668,7 @@ const ACTIONS = {
       return { id, name: marsadName_(id), error: d.error || '', teams: d.teams || 0, pending: d.pending || 0, people: d.people || 0, girlsPct: d.girlsPct, weekNew: d.weekNew || 0, prevWeekNew: d.prevWeekNew || 0, byTrack: d.byTrack || null, byLevel: d.byLevel || null };
     });
     const out = { configured: true, projects: list, updated: new Date().toISOString() };
-    cache.put('marsad:sum', JSON.stringify(out), 90);
+    cache.put('marsad:sum', JSON.stringify(out), 300);
     return out;
   },
 
@@ -742,10 +745,10 @@ const ACTIONS = {
       + (p.projectHint ? 'Main project id hint: ' + p.projectHint + '\n' : '')
       + 'TEAM MEMBERS (PMO Pulse users):\n' + whoList + guestList + '\n\nPROJECTS:\n' + projList + '\n\n'
       + 'INSTRUCTIONS:\n'
-      + '1. Distinguish speakers carefully by matching their voices to any labeled reference voice clips provided below, and by names mentioned and [IN MEETING] tags. Voices not matching any PMO voice print are likely external guests.\n'
-      + '2. Write summary and decisions in clear Egyptian Arabic (عامية مصرية منظمة).\n'
-      + '3. CRITICAL: Separate STATUS UPDATES (things someone says they ALREADY completed or worked on — past tense / progress reports) into "status_updates". NEVER turn a status update into a new action item!\n'
-      + '4. Only put genuine NEW future commitments for PMO TEAM MEMBERS into "action_items" under the exact assignee_email.\n'
+      + '1. MULTI-SPEAKER GROUP AUDIO: Track who is speaking across the whole meeting even when people interrupt, switch topics, or refer back to earlier points. Match voices to the labeled reference voice clips, names mentioned, and [IN MEETING] tags. Voices not matching any PMO voice print are external guests.\n'
+      + '2. EGYPTIAN ARABIC FLUENCY: Understand natural Egyptian Arabic (عامية مصرية), mixed English/Franco PMO terms, side remarks, and context. Write summary and decisions in clear, organized Egyptian Arabic.\n'
+      + '3. STRICT FILTER — STORY/CHAT vs REAL TASK: People in Egyptian meetings tell stories ("كان حصل كذا..."), vent, brainstorm loosely ("ممكن نبقى...", "يا ريت لو..."), joke, or give progress updates ("خلصت كذا", "كلمت فلان"). NEVER turn casual talk, storytelling, hypothetical ideas, or past/ongoing STATUS UPDATES into action items! Put past/current progress only into "status_updates".\n'
+      + '4. Only extract an "action_item" when there is a CLEAR, AGREED commitment or explicit assignment to a PMO TEAM MEMBER (e.g., "أنا هعمل كذا", "فلان هيتابع كذا", "لازم تبعت كذا يوم...") under the exact assignee_email.\n'
       + '5. Put commitments/deliverables for EXTERNAL GUESTS (Marketing, Art, IT, etc.) into "guest_commitments" ({who, dept, what, project_id}).\n'
       + '6. Write each action item title and desc LITERALLY with exact numbers, deliverables, names, and dates mentioned (never vague).\n'
       + '7. Pick project_id from PROJECTS, size from [easy, medium, hard, veryLarge, grandDay], priority from [do, plan, quick, later].\n'
@@ -762,10 +765,15 @@ const ACTIONS = {
     });
     parts.push({ text: 'Now analyze this full meeting recording:' });
     parts.push({ inlineData: { mimeType: String((p && p.mimeType) || 'audio/webm'), data: b64 } });
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
+    const models = textModels_(key).concat(['models/gemini-flash-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 4);
     const body = { contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } };
-    const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
-    if (res.getResponseCode() !== 200) throw new Error('gemini_error_' + res.getResponseCode());
+    let res = null; let code = 0;
+    for (let mi = 0; mi < models.length; mi++) {
+      res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[mi] + ':generateContent', { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+      code = res.getResponseCode();
+      if (code === 200) break;
+    }
+    if (code !== 200) throw new Error('gemini_error_' + code + ' ' + String(res ? res.getContentText() : '').slice(0, 120));
     const j = JSON.parse(res.getContentText() || '{}');
     const txt = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map((x) => x.text || '').join('');
     let parsed;
@@ -1153,10 +1161,19 @@ function ringAdd_(email, ev) {
 const MARSAD_NAMES_ = { 'seaperch-na': 'SeaPerch North Africa', minesweepers: 'Minesweepers', 'metal-monsters': 'Metal Monsters', fanni: 'Fanni Mobtaker', deeptech: 'Deep Tech Geeks Egypt', 'iot-eg': 'Egypt AI & IoT', 'iot-ae': 'UAE AI & IoT Challenge' };
 function marsadName_(id) { return MARSAD_NAMES_[id] || String(id || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()); }
 function marsadPost_(url, idToken, payload) {
-  const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(Object.assign({ idToken: idToken || '' }, payload)), muteHttpExceptions: true });
-  const j = JSON.parse(res.getContentText() || '{}');
+  const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(Object.assign({ idToken: idToken || '', viewAs: 'team' }, payload)), muteHttpExceptions: true });
+  const txt = res.getContentText() || '{}';
+  let j; try { j = JSON.parse(txt); } catch (e) { throw new Error('marsad_http_' + res.getResponseCode()); }
   if (!j.ok) throw new Error(j.error || 'marsad_error');
   return j;
+}
+function marsadSelfTest() {
+  const url = PropertiesService.getScriptProperties().getProperty('MARSAD_API_URL');
+  Logger.log('MARSAD_API_URL=' + (url ? 'SET' : 'MISSING'));
+  if (!url) return 'MISSING';
+  const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ action: 'summary', idToken: '' }), muteHttpExceptions: true });
+  Logger.log('HTTP=' + res.getResponseCode() + ' BODY=' + res.getContentText().slice(0, 300));
+  return res.getResponseCode();
 }
 function ensureTab_(name, head) {
   const ss = SpreadsheetApp.getActiveSpreadsheet(); let sh = ss.getSheetByName(name);
