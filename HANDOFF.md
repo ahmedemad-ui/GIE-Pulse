@@ -230,3 +230,10 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
   - `Meetings` tab (`MeetingsLog` sheet) stores approved minutes in bilingual EN + AR cards/tables (`Summary & Decisions`, `PMO Tasks`, `External Guests`, `Status Updates`) with **Save PDF**.
   - Meeting-assigned tasks arrive to coordinators as `status: 'proposed'` with **`✓ Accept · موافق`** (single or **Accept all**) and **`✕ Decline · رفض`** (notifies creator with reason).
 - **Firebase Android Push (`patch-android.js`):** accepts either raw JSON or base64 in `ANDROID_GOOGLE_SERVICES_JSON_B64` secret. `FCM_SERVICE_ACCOUNT` + `ANDROID_GOOGLE_SERVICES_JSON_B64` saved; new Android signing keystore generated via `gen-keystore.yml` (SHA-1 `02:86:8D:35:DA:6C:18:A9:34:93:AD:0A:46:E6:D1:87:FD:2B:C5:54`) and added to Google Cloud + Firebase.
+
+## 0.9.14 (7 Dec 2026) — Topbar layout fix & Web/PWA auth verification
+- **Desktop/Laptop Topbar fix (`styles.css` + `mobile.css`):** wrapped `.nav` cleanly to row 2 below `1420px` (keeping `.me`, avatar, and `Sign out` pinned inside the right edge on 1280px–1366px laptop screens); kept `#btnSignOut` visible on mobile/PWA.
+- **Web App / iPhone PWA Auth (`backend/Code.gs` `verify_`):** supports Google `ya29.` OAuth access tokens (`tokeninfo?access_token=`) alongside JWT ID tokens so Web/Safari PWA sign-in works seamlessly.
+- **Meeting Mode & Gemini Fix (`backend/Code.gs` `analyzeMeeting`, `meeting.js`, `styles.css`):** replaced hardcoded `gemini-2.5-flash` (404) with dynamic `textModels_(key)` + fallback; added explicit **Offline / Online** mode cards and prominent lime `🎙️ Meeting` button.
+- **MARSAD Speed & Diagnostics (`views.js`, `app.js`, `google.js`, `bridge.js`, `Code.gs`):** added `localStorage` + background prefetch for `marsadSummary` & `loadDash`, 5-min server cache, `viewAs: 'team'` (open projects only), `SAFE_READS` retry, real error display, and `marsadSelfTest()`.
+- **Calendar Meeting Status (`app.js`, `styles.css`):** past meetings show `✓ Done`, active show `● Live`.
