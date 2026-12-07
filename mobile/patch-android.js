@@ -37,7 +37,9 @@ fs.writeFileSync(man, mf);
 // Optional Firebase google-services.json for background FCM push notifications
 if (process.env.GOOGLE_SERVICES_JSON_B64) {
   try {
-    fs.writeFileSync(path.join(A, 'app', 'google-services.json'), Buffer.from(process.env.GOOGLE_SERVICES_JSON_B64, 'base64'));
+    const rawGs = process.env.GOOGLE_SERVICES_JSON_B64.trim();
+    const gsBuf = rawGs.startsWith('{') ? rawGs : Buffer.from(rawGs, 'base64');
+    fs.writeFileSync(path.join(A, 'app', 'google-services.json'), gsBuf);
     const ag = fs.readFileSync(g, 'utf8');
     if (!ag.includes('com.google.gms.google-services')) fs.writeFileSync(g, ag + "\napply plugin: 'com.google.gms.google-services'\n");
     const rootG = path.join(A, 'build.gradle'); const rg = fs.readFileSync(rootG, 'utf8');
