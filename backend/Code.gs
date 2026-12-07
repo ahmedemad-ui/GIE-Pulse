@@ -26,6 +26,7 @@ const TABS = {
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
   VoiceSamples: ['email', 'mime', 'audio', 'updatedAt', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
   MeetingsLog: ['id', 'title', 'projectId', 'recordedBy', 'recordedAt', 'attendees', 'guests', 'summary', 'decisions', 'statusUpdates', 'actionItems', 'guestCommitments'],
+  Attendance: ['date', 'email', 'name', 'inAt', 'outAt', 'hours', 'inText', 'outText'],
   Settings: ['key', 'value']
 };
 
@@ -280,6 +281,26 @@ function verify_(idToken) {
 
 /* ------------------------------------------------------------------ sheet helpers */
 
+function attendanceTodayMap_() {
+  const sh = sheet_('Attendance'); if (!sh) return {};
+  const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+  const m = {};
+  rows_('Attendance').forEach((r) => {
+    if (String(r.date) === day && r.email) m[String(r.email).toLowerCase()] = { date: r.date, inAt: r.inAt || '', outAt: r.outAt || '', hours: r.hours || '' };
+  });
+  return m;
+}
+function attendanceForUserToday_(email) {
+  const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+  const sh = sheet_('Attendance'); if (!sh) return null;
+  const r = rows_('Attendance').find((x) => String(x.date) === day && String(x.email || '').toLowerCase() === String(email).toLowerCase());
+  return r ? { date: r.date, inAt: r.inAt || '', outAt: r.outAt || '', hours: r.hours || '', inText: r.inText || '', outText: r.outText || '' } : null;
+}
+function attendanceLogForUser_(email, limit) {
+  const sh = sheet_('Attendance'); if (!sh) return [];
+  return rows_('Attendance').filter((x) => String(x.email || '').toLowerCase() === String(email).toLowerCase())
+    .slice(-(limit || 14)).reverse().map((x) => ({ date: x.date, inAt: x.inAt || '', outAt: x.outAt || '', hours: x.hours || '' }));
+}
 function sheet_(name) { return SpreadsheetApp.getActive().getSheetByName(name); }
 // Each sheet is read once per request (it used to be read several times — slow).
 let MEMO = {};
@@ -465,8 +486,40 @@ const ACTIONS = {
       pendingExtra: (user.is('head') || user.is('superadmin')) && sheet_('ExtraHours') ? rows_('ExtraHours').filter((x) => x.status === 'pending').length : 0,
       requests: (user.is('head') || user.is('superadmin')) ? { list: leaveList_(), extra: extraList_(s) } : null,
       voiceSamplesReady: sheet_('VoiceSamples') ? rows_('VoiceSamples').map((v) => String(v.email || '').toLowerCase()).filter(Boolean) : [],
-      meetingsLog: sheet_('MeetingsLog') ? rows_('MeetingsLog').slice(-20).reverse().map((m) => Object.assign({}, m, { _row: undefined })) : []
+      meetingsLog: sheet_('MeetingsLog') ? rows_('MeetingsLog').slice(-20).reverse().map((m) => Object.assign({}, m, { _row: undefined })) : [],
+      myAttendanceToday: attendanceForUserToday_(user.email),
+      myAttendanceLog: attendanceLogForUser_(user.email, 14)
     };
+  },
+
+  checkInOut(user, p) {
+    const sh = sheet_('Attendance') || ensureTab_('Attendance', TABS.Attendance);
+    if (sh.getLastColumn() < TABS.Attendance.length) sh.getRange(1, 1, 1, TABS.Attendance.length).setValues([TABS.Attendance]);
+    const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+    const kind = String((p && p.kind) || 'in') === 'out' ? 'out' : 'in';
+    const at = String((p && p.at) || new Date().toISOString());
+    const text = String((p && p.text) || '').slice(0, 2000);
+    const rows = sh.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === day && String(rows[i][1]).toLowerCase() === user.email) {
+        if (kind === 'out') {
+          const inAt = String(rows[i][3] || '');
+          let hrs = '';
+          if (inAt) { const diff = (Date.parse(at) - Date.parse(inAt)) / 3600000; if (diff > 0 && diff < 24) hrs = Math.round(diff * 100) / 100; }
+          sh.getRange(i + 1, 5, 1, 4).setValues([[at, hrs, String(rows[i][6] || ''), text]]);
+          return { date: day, inAt: inAt, outAt: at, hours: hrs, inText: String(rows[i][6] || ''), outText: text };
+        }
+        sh.getRange(i + 1, 4).setValue(at);
+        sh.getRange(i + 1, 7).setValue(text);
+        return { date: day, inAt: at, outAt: String(rows[i][4] || ''), hours: rows[i][5] || '', inText: text, outText: String(rows[i][7] || '') };
+      }
+    }
+    if (kind === 'out') {
+      sh.appendRow([day, user.email, user.name, '', at, '', '', text]);
+      return { date: day, inAt: '', outAt: at, hours: '', inText: '', outText: text };
+    }
+    sh.appendRow([day, user.email, user.name, at, '', '', text, '']);
+    return { date: day, inAt: at, outAt: '', hours: '', inText: text, outText: '' };
   },
 
   // Super admin "View as": everyone's view in one request, so switching people is instant.
@@ -608,6 +661,7 @@ const ACTIONS = {
     const projects = rows_('Projects');
     const mine = myProjects_(user).map((x) => x.id);
     const full = user.is('head') || user.is('superadmin');
+    const attToday = attendanceTodayMap_();
     const people = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim())).map((u) => {
       const email = String(u.email).toLowerCase();
       const hist = weeks.map((w) => summary_(email, w, ctx));
@@ -617,7 +671,7 @@ const ACTIONS = {
         const visible = full || mine.indexOf(id) >= 0;
         return { projectId: id, name: visible ? pr.name : 'Other projects', hours: now.byProject[id], mine: mine.indexOf(id) >= 0 };
       });
-      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks, event: h.event, leaveDays: h.leaveDays, capacity: h.capacity })), byProject };
+      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks, event: h.event, leaveDays: h.leaveDays, capacity: h.capacity })), byProject, todayAttendance: attToday[email] || null };
     });
     const out = { weeks, people, settings: s };
     if (full) {
@@ -646,7 +700,8 @@ const ACTIONS = {
     const emails = people.map((x) => x.email);
     const tasks = ctx.tasks.filter((t) => emails.indexOf(String(t.assignee).toLowerCase()) >= 0 && (weeks.indexOf(t.week) >= 0 || t.status === 'notdone' || t.status === 'open'));
     if (!p.noLog) append_('Reports', { id: uid_(), scope: p.scope, target: targets.join(','), from: weeks[0], to: weeks[weeks.length - 1], createdBy: user.email, createdAt: new Date().toISOString() });
-    return { weeks, people, tasks, projects: rows_('Projects').map((x) => ({ id: x.id, name: x.name, teams: x.teams, partners: x.partners, parent: x.parent || '' })), reasons: dash.reasons || {}, longerShare: dash.longerShare || 0 };
+    const attRows = sheet_('Attendance') ? rows_('Attendance').filter((a) => emails.indexOf(String(a.email || '').toLowerCase()) >= 0).slice(-60).reverse().map((a) => ({ date: a.date, email: String(a.email).toLowerCase(), inAt: a.inAt || '', outAt: a.outAt || '', hours: a.hours || '' })) : [];
+    return { weeks, people, tasks, projects: rows_('Projects').map((x) => ({ id: x.id, name: x.name, teams: x.teams, partners: x.partners, parent: x.parent || '' })), reasons: dash.reasons || {}, longerShare: dash.longerShare || 0, attendance: attRows };
   },
 
   // Wednesday summary: send it now (to the head of PMO), or a test copy to yourself.
@@ -751,14 +806,14 @@ const ACTIONS = {
       + (p.projectHint ? 'Main project id hint: ' + p.projectHint + '\n' : '')
       + 'TEAM MEMBERS (PMO Pulse users):\n' + whoList + guestList + '\n\nPROJECTS:\n' + projList + '\n\n'
       + 'INSTRUCTIONS:\n'
-      + '1. MULTI-SPEAKER GROUP AUDIO: Match PMO voices using the labeled reference voice clips and [IN MEETING] tags. If a PMO member is NOT marked [IN MEETING], do NOT assume an unknown speaker is that absent member — only assign to an absent member if someone explicitly assigns a task to them by name. Any voice NOT matching the [IN MEETING] PMO voice clips is one of the EXTERNAL GUESTS below (identify which guest by spoken names and department context like Marketing/Art/IT).\n'
+      + '1. ACOUSTIC SPEAKER DIARIZATION FIRST: Before extracting tasks, analyze WHO actually spoke in the recording. Compare each voice timbre and phonetic profile against the labeled reference voice clips provided below. Note: [IN MEETING] comes from Calendar invites, so someone invited might actually be ABSENT today — NEVER attribute speech to an invited person unless their voice genuinely matches their reference clip or they are clearly introduced/addressed in the audio. List who actually spoke in "speakers_heard" and list any [IN MEETING] people whose voice was NOT heard in "absent_invited". Any speaker NOT matching a present PMO voice clip belongs to EXTERNAL GUESTS (identify which guest by spoken names and department like Marketing/Art/IT).\n'
       + '2. EGYPTIAN ARABIC FLUENCY: Understand natural Egyptian Arabic (عامية مصرية), mixed English/Franco PMO terms, side remarks, and context. Write summary and decisions in clear, organized Egyptian Arabic.\n'
       + '3. STRICT FILTER — STORY/CHAT vs REAL TASK: People in Egyptian meetings tell stories ("كان حصل كذا..."), vent, brainstorm loosely ("ممكن نبقى...", "يا ريت لو..."), joke, or give progress updates ("خلصت كذا", "كلمت فلان"). NEVER turn casual talk, storytelling, hypothetical ideas, or past/ongoing STATUS UPDATES into action items! Put past/current progress only into "status_updates".\n'
       + '4. Only extract an "action_item" when there is a CLEAR, AGREED commitment or explicit assignment to a PMO TEAM MEMBER (e.g., "أنا هعمل كذا", "فلان هيتابع كذا", "لازم تبعت كذا يوم...") under the exact assignee_email.\n'
       + '5. Put commitments/deliverables for EXTERNAL GUESTS (Marketing, Art, IT, etc.) into "guest_commitments" ({who, dept, what, project_id}).\n'
       + '6. Write each action item title and desc LITERALLY with exact numbers, deliverables, names, and dates mentioned (never vague).\n'
       + '7. Pick project_id from PROJECTS, size from [easy, medium, hard, veryLarge, grandDay], priority from [do, plan, quick, later].\n'
-      + 'Return pure JSON with keys: summary (string), decisions (array of strings), status_updates (array of {who, what}), action_items (array of {assignee_email, assignee_name, project_id, title, desc, size, priority, due}), guest_commitments (array of {who, dept, what, project_id}).';
+      + 'Return pure JSON with keys: speakers_heard (array of {name, email, method, note} where method is voice_print|named_in_audio|guest), absent_invited (array of names), summary (string), decisions (array of strings), status_updates (array of {who, what}), action_items (array of {assignee_email, assignee_name, project_id, title, desc, size, priority, due}), guest_commitments (array of {who, dept, what, project_id}).';
     const parts = [{ text: prompt }];
     // Attach saved voice prints: when Calendar/user tagged >1 attendee, ONLY attach [IN MEETING] attendees so absent members cannot cause false voice matches
     const vs = sheet_('VoiceSamples') ? rows_('VoiceSamples') : [];
@@ -770,14 +825,14 @@ const ACTIONS = {
       if (!u) return;
       const fullAudio = [r.audio, r.c1, r.c2, r.c3, r.c4, r.c5, r.c6].map((x) => String(x || '')).join('');
       const vm = String(r.mime || 'audio/webm').split(';')[0].trim().toLowerCase();
-      parts.push({ text: 'Reference voice clip for ' + u.name + ' (' + u.email + '):' });
+      parts.push({ text: 'Acoustic reference voice clip for PMO member "' + u.name + '" (email: ' + u.email + ', role: ' + titleOf_(u) + ', Calendar RSVP: ' + (att.indexOf(String(u.email).toLowerCase()) >= 0 ? 'IN MEETING' : 'NOT TAGGED') + '). Match this timbre and speech cadence:' });
       parts.push({ inlineData: { mimeType: vm === 'audio/x-m4a' ? 'audio/mp4' : (vm || 'audio/webm'), data: fullAudio } });
     });
     const mtMime = String((p && p.mimeType) || 'audio/webm').split(';')[0].trim().toLowerCase();
-    parts.push({ text: 'Now analyze this full meeting recording:' });
+    parts.push({ text: 'Now perform speaker diarization and analyze this full meeting recording:' });
     parts.push({ inlineData: { mimeType: mtMime === 'audio/x-m4a' ? 'audio/mp4' : (mtMime || 'audio/webm'), data: b64 } });
     const models = textModels_(key).concat(['models/gemini-flash-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 4);
-    const body = { contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } };
+    const body = { contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } };
     let res = null; let code = 0;
     for (let mi = 0; mi < models.length; mi++) {
       res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[mi] + ':generateContent', { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });

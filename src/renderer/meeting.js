@@ -50,16 +50,16 @@ function cleanAudioMime(m) {
   return base === 'audio/x-m4a' ? 'audio/mp4' : (base || 'audio/webm');
 }
 
-/* ---------- DEDICATED VOICE PRINT SCREEN (record freely, press OK to save) ---------- */
+/* ---------- DEDICATED VOICE PRINT SCREEN (record freely, preview & press OK to save) ---------- */
 function openVoicePrintModal(onDone) {
   if (!S.data) return;
   const me = S.data.me || {};
   const meEmail = String(me.email || '').toLowerCase();
   const first = cleanName(me.name || '').split(' ')[0] || 'أنا';
   const hasVp = (S.data.voiceSamplesReady || []).map((x) => String(x).toLowerCase()).includes(meEmail);
-  let state = 'idle'; // idle | rec | saving
+  let state = 'idle'; // idle | rec | preview | saving
   let rec = null; let stream = null; let chunks = []; let t0 = 0; let timer = 0;
-  let actx = null; let raf = 0; let maxT = 0;
+  let actx = null; let raf = 0; let maxT = 0; let pendingBlob = null; let previewUrl = '';
 
   const stopTracks = () => {
     clearInterval(timer); clearTimeout(maxT); cancelAnimationFrame(raf);
@@ -68,30 +68,39 @@ function openVoicePrintModal(onDone) {
     try { if (actx) actx.close().catch(() => {}); } catch (e) {}
     stream = null; actx = null;
   };
+  const dropPreview = () => { if (previewUrl) { try { URL.revokeObjectURL(previewUrl); } catch (e) {} previewUrl = ''; } pendingBlob = null; };
 
   modal(`<h2>🎤 My Voice Print · بصمة صوتي</h2>
     <p class="muted" style="margin:0;font-size:13px" dir="rtl">سجّل صوتك مرة واحدة عشان الذكاء الاصطناعي يعرف صوتك في أي اجتماع ويكتبلك تاسكاتك باسمك بدقة.</p>
     <div id="vpBody" class="stack" style="gap:12px"></div>`, (dlg, close) => {
-    const finishAndSave = async () => {
+    const finishRec = async () => {
       if (state !== 'rec' || !rec) return;
-      const elapsed = Date.now() - t0;
-      if (elapsed < 2500) return toast('اتكلم على الأقل 3 ثواني عشان الصوت يكون واضح');
-      state = 'saving';
-      draw();
+      if (Date.now() - t0 < 2500) return toast('اتكلم على الأقل 3 ثواني عشان الصوت يكون واضح');
       await new Promise((res) => { rec.onstop = res; if (rec.state !== 'inactive') rec.stop(); else res(); });
       const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       stopTracks(); rec = null; chunks = [];
       if (blob.size < 800) { state = 'idle'; draw(); return toast('مفيش صوت اتسجل — تأكد إن المايك شغال'); }
+      dropPreview();
+      pendingBlob = blob;
+      previewUrl = URL.createObjectURL(blob);
+      state = 'preview';
+      draw();
+    };
+    const saveVoice = async () => {
+      if (!pendingBlob) return;
+      const blob = pendingBlob;
+      state = 'saving'; draw();
       try {
         const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
         await call('saveVoiceSample', { audioBase64: b64, mimeType: cleanAudioMime(blob.type) });
         if (!S.data.voiceSamplesReady) S.data.voiceSamplesReady = [];
         if (!S.data.voiceSamplesReady.map((x) => String(x).toLowerCase()).includes(meEmail)) S.data.voiceSamplesReady.push(meEmail);
+        dropPreview();
         modal.onClose = null; close();
         toast('✓ تم حفظ بصمة صوتك بنجاح');
         if (typeof onDone === 'function') onDone();
       } catch (e) {
-        state = 'idle'; draw();
+        state = 'preview'; draw();
         toast('تعذر حفظ الصوت: ' + (e.message || e));
       }
     };
@@ -103,6 +112,20 @@ function openVoicePrintModal(onDone) {
         box.innerHTML = `<div class="card" style="text-align:center;padding:28px;background:var(--paper)"><div style="font-weight:700;font-size:15px">جاري حفظ بصمة صوتك…</div></div>`;
         return;
       }
+      if (state === 'preview') {
+        box.innerHTML = `
+          <div class="card stack" style="padding:18px;background:var(--paper);gap:10px">
+            <div style="font-weight:700;font-size:14px" dir="rtl">اسمع تسجيلك الأول للتأكد إنه واضح، وبعدها دوس <b>OK</b>:</div>
+            <audio controls src="${previewUrl}" style="width:100%"></audio>
+          </div>
+          <div class="row" style="gap:8px;justify-content:space-between">
+            <button class="btn" type="button" id="vpRetry">🔄 إعادة التسجيل</button>
+            <button class="btn dark" type="button" id="vpOk" style="flex:1;min-height:46px">✓ OK · حفظ بصمة الصوت</button>
+          </div>`;
+        box.querySelector('#vpRetry').onclick = () => { dropPreview(); state = 'idle'; draw(); };
+        box.querySelector('#vpOk').onclick = saveVoice;
+        return;
+      }
       if (state === 'rec') {
         box.innerHTML = `
           <div class="note" style="background:var(--paper);font-size:13px;line-height:1.6" dir="rtl">
@@ -112,17 +135,17 @@ function openVoicePrintModal(onDone) {
           <div class="card stack" style="text-align:center;padding:22px;background:var(--paper);gap:10px">
             <div class="mono" id="vpClock" style="font-size:34px;font-weight:800;color:var(--over-t)">00:00</div>
             <div class="vp-meter"><i id="vpLvl"></i></div>
-            <div class="muted" style="font-size:12px" dir="rtl">بتسجل دلوقتي… لما تخلص كلامك دوس <b>OK · حفظ</b></div>
+            <div class="muted" style="font-size:12px" dir="rtl">بتسجل دلوقتي… لما تخلص كلامك دوس <b>خلصت · معاينة</b></div>
           </div>
           <div class="row" style="gap:8px;justify-content:space-between">
             <button class="btn" type="button" id="vpCancel">إلغاء</button>
-            <button class="btn dark" type="button" id="vpOk" style="flex:1;min-height:46px">✓ OK · حفظ بصمة الصوت</button>
+            <button class="btn dark" type="button" id="vpStop" style="flex:1;min-height:46px">⏹ خلصت كلام · معاينة وحفظ</button>
           </div>`;
         box.querySelector('#vpCancel').onclick = () => {
           try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
           stopTracks(); rec = null; chunks = []; state = 'idle'; draw();
         };
-        box.querySelector('#vpOk').onclick = finishAndSave;
+        box.querySelector('#vpStop').onclick = finishRec;
         return;
       }
       box.innerHTML = `
@@ -134,22 +157,21 @@ function openVoicePrintModal(onDone) {
           <span class="pill" style="background:${hasVp ? 'var(--calm-bg)' : 'var(--work-bg)'};color:${hasVp ? 'var(--calm-t)' : 'var(--work-t)'}">${hasVp ? 'Ready' : 'Not set'}</span>
         </div>
         <div class="note" style="background:var(--paper);font-size:13px;line-height:1.6" dir="rtl">
-          لما تدوس <b>ابدأ التسجيل</b>، هتتكلم براحتك 4–10 ثواني ولما تخلص تدوس <b>OK</b>:<br>
+          لما تدوس <b>ابدأ التسجيل</b>، هتتكلم براحتك 4–10 ثواني وبعدها تسمع صوتك وتدوس <b>OK</b>:<br>
           <b>"أهلاً، أنا ${esc(first)} من فريق GIE، بنراجع النهارده التاسكات والـ deadline."</b>
         </div>
         <button class="btn dark" type="button" id="vpGo" style="min-height:48px">🎙️ ابدأ تسجيل بصمة الصوت</button>`;
       box.querySelector('#vpGo').onclick = async () => {
         try {
           if (window.pulse && window.pulse.micAccess) { const ok = await window.pulse.micAccess(); if (!ok) return toast('Microphone permission needed'); }
-          stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
           const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
-          const opts = Object.assign({ audioBitsPerSecond: 16000 }, mime ? { mimeType: mime } : {});
+          const opts = Object.assign({ audioBitsPerSecond: 24000 }, mime ? { mimeType: mime } : {});
           rec = new MediaRecorder(stream, opts);
           chunks = []; t0 = Date.now();
           rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
           rec.start(250);
           state = 'rec'; draw();
-          // live clock + mic level bar
           const Ctx = window.AudioContext || window.webkitAudioContext;
           if (Ctx) {
             actx = new Ctx();
@@ -171,14 +193,14 @@ function openVoicePrintModal(onDone) {
             const c = $('#vpClock');
             if (c) { const s = Math.floor((Date.now() - t0) / 1000); c.textContent = '00:' + String(s).padStart(2, '0'); }
           }, 250);
-          maxT = setTimeout(() => { if (state === 'rec') finishAndSave(); }, 12000);
+          maxT = setTimeout(() => { if (state === 'rec') finishRec(); }, 12000);
         } catch (e) { stopTracks(); state = 'idle'; draw(); toast('تعذر فتح المايك: ' + (e.message || e)); }
       };
     };
 
     modal.onClose = () => {
       try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
-      stopTracks();
+      stopTracks(); dropPreview();
     };
     draw();
   });
@@ -291,7 +313,7 @@ async function openMeetingModal() {
 async function startMeetingRecording(opts) {
   try {
     if (window.pulse && window.pulse.micAccess) { const ok = await window.pulse.micAccess(); if (!ok) return toast('Microphone permission needed'); }
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     MT.stream = mic; MT.sysStream = null; MT.ctx = null;
     let recordStream = mic;
 
@@ -315,7 +337,7 @@ async function startMeetingRecording(opts) {
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
     MT.mime = cleanAudioMime(mime || 'audio/webm');
     MT.chunks = []; MT.segments = []; MT.paused = false; MT.t0 = Date.now(); MT.opts = opts;
-    const recOpts = Object.assign({ audioBitsPerSecond: 12000 }, mime ? { mimeType: mime } : {});
+    const recOpts = Object.assign({ audioBitsPerSecond: 24000 }, mime ? { mimeType: mime } : {});
     const spawnRec = () => {
       const r = new MediaRecorder(recordStream, recOpts);
       r.ondataavailable = (e) => { if (e.data && e.data.size > 0) MT.chunks.push(e.data); };
@@ -323,7 +345,7 @@ async function startMeetingRecording(opts) {
       MT.rec = r;
     };
     spawnRec();
-    // For 1.5-2h+ meetings: rotate cleanly into valid audio segments every 25 minutes so each upload stays compact & safe
+    // For 1.5-2h+ meetings: rotate cleanly into valid audio segments every 18 minutes (24 kbps -> ~3.2 MB/segment, optimal for Gemini speech diarization)
     clearInterval(MT.segTimer);
     MT.segTimer = setInterval(async () => {
       if (!MT.rec || MT.rec.state !== 'recording') return;
@@ -334,7 +356,7 @@ async function startMeetingRecording(opts) {
         MT.chunks = [];
       }
       if (MT.stream) spawnRec();
-    }, 25 * 60 * 1000);
+    }, 18 * 60 * 1000);
     const btn = $('#mtBtn'); if (btn) btn.classList.add('live');
     showMeetingRecording();
   } catch (e) {
@@ -398,19 +420,23 @@ function showMeetingRecording() {
           const b64 = await toB64(segs[0]);
           result = await call('analyzeMeeting', { audioBase64: b64, mimeType: cleanAudioMime(segs[0].type || MT.mime), attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: opts.title || '' });
         } else {
-          // Multi-segment (e.g. 2-hour meeting): analyze each part cleanly and merge without losing anything
-          const merged = { summary: [], decisions: [], status_updates: [], action_items: [], guest_commitments: [] };
+          const merged = { speakers_heard: [], absent_invited: [], summary: [], decisions: [], status_updates: [], action_items: [], guest_commitments: [] };
           for (let i = 0; i < segs.length; i++) {
             const bl = segs[i]; if (bl.size < 800 || bl.size > 14 * 1024 * 1024) continue;
             dlg.querySelector('#mtStop').textContent = 'Analyzing part ' + (i + 1) + '/' + segs.length + '…';
             const part = await call('analyzeMeeting', { audioBase64: await toB64(bl), mimeType: cleanAudioMime(bl.type || MT.mime), attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: (opts.title || 'Meeting') + ' (Part ' + (i + 1) + '/' + segs.length + ')' });
+            if (Array.isArray(part.speakers_heard)) merged.speakers_heard.push(...part.speakers_heard);
+            if (Array.isArray(part.absent_invited)) merged.absent_invited.push(...part.absent_invited);
             if (part.summary) merged.summary.push(part.summary);
             if (Array.isArray(part.decisions)) merged.decisions.push(...part.decisions);
             if (Array.isArray(part.status_updates)) merged.status_updates.push(...part.status_updates);
             if (Array.isArray(part.action_items)) merged.action_items.push(...part.action_items);
             if (Array.isArray(part.guest_commitments)) merged.guest_commitments.push(...part.guest_commitments);
           }
-          result = { summary: merged.summary.join(' — '), decisions: merged.decisions, status_updates: merged.status_updates, action_items: merged.action_items, guest_commitments: merged.guest_commitments };
+          const seenSp = new Set();
+          const uniqSp = merged.speakers_heard.filter((s) => { const k = String((s && (s.email || s.name)) || '').toLowerCase(); if (!k || seenSp.has(k)) return false; seenSp.add(k); return true; });
+          const uniqAbs = [...new Set(merged.absent_invited)].filter((n) => !uniqSp.some((s) => String(s.name || '').toLowerCase() === String(n || '').toLowerCase()));
+          result = { speakers_heard: uniqSp, absent_invited: uniqAbs, summary: merged.summary.join(' — '), decisions: merged.decisions, status_updates: merged.status_updates, action_items: merged.action_items, guest_commitments: merged.guest_commitments };
         }
         result._meta = { title: opts.title || 'Team meeting', projectId: opts.projId || '', attendees: opts.attendees || [], guests: opts.guests || [] };
         MT.draft = result;
@@ -436,10 +462,16 @@ function showMeetingDraft(draft) {
   const items = (coOnly ? rawItems.filter((x) => String(x.assignee_email || '').toLowerCase() === meEmail) : rawItems).map((x) => Object.assign({ on: true }, x));
   const updates = draft.status_updates || [];
   const guests = draft.guest_commitments || [];
+  const speakers = Array.isArray(draft.speakers_heard) ? draft.speakers_heard : [];
+  const absent = Array.isArray(draft.absent_invited) ? draft.absent_invited : [];
   const meta = draft._meta || {};
 
   const draw = (dlg, close) => {
     dlg.querySelector('#mtDraft').innerHTML = `
+      ${(speakers.length || absent.length) ? `<div class="note" style="background:var(--paper);font-size:12px;line-height:1.5" dir="auto">
+        ${speakers.length ? `<div><b>🎤 Present &amp; heard:</b> ${speakers.map((s) => `${esc(s.name || s.email || '')}${s.method === 'voice_print' ? ' (🎤 voice)' : ''}`).join(' · ')}</div>` : ''}
+        ${absent.length ? `<div style="margin-top:3px;color:var(--muted)"><b>Invited, didn't speak:</b> ${absent.map((n) => esc(n)).join(' · ')}</div>` : ''}
+      </div>` : ''}
       <div class="note" style="background:var(--paper);color:var(--ink);font-size:13.5px;line-height:1.6" dir="auto">
         <b>Summary · الملخص:</b> ${esc(draft.summary || '—')}
         ${(draft.decisions || []).length ? `<div style="margin-top:6px"><b>Decisions · القرارات:</b><ul style="margin:4px 0 0;padding-inline-start:18px">${draft.decisions.map((d) => `<li>${esc(d)}</li>`).join('')}</ul></div>` : ''}

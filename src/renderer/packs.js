@@ -232,8 +232,17 @@ function startCheers() {
 /* ---------- daily Check in / Check out to the PMO TEAM space on Google Chat ---------- */
 const CHAT_SPACE = 'spaces/AAAAzIYr9vI'; // PMO TEAM
 const ciKey = () => 'gp_ci_' + (S.data.me.email || '') + '_' + todayYmd();
-const ciState = () => { try { return JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { return {}; } };
-const ciSave = (st) => { try { localStorage.setItem(ciKey(), JSON.stringify(st)); } catch (e) { /* ignore */ } };
+const ciState = () => {
+  const srv = S.data && S.data.myAttendanceToday;
+  let loc = {};
+  try { loc = JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { loc = {}; }
+  if (srv && (srv.inAt || srv.outAt)) return Object.assign({}, loc, srv);
+  return loc;
+};
+const ciSave = (st) => {
+  try { localStorage.setItem(ciKey(), JSON.stringify(st)); } catch (e) { /* ignore */ }
+  if (S.data) S.data.myAttendanceToday = Object.assign({}, S.data.myAttendanceToday || {}, st);
+};
 // Same shape the team already writes: "Check in:", then each project with its open tasks, then today's meetings.
 function ciMessage(word) {
   const groups = {};
@@ -277,7 +286,9 @@ function openCheck() {
         } else { b.disabled = false; b.textContent = 'Send'; return toast('Not sent: ' + (e.message || e)); }
       }
       const now = new Date().toISOString();
-      ciSave(out ? Object.assign(st, { outAt: now, out: msg }) : { in: msg, inAt: now });
+      const nextSt = out ? Object.assign({}, st, { outAt: now, outText: msg }) : { inText: msg, inAt: now };
+      ciSave(nextSt);
+      call('checkInOut', { kind: out ? 'out' : 'in', at: now, text: msg }).then((srv) => { if (srv) ciSave(srv); }).catch(() => {});
       close(); toast(out ? '🌙 Checked out — see you tomorrow' : '☀️ Checked in — have a good day'); render();
     };
   });
