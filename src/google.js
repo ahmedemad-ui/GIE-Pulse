@@ -168,7 +168,7 @@ async function signOut() {
 
 // Apps Script backend: every request carries the Google ID token.
 // Reads are retried quietly (Google sometimes answers a busy moment with an error page instead of JSON).
-const SAFE_READS = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll'];
+const SAFE_READS = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll', 'marsadSummary', 'marsadDetails'];
 async function callBackend(action, payload = {}) {
   const t = await freshTokens();
   if (!t.id_token || decodeJwt(t.id_token).exp * 1000 < Date.now() + 60000) {
