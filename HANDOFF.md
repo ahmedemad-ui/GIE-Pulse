@@ -187,3 +187,28 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 **Desktop tray (1, 2).** X hides to tray; only Quit (tray / Cmd·Ctrl+Q) ends it; starts at login hidden; `backgroundThrottling: false`. Updates while in the tray: Windows downloads silently and shows a system notification "click to restart and update"; Mac shows a notification that opens the new dmg. `quitting` flag so quitAndInstall works.
 **No automatic mail (8).** `V_AUTO_Q` (no-reply, notifications, mailer-daemon, "security alert"…) added to important/briefing Gmail queries + `vIsAuto` filter.
 **Not done yet (next):** Android ring when the app is fully closed (Firebase Cloud Messaging, free Spark — needs Firebase added to project gie-pulse, `google-services.json`, `firebase.messaging` scope) and Android notification buttons "تمام / عندي سؤال" (7, needs native code + FCM).
+
+## 0.9.12 (7 Dec 2026) — Impact Units, Voice Notes, MARSAD Dashboard & Voice, iPhone PWA + Push
+- **Impact Units (IU) & Sensitivity:** `impactUnits(t) = size/hours × sensitivity` (`do` Critical = 1.5×, `plan` High impact = 1.25×, `quick` Operational = 1.0×, `later` Low impact = 0.5×).
+  - Size labels (`sizeChips` in `packs.js`, suggested tasks in `views.js`/`packs.js`) show difficulty + `IU` without hours.
+  - **Coordinators** (`isCoordinatorOnly()`): see `Your impact (IU)` and difficulty/sensitivity ONLY (no hours, no load % on cards, summary, or coordinator Wednesday email; `voice.js` also speaks in `IU` only for coordinators).
+  - **Managers / Head / Admin:** see Hours + Load % + `IU` everywhere.
+  - **`!` Explainer (`iuTip()`):** hover/click `!` badge in dashboards, task forms, person profiles, and package cards opens a modal explaining the formula and why it is used.
+- **PDF Reports (`reports.js` & `backend/Code.gs`):**
+  - Management PDF (`reports.js`): shows `Impact delivered (IU)` KPI, `Impact` column in Load per person, and a **Projects & tasks** section per person (for both single-person and multi-person/team reports) listing ✓ done / ○ open / ! waiting tasks with difficulty, sensitivity badge, `IU`, and hours, plus the IU explanation in `How to read this report`.
+  - Weekly Summary (`Code.gs`): team table + `personBlock_` show `IU` and task sensitivity badges alongside hours for Head/PMs; coordinator personal Wednesday emails show `IU` only.
+- **Pulse Voice (`voice.js`):**
+  - **Voice Note on voice-assigned tasks:** rolling 40s 16kHz speech buffer (`VO.recBuf` / `vWavB64`) uploads a `.wav` to the manager's Google Drive (`driveUpload`, shared View with assignee) on `assign_tasks` confirmation; shows `🎙️ Voice note` button on the task card (`app.js`) and `🎙️` in the ring notification (`Code.gs`).
+  - **Team personalities (`WHO IS WHO`):** profiles for Katatny, Mohammad Essam, Esraa Elmaghraby, Youssef Khater, Mohamed Hagag, coordinators, and Ahmed Emad; prompt separates personal bio questions from workload queries (`person_details`/`team_load`).
+  - **Task matching:** standard tasks (`phases` + `packs`) injected into `vSystem()`; asks whether to use the matching standard task or exact spoken task, asks difficulty level if new, and always confirms before executing.
+- **MARSAD Integration (`Dashboard & numbers` + `Open more numbers` + Voice):**
+  - `backend/Code.gs`: `marsadSummary` & `marsadDetails` actions forward the user's `idToken` to `MARSAD_API_URL` (Script Property), dynamically reading all open projects in MARSAD (registrations, before/after filtration funnel, girls %, tracks/fields, levels, kits & pending kit teams).
+  - `views.js` + `app.js` + `styles.css`: `Dashboard & numbers` tab shows clean, compact summary cards per open project; `Open more numbers ↗` (`main.js` `app:openMarsad`) launches installed MARSAD on Windows/Mac or shows a friendly download modal (`MARSAD-downloads/releases`).
+  - `voice.js`: `marsad_numbers` tool answers detailed voice questions about MARSAD projects, filtration, girls %, fields (e.g. agriculture), and pending kits.
+- **Web App / iPhone PWA ($0) & Background Push:**
+  - `web/build-web.js` + `web/sw.js` + `.github/workflows/pages.yml`: builds `web-dist/` with `manifest.webmanifest`, Apple PWA meta tags, and GIS web sign-in fallback in `mobile/bridge.js`, deploying to GitHub Pages.
+  - `mobile/package.json` + `mobile/patch-android.js` + `mobile/bridge.js` + `backend/Code.gs`: `@capacitor/push-notifications` + `PushTokens` tab + `savePushToken` + `sendPush_` (FCM v1 via `FCM_SERVICE_ACCOUNT` + Web Push via `PUSH_WEBHOOK_URL`).
+- **Pending manual setup after 0.9.12 push:**
+  1. Paste updated `backend/Code.gs` into Apps Script and Deploy → New version; add Script Property `MARSAD_API_URL` (MARSAD `/exec` URL), and optionally `FCM_SERVICE_ACCOUNT` / `PUSH_WEBHOOK_URL`.
+  2. Enable GitHub Pages (`Source: GitHub Actions`) on `ahmedemad-ui/GIE-Pulse` and add `https://ahmedemad-ui.github.io` to Authorized JavaScript origins on the Web OAuth client in Google Cloud.
+  3. Optionally add `ANDROID_GOOGLE_SERVICES_JSON_B64` and `VAPID_PUBLIC_KEY` to GitHub Secrets for background push when apps are closed.
