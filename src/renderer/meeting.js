@@ -63,35 +63,35 @@ async function openMeetingModal() {
     const first = cleanName((S.data.me || {}).name || '').split(' ')[0] || 'أنا';
     dlg.querySelector('#mtBody').innerHTML = `
       ${calNote ? `<div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12px;padding:7px 10px">📅 ${esc(calNote)}</div>` : ''}
+      <div class="grid g2" style="gap:8px">
+        <button type="button" class="mt-mode${!mixOnline ? ' on' : ''}" data-mtm="0"><b>🏢 Offline Meeting</b><span>قاعة / مكتب · مايك الجهاز</span></button>
+        <button type="button" class="mt-mode${mixOnline ? ' on' : ''}" data-mtm="1"><b>💻 Online Meeting</b><span>Meet / Zoom · صوت الاجتماع + المايك</span></button>
+      </div>
       <label class="stack" style="gap:6px"><span class="label">Meeting topic <span class="muted" style="font-weight:400">· optional</span></span>
         <input class="field" id="mtTitle" value="${esc(title)}" placeholder="e.g. SeaPerch weekly sync" dir="auto"></label>
       <label class="stack" style="gap:6px"><span class="label">Main project <span class="muted" style="font-weight:400">· optional</span></span>
         <select class="field" id="mtProj"><option value="">Mixed / Auto-detect</option>${leaf.map((p) => `<option value="${esc(p.id)}" ${String(projId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
-      <div class="stack" style="gap:6px"><div class="between"><span class="label">PMO Team in meeting <span class="muted" style="font-weight:400">· 🎤 = voice print saved</span></span>
-        <button type="button" class="btn link" id="mtVp" style="font-size:12px">${vpState || (hasMyVp ? '✓ Update voice print (9s)' : '🎤 Save my voice print (9s)')}</button></div>
+      <div class="stack" style="gap:6px"><div class="between"><span class="label">PMO Team in meeting <span class="muted" style="font-weight:400">· 🎤 = voice print</span></span>
+        <button type="button" class="btn link" id="mtVp" style="font-size:12px">${vpState || (hasMyVp ? '✓ Update voice print (optional)' : '🎤 Voice print (optional · 9s)')}</button></div>
         ${vpState ? `<div class="note" style="background:var(--paper);font-size:12px;padding:7px 10px" dir="rtl">اتكلم أي كلام طبيعي 9 ثواني، أو اقرا الجملة دي: <b>"أهلاً، أنا ${esc(first)} من فريق GIE، بنراجع النهارده التاسكات والـ deadline."</b></div>` : ''}
         <div class="chips">${users.map((u) => {
           const em = String(u.email).toLowerCase();
           return `<button type="button" class="chip${sel.has(em) ? ' on' : ''}" data-mtwho="${esc(em)}">${readySet.has(em) ? '🎤 ' : ''}${esc(cleanName(u.name))}</button>`;
         }).join('')}</div></div>
-      <div class="stack" style="gap:6px"><span class="label">External guests (Marketing / Art / IT) <span class="muted" style="font-weight:400">· optional, no voice print needed</span></span>
+      <div class="stack" style="gap:6px"><span class="label">External guests (Marketing / Art / IT) <span class="muted" style="font-weight:400">· optional</span></span>
         <div class="chips">${allGuests.map((g, idx) => {
           const k = g.name + '|' + g.dept;
           return `<button type="button" class="chip${guestSel.has(k) ? ' on' : ''}" data-mtg="${idx}">${esc(g.name)} · ${esc(g.dept)}</button>`;
         }).join('')}</div>
         <div class="row" style="gap:6px"><input class="field" id="mtGn" value="${esc(gName)}" placeholder="Add guest name" style="min-height:34px;flex:1" dir="auto"><input class="field" id="mtGd" value="${esc(gDept)}" placeholder="Dept (e.g. Media)" style="min-height:34px;width:120px"><button class="btn small" type="button" id="mtGadd">+ Add</button></div>
       </div>
-      <label class="row" style="gap:8px;font-size:13px;cursor:pointer;background:var(--paper);padding:10px 12px;border-radius:12px">
-        <input type="checkbox" id="mtSys" ${mixOnline ? 'checked' : ''}>
-        <span><b>Online meeting (headphones)</b> · also capture system/Meet tab audio directly</span>
-      </label>
       <div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12.5px" dir="rtl">
         ${isCoordinatorOnly() ? 'الملخص والتاسكات اللي تخصك بس بيوصلولك للمراجعة الأول — تقدر تعدّل أو تتجاهل المحضر قبل ما ينزل في تاسكاتك.' : 'الملخص والتاسكات المقترحة بيوصلولك <b>إنت كمسودة للمراجعة الأول</b> — ولما تعتمدها بتتحفظ في تابة <b>Meetings</b> وتتبعت للتيم للموافقة.'}
       </div>
-      <button class="btn dark" type="button" id="mtStart" style="min-height:48px">🎙️ Start Meeting Mode</button>`;
+      <button class="btn dark" type="button" id="mtStart" style="min-height:48px">${mixOnline ? '💻 Start Online Meeting' : '🎙️ Start Offline Meeting'}</button>`;
+    dlg.querySelectorAll('[data-mtm]').forEach((b) => (b.onclick = () => { mixOnline = b.dataset.mtm === '1'; draw(dlg, close); }));
     dlg.querySelector('#mtTitle').oninput = (e) => { title = e.target.value; };
     dlg.querySelector('#mtProj').onchange = (e) => { projId = e.target.value; };
-    dlg.querySelector('#mtSys').onchange = (e) => { mixOnline = e.target.checked; };
     dlg.querySelector('#mtGn').oninput = (e) => { gName = e.target.value; };
     dlg.querySelector('#mtGd').oninput = (e) => { gDept = e.target.value; };
     dlg.querySelector('#mtGadd').onclick = () => { if (!gName.trim()) return; const g = { name: gName.trim(), dept: gDept.trim() || 'External' }; customGuests.push(g); guestSel.add(g.name + '|' + g.dept); gName = ''; draw(dlg, close); };

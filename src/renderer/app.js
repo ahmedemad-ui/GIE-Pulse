@@ -356,6 +356,8 @@ function render() {
   $('#bandEcg').setAttribute('stroke', col); $('#markFill').setAttribute('fill', col);
   bell();
   if (typeof mtButton === 'function') mtButton();
+  if ((has('pm') || has('head')) && !S.dash && !S.dashP) setTimeout(() => { if (!S.dash && !S.dashP) loadDash().catch(() => {}); }, 1200);
+  if (typeof loadMarsad === 'function' && !S.marsad && !S.marsadP) setTimeout(() => { if (!S.marsad && !S.marsadP) loadMarsad(false).catch(() => {}); }, 1800);
   const bb = $('#backBtn'); if (bb) { bb.hidden = !(S.nav && S.nav.length); bb.onclick = goBack; }
   ({ tasks: renderTasks, project: renderProject, department: renderDepartment, meetings: renderMeetings, numbers: renderNumbers, reports: renderReports, leave: renderLeave, requests: renderRequests, person: renderPerson }[S.view] || renderTasks)();
 }
@@ -660,7 +662,7 @@ function meetingList(events) {
   return `<div class="meetlist" role="list">${list.map((e) => { const past = Date.parse(e.end) < now; const live = Date.parse(e.start) <= now + 10 * 60000 && Date.parse(e.end) >= now;
     return `<div class="mrow ${past ? 'past' : ''} ${live ? 'live' : ''}" role="listitem"><div class="mwhen"><b>${esc(day(e.start))}</b><span>${esc(tm(e.start))}–${esc(tm(e.end))}</span></div>
       <div class="mtitle" dir="auto" title="${esc(e.title)}">${esc(e.title || 'Meeting')}${e.recurring ? ' <i class="rec" title="Recurring">↻</i>' : ''}</div>
-      ${e.join && !past ? `<a class="join" href="${esc(e.join)}" target="_blank" rel="noopener">${live ? 'Join now' : 'Join'}</a>` : e.open ? `<a class="openev" href="${esc(e.open)}" target="_blank" rel="noopener" aria-label="Open in Google Calendar">↗</a>` : ''}</div>`; }).join('')}</div>`;
+      ${past ? '<span class="mdone">✓ Done</span>' : live ? `<a class="join" href="${esc(e.join || e.open || '#')}" target="_blank" rel="noopener">● Live</a>` : e.join ? `<a class="join" href="${esc(e.join)}" target="_blank" rel="noopener">Join</a>` : e.open ? `<a class="openev" href="${esc(e.open)}" target="_blank" rel="noopener" aria-label="Open in Google Calendar">↗</a>` : ''}</div>`; }).join('')}</div>`;
 }
 
 // A task for yourself (coordinators too): title, project, size or event days, optional note.

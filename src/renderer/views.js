@@ -344,6 +344,10 @@ function renderNumbers() {
     const b = $('#numDl'); if (b) b.onclick = () => marsadDownloadModal();
     return;
   }
+  if (S.marsad.error) {
+    $('#view').innerHTML = `<div class="card empty">Could not read MARSAD right now: ${esc(S.marsad.error)}<span class="ar" dir="rtl">تأكد من تسجيل الدخول أو جرّب Refresh.</span></div>`;
+    return;
+  }
   const list = S.marsad.projects || [];
   if (!list.length) { $('#view').innerHTML = '<div class="card empty">No open projects in MARSAD right now.</div>'; return; }
   $('#view').innerHTML = `
@@ -366,8 +370,18 @@ function renderNumbers() {
   const m2 = $('#numMore2'); if (m2) m2.onclick = openMarsadApp;
 }
 async function loadMarsad(fresh) {
+  if (!fresh && !S.marsad) {
+    try { const c = JSON.parse(localStorage.getItem('gp_marsad') || 'null'); if (c && c.configured && c.projects) S.marsad = c; } catch (e) {}
+  }
   if (S.marsadP) return S.marsadP;
-  S.marsadP = api('marsadSummary', { fresh: !!fresh }).then((r) => { S.marsad = r; if (S.view === 'numbers') render(); }).catch(() => { S.marsad = { configured: false, projects: [] }; if (S.view === 'numbers') render(); }).finally(() => { S.marsadP = null; });
+  S.marsadP = api('marsadSummary', { fresh: !!fresh }).then((r) => {
+    S.marsad = r;
+    if (r && r.configured) { try { localStorage.setItem('gp_marsad', JSON.stringify(r)); } catch (e) {} }
+    if (S.view === 'numbers') render();
+  }).catch((e) => {
+    if (!S.marsad) S.marsad = { configured: true, error: (e && e.message) || 'connection_error', projects: [] };
+    if (S.view === 'numbers') render();
+  }).finally(() => { S.marsadP = null; });
   return S.marsadP;
 }
 async function openMarsadApp() {

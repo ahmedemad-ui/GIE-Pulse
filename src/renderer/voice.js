@@ -597,7 +597,8 @@ GOOGLE CHAT
 - "رد عليه في الشات"، "قوله…"، "اكتب في الجروب إن…" → reply_chat (with the thread and space_id from read_chat when answering a message). It posts from the user's own account, so it needs the confirmation card first like email.
 
 MEETINGS
-- Any question about meetings ("اجتماعاتي"، "عندي إيه النهارده/بكرة"، "الاجتماع الجاي"، "الاجتماع ده عن إيه") → my_meetings right away. Say the time in words, the title, and what it is about. Never say you cannot see the details.
+- Any question about upcoming/calendar meetings ("اجتماعاتي"، "عندي إيه النهارده/بكرة"، "الاجتماع الجاي"، "الاجتماع ده عن إيه") → my_meetings right away. Say the time in words, the title, and what it is about. Never say you cannot see the details.
+- Any question about recorded meeting summaries, decisions, status updates, or action items agreed in past meetings ("ملخص آخر اجتماع"، "اتفقنا على إيه"، "إيه قرارات اجتماع كذا"، "الاجتماع اللي اتسجل طلع بإيه"، "مين عليه تاسكات من الاجتماع") → meeting_notes right away. Summarize in clear Egyptian Arabic: key summary, decisions, and who owns which action items/guest commitments.
 
 REMINDERS
 - For "بعد دقيقة / كمان ربع ساعة / بعد ساعة" always use set_reminder with in_minutes — never compute the clock yourself. The tool tells you the real time (now_local); trust it over anything above.
@@ -708,7 +709,7 @@ function vRoom(hours, except) {
 }
 const vTask = (t) => ({ id: t.id, title: t.title, project: projectLabel(t.projectId), hours: Number(t.actualHours || t.hours) || 0, status: { open: 'open', notdone: 'not done (waiting)', done: 'done', longer: 'done, took longer', dropped: 'dropped' }[t.status] || t.status, priority: prioOf(t), due: t.due || null });
 
-const VTOOL_SAY = { my_meetings: 'بفتح الكالندر…', read_chat: 'بقرا الشات…', my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
+const VTOOL_SAY = { my_meetings: 'بفتح الكالندر…', meeting_notes: 'براجع محضر الاجتماع…', read_chat: 'بقرا الشات…', my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
 const VTOOLS = {
   my_week: {
     ok: vDoer, read: true,
@@ -1067,6 +1068,29 @@ const VTOOLS = {
         title: m.private ? 'Private meeting' : m.title, about: m.private ? '' : m.about, organizer: m.organizer, people: m.people, people_count: m.people_count, where: m.where, online: m.online, my_answer: m.my_answer, recurring: m.recurring }));
       if (next) meetings = meetings.filter((m) => m.starts_in_min > -15).slice(0, 1);
       return { now_local: vNowLocal(), meetings, count: meetings.length, all_day: list.filter((m) => m.all_day).map((m) => m.title) };
+    }
+  },
+  meeting_notes: {
+    ok: () => true, read: true,
+    d: { description: 'Recorded meeting summaries, decisions, status updates, action items, and external guest commitments from Pulse Meeting Mode. Use for "ملخص آخر اجتماع إيه؟", "اتفقنا على إيه في الاجتماع؟", "قرارات اجتماع كذا", "مين عليه تاسكات من الاجتماع؟", or "محضر الاجتماع". query: optional topic/title/project filter; limit: max meetings to return (default 5, max 15).', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, limit: { type: 'NUMBER' } } } },
+    viz: (r) => (r.meetings && r.meetings.length ? { kind: 'list', title: 'Meeting Notes', items: r.meetings.map((m) => ['🎙️', m.title, m.date + ' · ' + m.decisions.length + ' decisions · ' + m.action_items.length + ' tasks']) } : null),
+    run: async (a) => {
+      const jp = (v) => { try { const x = typeof v === 'string' ? JSON.parse(v || '[]') : v; return Array.isArray(x) ? x : []; } catch (_) { return []; } };
+      const q = String((a && a.query) || '').trim().toLowerCase();
+      const lim = Math.max(1, Math.min(15, Number(a && a.limit) || 5));
+      let rows = (S.data && Array.isArray(S.data.meetingsLog) ? S.data.meetingsLog : []).slice();
+      if (q) rows = rows.filter((m) => (String(m.title || '') + ' ' + String(m.summary || '') + ' ' + String(m.decisions || '') + ' ' + String(m.projectId || '')).toLowerCase().includes(q));
+      const meetings = rows.slice(0, lim).map((m) => ({
+        title: m.title || 'Team meeting',
+        date: m.recordedAt ? new Date(m.recordedAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '',
+        recorded_by: cleanName(m.recordedBy || ''),
+        summary: m.summary || '',
+        decisions: jp(m.decisions),
+        status_updates: jp(m.statusUpdates),
+        action_items: jp(m.actionItems).map((t) => ({ title: t.title, assignee: cleanName(t.assignee || ''), size: t.size, priority: t.priority })),
+        guest_commitments: jp(m.guestCommitments)
+      }));
+      return { count: meetings.length, meetings };
     }
   },
   set_reminder: {

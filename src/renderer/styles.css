@@ -1,7 +1,7 @@
 /* GIE Pulse — dark "pulse" for sign-in, light cards inside. Fonts fall back to system if not bundled. */
 :root{
   --ink:#1C1D1A; --ink-2:#45443F; --muted:#6B6A63; --line:#E7E5DF; --line-2:#D9D6CE;
-  --paper:#F4F3EF; --card:#FFFFFF; --night:#111210; --night-txt:#ECE9DF; --night-muted:#A9A69C;
+  --paper:#F5F4F0; --card:#FFFFFF; --night:#0D1513; --night-txt:#EEF1E9; --night-muted:#9BA6A1;
   --calm:#2F9E6E; --calm-t:#1F6B47; --calm-bg:#E3F3EA;
   --work:#E3A21A; --work-t:#8A5D00; --work-bg:#FBF0D9;
   --over:#E0533D; --over-t:#B23A26; --over-bg:#FCE6E1;
@@ -47,17 +47,19 @@ button{cursor:pointer}
 .error{color:#FF8A7F;font-size:13px;margin:0}
 
 /* ---------- app shell ---------- */
-.band{position:relative;overflow:hidden;background:var(--night);color:var(--night-txt);padding-bottom:84px;
-  background-image:linear-gradient(rgba(236,233,223,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(236,233,223,.04) 1px,transparent 1px);background-size:24px 24px}
+.band{position:relative;overflow:hidden;background:linear-gradient(160deg,#0B1311 0%,#12201C 65%,#0E1816 100%);color:var(--night-txt);padding-bottom:84px;
+  background-image:radial-gradient(640px 260px at 88% -20%,rgba(201,242,106,.16),transparent 70%),linear-gradient(rgba(236,233,223,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(236,233,223,.035) 1px,transparent 1px);background-size:100% 100%,24px 24px,24px 24px}
 .band .ecg{position:absolute;left:0;bottom:18px;width:200%;height:80px;opacity:.55;animation:scroll 14s linear infinite}
-.topbar{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:18px 40px}
-.nav{display:flex;gap:4px;background:rgba(255,255,255,.06);border-radius:12px;padding:4px}
-.nav button{border:0;background:none;color:var(--night-muted);padding:9px 16px;border-radius:9px;font-size:14px}
-.nav button:hover{color:#fff}
-.nav button.on{background:var(--night-txt);color:var(--night);font-weight:600}
-.me{display:flex;align-items:center;gap:10px}
-.me .who{text-align:right}.me .who div:first-child{font-weight:600;font-size:14px}.me .who div:last-child{font-size:12px;color:var(--night-muted)}
-.me .link{background:none;border:0;color:var(--night-muted);font-size:12px;text-decoration:underline;padding:0}
+.topbar{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:16px 32px}
+.brand{flex-shrink:0}
+.nav{display:flex;flex-wrap:wrap;gap:3px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:4px;max-width:100%}
+.nav button{border:0;background:none;color:var(--night-muted);padding:8px 12px;border-radius:10px;font-size:13.5px;white-space:nowrap;transition:color .15s,background .15s}
+.nav button:hover{color:#fff;background:rgba(255,255,255,.06)}
+.nav button.on{background:#C9F26A;color:#0E1817;font-weight:700}
+.me{display:flex;align-items:center;gap:10px;margin-left:auto;flex-shrink:0;max-width:100%}
+.me .who{text-align:right;white-space:nowrap}.me .who div:first-child{font-weight:600;font-size:14px}.me .who div:last-child{font-size:12px;color:var(--night-muted)}
+.me .link{background:none;border:0;color:var(--night-muted);font-size:12px;text-decoration:underline;padding:0;white-space:nowrap;flex-shrink:0}
+@media (max-width:1420px){.nav{order:3;flex-basis:100%;justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}}
 .titlebar{position:relative;max-width:1240px;margin:0 auto;padding:22px 40px 0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px}
 .titlebar p{margin:0 0 6px;color:var(--night-muted);font-size:14px}
 .titlebar h1{margin:0;font-size:36px;font-weight:800;font-stretch:110%;letter-spacing:-.02em}
@@ -87,8 +89,8 @@ button{cursor:pointer}
 .tone-bg{background:var(--b)}.tone-t{color:var(--t)}.tone-c{background:var(--c)}
 .btn{min-height:42px;border-radius:12px;border:1px solid var(--line-2);background:#fff;padding:0 16px;font-size:14px;font-weight:600;transition:border-color .15s}
 .btn:hover{border-color:var(--ink)}
-.btn.dark{background:var(--ink);color:#fff;border-color:var(--ink)}
-.btn.light{background:var(--night-txt);color:var(--night);border:0}
+.btn.dark{background:#14201E;color:#fff;border-color:#14201E}
+.btn.light{background:#C9F26A;color:#0E1817;border:0}
 .btn.small{min-height:34px;font-size:13px;padding:0 12px;border-radius:10px}
 .btn.link{border:0;background:none;text-decoration:underline;text-underline-offset:3px;color:var(--muted);font-weight:500;padding:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -758,8 +760,12 @@ body:has(.modal) .vnudge,body:has(.guard) .vnudge{display:none}
 .num-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 .num-stats div span{display:block;font-size:11px;color:var(--muted)}
 .num-stats div b{font-family:var(--mono);font-size:15px;font-weight:700}
-.mt-btn{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:var(--night-txt);font-size:12.5px;font-weight:600;transition:background .15s,border-color .15s}
-.mt-btn:hover{background:rgba(255,255,255,.14);border-color:rgba(201,242,106,.5)}
+.mt-btn{display:inline-flex;align-items:center;gap:7px;padding:7px 14px;border-radius:999px;border:1.5px solid #C9F26A;background:rgba(201,242,106,.14);color:#EEF1E9;font-size:13px;font-weight:700;transition:background .15s,transform .15s;white-space:nowrap}
+.mt-btn:hover{background:rgba(201,242,106,.24);transform:translateY(-1px)}
+.mt-mode{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:#fff;text-align:start;transition:border-color .15s,background .15s}
+.mt-mode b{font-size:13.5px}.mt-mode span{font-size:11.5px;color:var(--muted);font-family:var(--ar)}
+.mt-mode.on{border-color:#14201E;background:#EEF6E0;box-shadow:inset 3px 0 0 #7FA02F}
 .mt-btn .mt-dot{width:7px;height:7px;border-radius:50%;background:#C9F26A;display:none}
 .mt-btn.live{border-color:#E0533D;background:rgba(224,83,61,.18);color:#FFD9D3}
 .mt-btn.live .mt-dot{display:inline-block;background:#E0533D;animation:blip 1.1s infinite}
+.mdone{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--calm-bg);color:var(--calm-t);white-space:nowrap}
