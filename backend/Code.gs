@@ -26,7 +26,6 @@ const TABS = {
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
   VoiceSamples: ['email', 'mime', 'audio', 'updatedAt', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
   MeetingsLog: ['id', 'title', 'projectId', 'recordedBy', 'recordedAt', 'attendees', 'guests', 'summary', 'decisions', 'statusUpdates', 'actionItems', 'guestCommitments'],
-  Attendance: ['date', 'email', 'name', 'inAt', 'outAt', 'hours', 'inText', 'outText'],
   Settings: ['key', 'value']
 };
 
@@ -281,26 +280,6 @@ function verify_(idToken) {
 
 /* ------------------------------------------------------------------ sheet helpers */
 
-function attendanceTodayMap_() {
-  const sh = sheet_('Attendance'); if (!sh) return {};
-  const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
-  const m = {};
-  rows_('Attendance').forEach((r) => {
-    if (String(r.date) === day && r.email) m[String(r.email).toLowerCase()] = { date: r.date, inAt: r.inAt || '', outAt: r.outAt || '', hours: r.hours || '' };
-  });
-  return m;
-}
-function attendanceForUserToday_(email) {
-  const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
-  const sh = sheet_('Attendance'); if (!sh) return null;
-  const r = rows_('Attendance').find((x) => String(x.date) === day && String(x.email || '').toLowerCase() === String(email).toLowerCase());
-  return r ? { date: r.date, inAt: r.inAt || '', outAt: r.outAt || '', hours: r.hours || '', inText: r.inText || '', outText: r.outText || '' } : null;
-}
-function attendanceLogForUser_(email, limit) {
-  const sh = sheet_('Attendance'); if (!sh) return [];
-  return rows_('Attendance').filter((x) => String(x.email || '').toLowerCase() === String(email).toLowerCase())
-    .slice(-(limit || 14)).reverse().map((x) => ({ date: x.date, inAt: x.inAt || '', outAt: x.outAt || '', hours: x.hours || '' }));
-}
 function sheet_(name) { return SpreadsheetApp.getActive().getSheetByName(name); }
 // Each sheet is read once per request (it used to be read several times — slow).
 let MEMO = {};
@@ -486,40 +465,8 @@ const ACTIONS = {
       pendingExtra: (user.is('head') || user.is('superadmin')) && sheet_('ExtraHours') ? rows_('ExtraHours').filter((x) => x.status === 'pending').length : 0,
       requests: (user.is('head') || user.is('superadmin')) ? { list: leaveList_(), extra: extraList_(s) } : null,
       voiceSamplesReady: sheet_('VoiceSamples') ? rows_('VoiceSamples').map((v) => String(v.email || '').toLowerCase()).filter(Boolean) : [],
-      meetingsLog: sheet_('MeetingsLog') ? rows_('MeetingsLog').slice(-20).reverse().map((m) => Object.assign({}, m, { _row: undefined })) : [],
-      myAttendanceToday: attendanceForUserToday_(user.email),
-      myAttendanceLog: attendanceLogForUser_(user.email, 14)
+      meetingsLog: sheet_('MeetingsLog') ? rows_('MeetingsLog').slice(-20).reverse().map((m) => Object.assign({}, m, { _row: undefined })) : []
     };
-  },
-
-  checkInOut(user, p) {
-    const sh = sheet_('Attendance') || ensureTab_('Attendance', TABS.Attendance);
-    if (sh.getLastColumn() < TABS.Attendance.length) sh.getRange(1, 1, 1, TABS.Attendance.length).setValues([TABS.Attendance]);
-    const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
-    const kind = String((p && p.kind) || 'in') === 'out' ? 'out' : 'in';
-    const at = String((p && p.at) || new Date().toISOString());
-    const text = String((p && p.text) || '').slice(0, 2000);
-    const rows = sh.getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]) === day && String(rows[i][1]).toLowerCase() === user.email) {
-        if (kind === 'out') {
-          const inAt = String(rows[i][3] || '');
-          let hrs = '';
-          if (inAt) { const diff = (Date.parse(at) - Date.parse(inAt)) / 3600000; if (diff > 0 && diff < 24) hrs = Math.round(diff * 100) / 100; }
-          sh.getRange(i + 1, 5, 1, 4).setValues([[at, hrs, String(rows[i][6] || ''), text]]);
-          return { date: day, inAt: inAt, outAt: at, hours: hrs, inText: String(rows[i][6] || ''), outText: text };
-        }
-        sh.getRange(i + 1, 4).setValue(at);
-        sh.getRange(i + 1, 7).setValue(text);
-        return { date: day, inAt: at, outAt: String(rows[i][4] || ''), hours: rows[i][5] || '', inText: text, outText: String(rows[i][7] || '') };
-      }
-    }
-    if (kind === 'out') {
-      sh.appendRow([day, user.email, user.name, '', at, '', '', text]);
-      return { date: day, inAt: '', outAt: at, hours: '', inText: '', outText: text };
-    }
-    sh.appendRow([day, user.email, user.name, at, '', '', text, '']);
-    return { date: day, inAt: at, outAt: '', hours: '', inText: text, outText: '' };
   },
 
   // Super admin "View as": everyone's view in one request, so switching people is instant.
@@ -661,7 +608,6 @@ const ACTIONS = {
     const projects = rows_('Projects');
     const mine = myProjects_(user).map((x) => x.id);
     const full = user.is('head') || user.is('superadmin');
-    const attToday = attendanceTodayMap_();
     const people = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim())).map((u) => {
       const email = String(u.email).toLowerCase();
       const hist = weeks.map((w) => summary_(email, w, ctx));
@@ -671,7 +617,7 @@ const ACTIONS = {
         const visible = full || mine.indexOf(id) >= 0;
         return { projectId: id, name: visible ? pr.name : 'Other projects', hours: now.byProject[id], mine: mine.indexOf(id) >= 0 };
       });
-      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks, event: h.event, leaveDays: h.leaveDays, capacity: h.capacity })), byProject, todayAttendance: attToday[email] || null };
+      return { email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo, bdShare: Number(u.bdShare) || 0, hashtagsOff: String(u.hashtagsOff).toUpperCase() === 'TRUE', weeks: hist.map((h) => ({ week: h.week, total: h.total, pct: h.pct, meetings: h.meetings, bd: h.bd, extra: h.extra, tasks: h.tasks, event: h.event, leaveDays: h.leaveDays, capacity: h.capacity })), byProject };
     });
     const out = { weeks, people, settings: s };
     if (full) {
@@ -700,8 +646,7 @@ const ACTIONS = {
     const emails = people.map((x) => x.email);
     const tasks = ctx.tasks.filter((t) => emails.indexOf(String(t.assignee).toLowerCase()) >= 0 && (weeks.indexOf(t.week) >= 0 || t.status === 'notdone' || t.status === 'open'));
     if (!p.noLog) append_('Reports', { id: uid_(), scope: p.scope, target: targets.join(','), from: weeks[0], to: weeks[weeks.length - 1], createdBy: user.email, createdAt: new Date().toISOString() });
-    const attRows = sheet_('Attendance') ? rows_('Attendance').filter((a) => emails.indexOf(String(a.email || '').toLowerCase()) >= 0).slice(-60).reverse().map((a) => ({ date: a.date, email: String(a.email).toLowerCase(), inAt: a.inAt || '', outAt: a.outAt || '', hours: a.hours || '' })) : [];
-    return { weeks, people, tasks, projects: rows_('Projects').map((x) => ({ id: x.id, name: x.name, teams: x.teams, partners: x.partners, parent: x.parent || '' })), reasons: dash.reasons || {}, longerShare: dash.longerShare || 0, attendance: attRows };
+    return { weeks, people, tasks, projects: rows_('Projects').map((x) => ({ id: x.id, name: x.name, teams: x.teams, partners: x.partners, parent: x.parent || '' })), reasons: dash.reasons || {}, longerShare: dash.longerShare || 0 };
   },
 
   // Wednesday summary: send it now (to the head of PMO), or a test copy to yourself.

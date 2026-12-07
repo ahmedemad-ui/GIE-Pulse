@@ -17,14 +17,9 @@ function peopleCards(list, opts = {}) {
     const open = S.open === p.email;
     const role = roleTitle(p);
     const projects = p.byProject.filter((x) => x.hours > 0).map((x) => x.name);
-    const att = p.todayAttendance;
-    const fmtT = (iso) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
-    const attBadge = att && (att.inAt || att.outAt)
-      ? `<span class="pill" style="font-size:11px;background:${att.outAt ? 'var(--paper)' : 'var(--calm-bg)'};color:${att.outAt ? 'var(--ink-2)' : 'var(--calm-t)'}">${att.outAt ? '🌙 Out ' + fmtT(att.outAt) + (att.hours ? ' · ' + att.hours + 'h' : '') : '☀️ In ' + fmtT(att.inAt)}</span>`
-      : '';
     return `<div class="card lift ${t} stack personcard" style="gap:12px;border:2px solid ${open ? 'var(--ink)' : 'var(--line)'}" data-profile="${esc(p.email)}" role="button" tabindex="0" aria-label="Open ${esc(p.name)}'s profile">
       <div class="row" style="gap:12px">${avatar(p, '')}<div style="flex:1;min-width:0"><div style="font-weight:700">${esc(p.name)}</div><div class="muted" style="font-size:12px">${esc(role)}${projects.length ? ' · ' + esc([...new Set(projects)].join(' · ')) : ''}</div></div><span class="pill tone-bg tone-t">${pct}%</span></div>
-      ${(tag || attBadge) ? `<div class="row" style="gap:6px;flex-wrap:wrap">${tag ? `<span class="tag tone-bg tone-t">${esc(tag)}</span>` : ''}${attBadge}</div>` : ''}
+      ${tag ? `<span class="tag tone-bg tone-t">${esc(tag)}</span>` : ''}
       <div class="row" style="align-items:baseline"><span class="mono" style="font-size:30px;font-weight:700">${r1(hrs)} h</span><span style="font-size:14px;color:var(--ink-2)">of ${capN} h ${wk ? 'this week' : 'in ' + w.length + ' weeks'}</span></div>
       <div class="bar"><div style="display:flex;width:${Math.min(pct / 125 * 100, 100)}%"><span class="tone-c" style="flex:${1 - bdShare}"></span><span style="flex:${bdShare};background:var(--ink)"></span></div><span class="cap" style="left:80%"></span></div>
       ${isPM ? `<div class="row" style="gap:12px;font-size:11px;color:var(--ink-2)"><span class="row" style="gap:5px"><span class="tone-c" style="width:10px;height:6px;border-radius:2px"></span>Projects &amp; meetings</span><span class="row" style="gap:5px"><span style="width:10px;height:6px;border-radius:2px;background:var(--ink)"></span>Business development</span></div>` : ''}
@@ -277,7 +272,6 @@ function renderDepartment() {
   const avgH = shown.length ? r1(shown.reduce((a, p) => a + (wk ? p.weeks[p.weeks.length - 1].total : p.weeks.reduce((s, x) => s + x.total, 0)), 0) / shown.length) : 0;
   const meet = r1(shown.reduce((a, p) => a + (wk ? p.weeks[p.weeks.length - 1].meetings : p.weeks.reduce((s, x) => s + x.meetings, 0)), 0));
   const over = shown.filter((p) => pctOf(p) > 100).length;
-  const checkedInNow = shown.filter((p) => p.todayAttendance && p.todayAttendance.inAt).length;
   const reasons = S.dash.reasons || {}; const rTotal = Object.values(reasons).reduce((a, b) => a + b, 0);
   const rColors = ['#E0533D', '#E3A21A', '#7FA6E0', '#7CC6A6', '#B9B6AD'];
   const projs = (S.dash.projects || []).filter((p) => p.hours > 0).sort((a, b) => b.hours - a.hours);
@@ -298,9 +292,7 @@ function renderDepartment() {
       <div class="card float"><span class="label">Over capacity</span><div class="big" style="margin-top:8px;color:var(--over-t)">${over}<span style="font-size:18px;color:var(--ink-2)"> / ${shown.length}</span></div><div style="font-size:13px;color:var(--ink-2)">people above their hours</div></div>
       ${head ? `<div class="card float"><span class="label">Took longer than planned</span><div class="big" style="margin-top:8px">${S.dash.longerShare || 0}%</div><div style="font-size:13px;color:var(--ink-2)">of finished tasks · 4 weeks</div></div>` : ''}
       <div class="card float"><span class="label">Meetings</span><div class="big" style="margin-top:8px">${meet} h</div><div style="font-size:13px;color:var(--ink-2)">${wk ? 'this week' : 'last 4 weeks'} · Google Calendar</div></div>
-      ${!head ? `<div class="card float"><span class="label">Checked in today</span><div class="big" style="margin-top:8px;color:var(--calm-t)">${checkedInNow}<span style="font-size:18px;color:var(--ink-2)"> / ${shown.length}</span></div><div style="font-size:13px;color:var(--ink-2)">daily attendance</div></div>` : ''}
     </div>
-    ${head ? `<div class="between" style="background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 16px"><span style="font-size:13.5px"><b>☀️ Attendance today · الحضور والانصراف:</b> <span class="mono" style="color:var(--calm-t)">${checkedInNow} / ${shown.length}</span> checked in</span><span class="muted" style="font-size:12px">Synced from Check in / Check out across all devices</span></div>` : ''}
     <div class="between"><div class="seg">${[['all', 'Everyone', pms.length + cos.length], ['pm', 'Project managers', pms.length], ['co', 'Coordinators', cos.length]].map(([k, l, n]) => `<button type="button" class="${S.dashGroup === k ? 'on' : ''}" data-group="${k}">${l} <span class="mono muted" style="font-size:12px">${n}</span></button>`).join('')}</div>
       <span class="muted" style="font-size:13px">${wk ? 'Hours this week · capacity ' + cap + ' h each' : 'Hours in the last 4 weeks · capacity ' + cap * 4 + ' h each'}</span></div>
     ${S.dashGroup !== 'co' && pms.length ? `<section class="stack" style="gap:14px"><div class="row"><span style="width:10px;height:10px;border-radius:3px;background:var(--ink)"></span><h2 style="margin:0;font-size:20px">Project managers</h2><span class="muted" style="font-size:13px">${pms.length} people · part of each week is business development</span></div><div class="grid g3">${peopleCards(pms)}</div></section>` : ''}
@@ -516,14 +508,5 @@ function renderPerson() {
       <section class="card stack"><h3>Done</h3>
         ${list(done.slice().sort((a, b) => String(b.doneAt).localeCompare(String(a.doneAt))).slice(0, 12), (x) => trow(x, `<b class="mono">${r1(x.actualHours || x.hours)} h</b>`), 'No finished tasks in the last 4 weeks.')}
       </section>
-    </div>
-    <section class="card stack"><h3>☀️ Attendance · سجل الحضور والانصراف (last 14 days)</h3>
-      ${(d.attendance && d.attendance.length) ? `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-        <tr><th style="text-align:left;border-bottom:1.5px solid var(--ink);padding:6px 4px">Date</th><th style="text-align:left;border-bottom:1.5px solid var(--ink);padding:6px 4px">Check in</th><th style="text-align:left;border-bottom:1.5px solid var(--ink);padding:6px 4px">Check out</th><th style="text-align:left;border-bottom:1.5px solid var(--ink);padding:6px 4px">Hours</th></tr>
-        ${d.attendance.map((a) => {
-          const ft = (iso) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—';
-          return `<tr><td class="mono" style="padding:6px 4px;border-bottom:1px solid var(--line)">${esc(fmtDate(a.date))}</td><td class="mono" style="padding:6px 4px;border-bottom:1px solid var(--line);color:var(--calm-t)">${ft(a.inAt)}</td><td class="mono" style="padding:6px 4px;border-bottom:1px solid var(--line)">${ft(a.outAt)}</td><td class="mono" style="padding:6px 4px;border-bottom:1px solid var(--line)"><b>${a.hours ? a.hours + ' h' : '—'}</b></td></tr>`;
-        }).join('')}
-      </table></div>` : '<p class="muted" style="margin:0">No check-ins recorded yet.</p>'}
-    </section>`;
+    </div>`;
 }

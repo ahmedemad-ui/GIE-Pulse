@@ -232,17 +232,8 @@ function startCheers() {
 /* ---------- daily Check in / Check out to the PMO TEAM space on Google Chat ---------- */
 const CHAT_SPACE = 'spaces/AAAAzIYr9vI'; // PMO TEAM
 const ciKey = () => 'gp_ci_' + (S.data.me.email || '') + '_' + todayYmd();
-const ciState = () => {
-  const srv = S.data && S.data.myAttendanceToday;
-  let loc = {};
-  try { loc = JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { loc = {}; }
-  if (srv && (srv.inAt || srv.outAt)) return Object.assign({}, loc, srv);
-  return loc;
-};
-const ciSave = (st) => {
-  try { localStorage.setItem(ciKey(), JSON.stringify(st)); } catch (e) { /* ignore */ }
-  if (S.data) S.data.myAttendanceToday = Object.assign({}, S.data.myAttendanceToday || {}, st);
-};
+const ciState = () => { try { return JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { return {}; } };
+const ciSave = (st) => { try { localStorage.setItem(ciKey(), JSON.stringify(st)); } catch (e) { /* ignore */ } };
 // Same shape the team already writes: "Check in:", then each project with its open tasks, then today's meetings.
 function ciMessage(word) {
   const groups = {};
@@ -265,13 +256,18 @@ function ciButton() {
 function openCheck() {
   const st = ciState(); const out = !!st.inAt;
   const word = out ? 'Check out' : 'Check in';
+  const hasHrm = !!(window.pulse && window.pulse.hrm);
+  let hrmOn = hasHrm && localStorage.getItem('gp_hrm_sync') !== '0';
   let text = out && st.in ? String(st.in).replace(/^Check in:/i, 'Check out:') : ciMessage(word);
   modal(`<div class="cihead ${out ? 'out' : ''}"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><div><h2 style="margin:0">${word}</h2><span class="muted" style="font-size:13px">Goes to <b>PMO TEAM</b> on Google Chat, from your account</span></div></div>
     <textarea class="field citext" id="ciText" dir="auto" rows="12" aria-label="Message">${esc(text)}</textarea>
+    ${hasHrm ? `<label class="row" style="gap:8px;font-size:13px;cursor:pointer;background:var(--paper);padding:9px 12px;border-radius:12px"><input type="checkbox" id="ciHrm" ${hrmOn ? 'checked' : ''}><span>Also <b>Clock ${out ? 'Out' : 'In'}</b> automatically on <b>employee.gie.xyz</b></span></label>` : `<div class="between" style="font-size:12px;color:var(--muted)"><span>Need employee.gie.xyz?</span><a href="https://employee.gie.xyz/app/dashboard" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">Open GIE HRM ↗</a></div>`}
     <div class="between" style="gap:8px;flex-wrap:wrap"><button class="btn link" type="button" id="ciFresh">↻ Rebuild from my tasks</button>
       <div class="row" style="gap:8px"><button class="btn" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="ciSend">Send ${out ? 'check out' : 'check in'}</button></div></div>`,
   (dlg, close) => {
     const ta = dlg.querySelector('#ciText'); ta.oninput = () => { text = ta.value; };
+    const hcb = dlg.querySelector('#ciHrm');
+    if (hcb) hcb.onchange = () => { hrmOn = hcb.checked; try { localStorage.setItem('gp_hrm_sync', hrmOn ? '1' : '0'); } catch (e) {} };
     dlg.querySelector('#ciFresh').onclick = () => { text = ciMessage(word); ta.value = text; };
     dlg.querySelector('#ciSend').onclick = async () => {
       const msg = String(ta.value).trim(); if (!msg) return toast('The message is empty');
@@ -286,10 +282,16 @@ function openCheck() {
         } else { b.disabled = false; b.textContent = 'Send'; return toast('Not sent: ' + (e.message || e)); }
       }
       const now = new Date().toISOString();
-      const nextSt = out ? Object.assign({}, st, { outAt: now, outText: msg }) : { inText: msg, inAt: now };
-      ciSave(nextSt);
-      call('checkInOut', { kind: out ? 'out' : 'in', at: now, text: msg }).then((srv) => { if (srv) ciSave(srv); }).catch(() => {});
-      close(); toast(out ? '🌙 Checked out — see you tomorrow' : '☀️ Checked in — have a good day'); render();
+      ciSave(out ? Object.assign(st, { outAt: now, out: msg }) : { in: msg, inAt: now });
+      let hrmMsg = '';
+      if (hasHrm && hrmOn) {
+        b.textContent = 'Clocking ' + (out ? 'out' : 'in') + '…';
+        try {
+          const hr = await window.pulse.hrm.clock(out ? 'out' : 'in');
+          if (hr && hr.ok) hrmMsg = hr.already ? ' · GIE HRM already clocked ' + (out ? 'out' : 'in') : ' + Clocked ' + (out ? 'Out' : 'In') + ' on GIE HRM';
+        } catch (e) { /* skip silently if HRM unreachable */ }
+      }
+      close(); toast((out ? '🌙 Checked out — see you tomorrow' : '☀️ Checked in — have a good day') + hrmMsg); render();
     };
   });
 }

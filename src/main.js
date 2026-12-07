@@ -72,6 +72,61 @@ ipcMain.handle('ring:notify', (_e, n) => {
 });
 ipcMain.handle('app:visible', () => !!(win && win.isVisible() && !win.isMinimized()));
 
+// GIE HRM (employee.gie.xyz): one-time sign-in in a persistent window, then automatic Clock In / Clock Out on Check in / Check out.
+ipcMain.handle('hrm:clock', (_e, kind) => new Promise((resolve) => {
+  const wantOut = kind === 'out';
+  let done = false;
+  let timer = null;
+  const hw = new BrowserWindow({
+    width: 480, height: 660, show: false, parent: (win && !win.isDestroyed()) ? win : undefined,
+    title: 'GIE HRM — Sign in once (Remember Me)',
+    webPreferences: { partition: 'persist:hrm', contextIsolation: true, sandbox: true, nodeIntegration: false }
+  });
+  hw.removeMenu();
+  const finish = (res) => {
+    if (done) return;
+    done = true;
+    clearInterval(timer);
+    try { if (!hw.isDestroyed()) hw.close(); } catch (e) {}
+    resolve(res);
+  };
+  hw.on('closed', () => finish({ ok: false, reason: 'cancelled' }));
+  let ticks = 0;
+  let needsLogin = false;
+  const poll = async () => {
+    if (done || hw.isDestroyed()) return;
+    ticks++;
+    try {
+      const url = hw.webContents.getURL() || '';
+      if (/\/login/i.test(url)) {
+        if (!needsLogin) { needsLogin = true; hw.show(); hw.focus(); }
+        return; // wait patiently while user signs in
+      }
+      if (!needsLogin && ticks > 35) return finish({ ok: false, reason: 'timeout' });
+      const res = await hw.webContents.executeJavaScript(`(() => {
+        const btns = Array.from(document.querySelectorAll('button, a'));
+        const b = btns.find((x) => /^\\s*Clock\\s*(In|Out)\\s*$/i.test(x.textContent || ''));
+        if (!b) return { wait: true };
+        const txt = (b.textContent || '').trim();
+        const isIn = /^Clock\\s*In$/i.test(txt);
+        const isOut = /^Clock\\s*Out$/i.test(txt);
+        const wantOut = ${wantOut ? 'true' : 'false'};
+        if ((wantOut && isIn) || (!wantOut && isOut)) return { already: true };
+        b.click();
+        return { clicked: wantOut ? 'clocked_out' : 'clocked_in' };
+      })()`, true);
+      if (res && res.already) return finish({ ok: true, already: true });
+      if (res && res.clicked) {
+        clearInterval(timer);
+        setTimeout(() => finish({ ok: true, action: res.clicked }), 1500);
+      }
+    } catch (e) { /* SPA still loading */ }
+  };
+  hw.webContents.on('did-fail-load', () => finish({ ok: false, reason: 'network' }));
+  hw.webContents.on('did-finish-load', () => { if (!timer) timer = setInterval(poll, 450); poll(); });
+  hw.loadURL('https://employee.gie.xyz/app/dashboard');
+}));
+
 function createMain() {
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 980, minHeight: 640, show: false,
