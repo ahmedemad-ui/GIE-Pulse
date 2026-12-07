@@ -45,6 +45,164 @@ async function mtCalDetect(users) {
   } catch (e) { return null; }
 }
 
+function cleanAudioMime(m) {
+  const base = String(m || 'audio/webm').split(';')[0].trim().toLowerCase();
+  return base === 'audio/x-m4a' ? 'audio/mp4' : (base || 'audio/webm');
+}
+
+/* ---------- DEDICATED VOICE PRINT SCREEN (record freely, press OK to save) ---------- */
+function openVoicePrintModal(onDone) {
+  if (!S.data) return;
+  const me = S.data.me || {};
+  const meEmail = String(me.email || '').toLowerCase();
+  const first = cleanName(me.name || '').split(' ')[0] || 'أنا';
+  const hasVp = (S.data.voiceSamplesReady || []).map((x) => String(x).toLowerCase()).includes(meEmail);
+  let state = 'idle'; // idle | rec | saving
+  let rec = null; let stream = null; let chunks = []; let t0 = 0; let timer = 0;
+  let actx = null; let raf = 0; let maxT = 0;
+
+  const stopTracks = () => {
+    clearInterval(timer); clearTimeout(maxT); cancelAnimationFrame(raf);
+    timer = 0; maxT = 0; raf = 0;
+    try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    try { if (actx) actx.close().catch(() => {}); } catch (e) {}
+    stream = null; actx = null;
+  };
+
+  modal(`<h2>🎤 My Voice Print · بصمة صوتي</h2>
+    <p class="muted" style="margin:0;font-size:13px" dir="rtl">سجّل صوتك مرة واحدة عشان الذكاء الاصطناعي يعرف صوتك في أي اجتماع ويكتبلك تاسكاتك باسمك بدقة.</p>
+    <div id="vpBody" class="stack" style="gap:12px"></div>`, (dlg, close) => {
+    const finishAndSave = async () => {
+      if (state !== 'rec' || !rec) return;
+      const elapsed = Date.now() - t0;
+      if (elapsed < 2500) return toast('اتكلم على الأقل 3 ثواني عشان الصوت يكون واضح');
+      state = 'saving';
+      draw();
+      await new Promise((res) => { rec.onstop = res; if (rec.state !== 'inactive') rec.stop(); else res(); });
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      stopTracks(); rec = null; chunks = [];
+      if (blob.size < 800) { state = 'idle'; draw(); return toast('مفيش صوت اتسجل — تأكد إن المايك شغال'); }
+      try {
+        const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+        await call('saveVoiceSample', { audioBase64: b64, mimeType: cleanAudioMime(blob.type) });
+        if (!S.data.voiceSamplesReady) S.data.voiceSamplesReady = [];
+        if (!S.data.voiceSamplesReady.map((x) => String(x).toLowerCase()).includes(meEmail)) S.data.voiceSamplesReady.push(meEmail);
+        modal.onClose = null; close();
+        toast('✓ تم حفظ بصمة صوتك بنجاح');
+        if (typeof onDone === 'function') onDone();
+      } catch (e) {
+        state = 'idle'; draw();
+        toast('تعذر حفظ الصوت: ' + (e.message || e));
+      }
+    };
+
+    const draw = () => {
+      const box = dlg.querySelector('#vpBody');
+      if (!box) return;
+      if (state === 'saving') {
+        box.innerHTML = `<div class="card" style="text-align:center;padding:28px;background:var(--paper)"><div style="font-weight:700;font-size:15px">جاري حفظ بصمة صوتك…</div></div>`;
+        return;
+      }
+      if (state === 'rec') {
+        box.innerHTML = `
+          <div class="note" style="background:var(--paper);font-size:13px;line-height:1.6" dir="rtl">
+            اتكلم براحتك أي كلام طبيعي (من 4 لـ 10 ثواني)، أو اقرا الجملة دي:<br>
+            <b>"أهلاً، أنا ${esc(first)} من فريق GIE، بنراجع النهارده التاسكات والـ deadline."</b>
+          </div>
+          <div class="card stack" style="text-align:center;padding:22px;background:var(--paper);gap:10px">
+            <div class="mono" id="vpClock" style="font-size:34px;font-weight:800;color:var(--over-t)">00:00</div>
+            <div class="vp-meter"><i id="vpLvl"></i></div>
+            <div class="muted" style="font-size:12px" dir="rtl">بتسجل دلوقتي… لما تخلص كلامك دوس <b>OK · حفظ</b></div>
+          </div>
+          <div class="row" style="gap:8px;justify-content:space-between">
+            <button class="btn" type="button" id="vpCancel">إلغاء</button>
+            <button class="btn dark" type="button" id="vpOk" style="flex:1;min-height:46px">✓ OK · حفظ بصمة الصوت</button>
+          </div>`;
+        box.querySelector('#vpCancel').onclick = () => {
+          try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+          stopTracks(); rec = null; chunks = []; state = 'idle'; draw();
+        };
+        box.querySelector('#vpOk').onclick = finishAndSave;
+        return;
+      }
+      box.innerHTML = `
+        <div class="vp-card">
+          <div>
+            <b>${esc(cleanName(me.name || meEmail))}</b>
+            <div class="muted" style="font-size:12px">${hasVp ? '✓ بصمة صوتك متسجلة وجاهزة' : 'لسه مسجلتش بصمة صوتك'}</div>
+          </div>
+          <span class="pill" style="background:${hasVp ? 'var(--calm-bg)' : 'var(--work-bg)'};color:${hasVp ? 'var(--calm-t)' : 'var(--work-t)'}">${hasVp ? 'Ready' : 'Not set'}</span>
+        </div>
+        <div class="note" style="background:var(--paper);font-size:13px;line-height:1.6" dir="rtl">
+          لما تدوس <b>ابدأ التسجيل</b>، هتتكلم براحتك 4–10 ثواني ولما تخلص تدوس <b>OK</b>:<br>
+          <b>"أهلاً، أنا ${esc(first)} من فريق GIE، بنراجع النهارده التاسكات والـ deadline."</b>
+        </div>
+        <button class="btn dark" type="button" id="vpGo" style="min-height:48px">🎙️ ابدأ تسجيل بصمة الصوت</button>`;
+      box.querySelector('#vpGo').onclick = async () => {
+        try {
+          if (window.pulse && window.pulse.micAccess) { const ok = await window.pulse.micAccess(); if (!ok) return toast('Microphone permission needed'); }
+          stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+          const opts = Object.assign({ audioBitsPerSecond: 16000 }, mime ? { mimeType: mime } : {});
+          rec = new MediaRecorder(stream, opts);
+          chunks = []; t0 = Date.now();
+          rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+          rec.start(250);
+          state = 'rec'; draw();
+          // live clock + mic level bar
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) {
+            actx = new Ctx();
+            if (actx.state === 'suspended') await actx.resume();
+            const an = actx.createAnalyser(); an.fftSize = 256;
+            actx.createMediaStreamSource(stream).connect(an);
+            const buf = new Uint8Array(an.frequencyBinCount);
+            const tickLvl = () => {
+              const bar = $('#vpLvl');
+              if (!bar || state !== 'rec') return;
+              an.getByteTimeDomainData(buf);
+              let max = 0; for (let i = 0; i < buf.length; i++) max = Math.max(max, Math.abs(buf[i] - 128));
+              bar.style.width = Math.min(100, Math.max(8, Math.round((max / 64) * 100))) + '%';
+              raf = requestAnimationFrame(tickLvl);
+            };
+            raf = requestAnimationFrame(tickLvl);
+          }
+          timer = setInterval(() => {
+            const c = $('#vpClock');
+            if (c) { const s = Math.floor((Date.now() - t0) / 1000); c.textContent = '00:' + String(s).padStart(2, '0'); }
+          }, 250);
+          maxT = setTimeout(() => { if (state === 'rec') finishAndSave(); }, 12000);
+        } catch (e) { stopTracks(); state = 'idle'; draw(); toast('تعذر فتح المايك: ' + (e.message || e)); }
+      };
+    };
+
+    modal.onClose = () => {
+      try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+      stopTracks();
+    };
+    draw();
+  });
+}
+
+function openProfileModal() {
+  if (!S.data) return;
+  const me = S.data.me || {};
+  const meEmail = String(me.email || '').toLowerCase();
+  const hasVp = (S.data.voiceSamplesReady || []).map((x) => String(x).toLowerCase()).includes(meEmail);
+  modal(`<h2>👤 My Profile</h2>
+    <div class="row" style="gap:12px;align-items:center">
+      ${avatar(me)}
+      <div><div style="font-weight:700;font-size:16px">${esc(me.name || meEmail)}</div>
+        <div class="muted" style="font-size:12.5px">${esc(meEmail)} · ${esc(me.roles.includes('superadmin') && !S.viewAs ? 'Super admin' : roleTitle(me))}</div></div>
+    </div>
+    <div class="vp-card">
+      <div><b>🎤 Voice Print · بصمة صوتي</b><div class="muted" style="font-size:12px" dir="rtl">${hasVp ? '✓ متسجلة — الذكاء الاصطناعي بيميز صوتك في الميتينج' : 'سجّل صوتك مرة واحدة للتيست والتعرف عليك في الاجتماعات'}</div></div>
+      <button class="btn small ${hasVp ? '' : 'dark'}" type="button" id="profVp">${hasVp ? 'اختبار / تحديث' : 'سجّل صوتك'}</button>
+    </div>`, (dlg, close) => {
+    dlg.querySelector('#profVp').onclick = () => { close(); openVoicePrintModal(); };
+  });
+}
+
 async function openMeetingModal() {
   if (!S.data) return;
   if (MT.draft) return showMeetingDraft(MT.draft);
@@ -56,12 +214,11 @@ async function openMeetingModal() {
   const sel = new Set([meEmail]);
   const readySet = new Set((S.data.voiceSamplesReady || []).map((x) => String(x).toLowerCase()));
   const guestSel = new Set(); const customGuests = [];
-  let title = ''; let projId = ''; let mixOnline = false; let calNote = ''; let calChecked = false; let vpState = ''; let gName = ''; let gDept = 'Marketing';
+  let title = ''; let projId = ''; let mixOnline = false; let calNote = ''; let calChecked = false; let gName = ''; let gDept = 'Marketing';
 
   const draw = (dlg, close) => {
     const hasMyVp = readySet.has(meEmail);
     const allGuests = MT_GUESTS.concat(customGuests);
-    const first = cleanName((S.data.me || {}).name || '').split(' ')[0] || 'أنا';
     dlg.querySelector('#mtBody').innerHTML = `
       ${calNote ? `<div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12px;padding:7px 10px">📅 ${esc(calNote)}</div>` : ''}
       <div class="grid g2" style="gap:8px">
@@ -72,20 +229,27 @@ async function openMeetingModal() {
         <input class="field" id="mtTitle" value="${esc(title)}" placeholder="e.g. SeaPerch weekly sync" dir="auto"></label>
       <label class="stack" style="gap:6px"><span class="label">Main project <span class="muted" style="font-weight:400">· optional</span></span>
         <select class="field" id="mtProj"><option value="">Mixed / Auto-detect</option>${leaf.map((p) => `<option value="${esc(p.id)}" ${String(projId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
-      <div class="stack" style="gap:6px"><div class="between"><span class="label">PMO Team in meeting <span class="muted" style="font-weight:400">· 🎤 = voice print</span></span>
-        <button type="button" class="btn link" id="mtVp" style="font-size:12px">${vpState || (hasMyVp ? '✓ Update voice print (optional)' : '🎤 Voice print (optional · 9s)')}</button></div>
-        ${vpState ? `<div class="note" style="background:var(--paper);font-size:12px;padding:7px 10px" dir="rtl">اتكلم أي كلام طبيعي 9 ثواني، أو اقرا الجملة دي: <b>"أهلاً، أنا ${esc(first)} من فريق GIE، بنراجع النهارده التاسكات والـ deadline."</b></div>` : ''}
-        <div class="chips">${users.map((u) => {
-          const em = String(u.email).toLowerCase();
-          return `<button type="button" class="chip${sel.has(em) ? ' on' : ''}" data-mtwho="${esc(em)}">${readySet.has(em) ? '🎤 ' : ''}${esc(cleanName(u.name))}</button>`;
-        }).join('')}</div></div>
-      <div class="stack" style="gap:6px"><span class="label">External guests (Marketing / Art / IT) <span class="muted" style="font-weight:400">· optional</span></span>
-        <div class="chips">${allGuests.map((g, idx) => {
-          const k = g.name + '|' + g.dept;
-          return `<button type="button" class="chip${guestSel.has(k) ? ' on' : ''}" data-mtg="${idx}">${esc(g.name)} · ${esc(g.dept)}</button>`;
-        }).join('')}</div>
-        <div class="row" style="gap:6px"><input class="field" id="mtGn" value="${esc(gName)}" placeholder="Add guest name" style="min-height:34px;flex:1" dir="auto"><input class="field" id="mtGd" value="${esc(gDept)}" placeholder="Dept (e.g. Media)" style="min-height:34px;width:120px"><button class="btn small" type="button" id="mtGadd">+ Add</button></div>
+      <div class="vp-card">
+        <div>
+          <b style="font-size:13px">🎤 بصمة صوتي (لتمييز صوتك)</b>
+          <div class="muted" style="font-size:12px" dir="rtl">${hasMyVp ? '✓ بصمتك متسجلة وجاهزة' : 'سجّل صوتك مرة واحدة قبل الاجتماع'}</div>
+        </div>
+        <button type="button" class="btn small ${hasMyVp ? '' : 'dark'}" id="mtVp">${hasMyVp ? 'تحديث / تيست' : 'تسجيل صوتي'}</button>
       </div>
+      <details class="mt-fold">
+        <summary><span>Optional · تحديد الحضور أو ضيوف (Marketing / Art / IT)</span><span>▾</span></summary>
+        <div class="stack" style="gap:10px;padding-top:10px">
+          <div class="chips">${users.map((u) => {
+            const em = String(u.email).toLowerCase();
+            return `<button type="button" class="chip${sel.has(em) ? ' on' : ''}" data-mtwho="${esc(em)}">${readySet.has(em) ? '🎤 ' : ''}${esc(cleanName(u.name))}</button>`;
+          }).join('')}</div>
+          <div class="chips">${allGuests.map((g, idx) => {
+            const k = g.name + '|' + g.dept;
+            return `<button type="button" class="chip${guestSel.has(k) ? ' on' : ''}" data-mtg="${idx}">${esc(g.name)} · ${esc(g.dept)}</button>`;
+          }).join('')}</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap"><input class="field" id="mtGn" value="${esc(gName)}" placeholder="Add guest name" style="min-height:34px;flex:1;min-width:120px" dir="auto"><input class="field" id="mtGd" value="${esc(gDept)}" placeholder="Dept" style="min-height:34px;width:105px"><button class="btn small" type="button" id="mtGadd">+ Add</button></div>
+        </div>
+      </details>
       <div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12.5px" dir="rtl">
         ${isCoordinatorOnly() ? 'الملخص والتاسكات اللي تخصك بس بيوصلولك للمراجعة الأول — تقدر تعدّل أو تتجاهل المحضر قبل ما ينزل في تاسكاتك.' : 'الملخص والتاسكات المقترحة بيوصلولك <b>إنت كمسودة للمراجعة الأول</b> — ولما تعتمدها بتتحفظ في تابة <b>Meetings</b> وتتبعت للتيم للموافقة.'}
       </div>
@@ -100,28 +264,7 @@ async function openMeetingModal() {
     dlg.querySelectorAll('[data-mtwho]').forEach((b) => (b.onclick = () => {
       const em = b.dataset.mtwho; if (sel.has(em)) sel.delete(em); else sel.add(em); draw(dlg, close);
     }));
-    dlg.querySelector('#mtVp').onclick = async () => {
-      if (vpState) return;
-      try {
-        if (window.pulse && window.pulse.micAccess) { const ok = await window.pulse.micAccess(); if (!ok) return toast('Microphone permission needed'); }
-        const st = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
-        const rec = mime ? new MediaRecorder(st, { mimeType: mime }) : new MediaRecorder(st);
-        const ch = []; rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) ch.push(e.data); };
-        vpState = '🔴 Recording 9s — speak freely…'; draw(dlg, close);
-        rec.start();
-        await new Promise((r) => setTimeout(r, 9000));
-        await new Promise((r) => { rec.onstop = r; rec.stop(); });
-        st.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(ch, { type: mime || 'audio/webm' });
-        const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
-        vpState = 'Saving…'; draw(dlg, close);
-        await call('saveVoiceSample', { audioBase64: b64, mimeType: blob.type || mime || 'audio/webm' });
-        readySet.add(meEmail);
-        if (S.data.voiceSamplesReady && !S.data.voiceSamplesReady.includes(meEmail)) S.data.voiceSamplesReady.push(meEmail);
-        vpState = ''; toast('✓ Voice print saved — AI can recognize your voice now'); draw(dlg, close);
-      } catch (e) { vpState = ''; toast('Voice print failed: ' + (e.message || e)); draw(dlg, close); }
-    };
+    dlg.querySelector('#mtVp').onclick = () => { close(); openVoicePrintModal(() => openMeetingModal()); };
     dlg.querySelector('#mtStart').onclick = async () => {
       const guests = allGuests.filter((g) => guestSel.has(g.name + '|' + g.dept));
       close();
@@ -156,6 +299,7 @@ async function startMeetingRecording(opts) {
           MT.sysStream = sys;
           const Ctx = window.AudioContext || window.webkitAudioContext;
           const ctx = new Ctx(); MT.ctx = ctx;
+          if (ctx.state === 'suspended') await ctx.resume();
           const dest = ctx.createMediaStreamDestination();
           ctx.createMediaStreamSource(mic).connect(dest);
           ctx.createMediaStreamSource(sys).connect(dest);
@@ -165,9 +309,10 @@ async function startMeetingRecording(opts) {
     }
 
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
-    MT.mime = mime || 'audio/webm';
+    MT.mime = cleanAudioMime(mime || 'audio/webm');
     MT.chunks = []; MT.paused = false; MT.t0 = Date.now(); MT.opts = opts;
-    const rec = mime ? new MediaRecorder(recordStream, { mimeType: mime }) : new MediaRecorder(recordStream);
+    const recOpts = Object.assign({ audioBitsPerSecond: 24000 }, mime ? { mimeType: mime } : {});
+    const rec = new MediaRecorder(recordStream, recOpts);
     rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) MT.chunks.push(e.data); };
     rec.start(1000);
     MT.rec = rec;
@@ -224,10 +369,10 @@ function showMeetingRecording() {
       const opts = MT.opts || {};
       stopMeetingStreams(); MT.chunks = [];
       if (blob.size < 1200) { modal.onClose = null; close(); return toast('Recording was too short'); }
-      if (blob.size > 16 * 1024 * 1024) { modal.onClose = null; close(); return toast('Recording exceeds 16 MB limit — keep meetings concise'); }
+      if (blob.size > 12 * 1024 * 1024) { modal.onClose = null; close(); return toast('Recording exceeds 12 MB limit — keep meetings under ~60 min'); }
       const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
       try {
-        const result = await call('analyzeMeeting', { audioBase64: b64, mimeType: blob.type || MT.mime, attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: opts.title || '' });
+        const result = await call('analyzeMeeting', { audioBase64: b64, mimeType: cleanAudioMime(blob.type || MT.mime), attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: opts.title || '' });
         result._meta = { title: opts.title || 'Team meeting', projectId: opts.projId || '', attendees: opts.attendees || [], guests: opts.guests || [] };
         MT.draft = result;
         modal.onClose = null; close();
@@ -352,8 +497,9 @@ function meetingHtmlDoc(m) {
 function renderMeetings() {
   const list = (S.data && S.data.meetingsLog) || [];
   $('#titlebar').innerHTML = `<div><p>Saved meeting minutes, decisions &amp; commitments · ملخصات الاجتماعات</p><h1>Meetings</h1></div>
-    <button class="btn light" type="button" id="btnNewMt">🎙️ Record meeting</button>`;
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn ghost" type="button" id="btnMtVp">🎤 My voice print</button><button class="btn light" type="button" id="btnNewMt">🎙️ Record meeting</button></div>`;
   $('#btnNewMt').onclick = openMeetingModal;
+  $('#btnMtVp').onclick = () => openVoicePrintModal(() => render());
   if (!list.length) {
     $('#view').innerHTML = '<div class="card empty">No saved meetings yet. Tap 🎙️ Meeting to record one.<span class="ar" dir="rtl">لسه مفيش اجتماعات محفوظة.. ابدأ اجتماع جديد من زرار المايك.</span></div>';
     return;

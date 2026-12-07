@@ -24,7 +24,7 @@ const TABS = {
   // extra hours a person worked (logged by them, approved by the head of PMO) -> a balance they can take back as overtime leave
   ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt'],
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
-  VoiceSamples: ['email', 'mime', 'audio', 'updatedAt'],
+  VoiceSamples: ['email', 'mime', 'audio', 'updatedAt', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
   MeetingsLog: ['id', 'title', 'projectId', 'recordedBy', 'recordedAt', 'attendees', 'guests', 'summary', 'decisions', 'statusUpdates', 'actionItems', 'guestCommitments'],
   Settings: ['key', 'value']
 };
@@ -712,17 +712,23 @@ const ACTIONS = {
 
   saveVoiceSample(user, p) {
     const b64 = String((p && p.audioBase64) || '');
-    const mime = String((p && p.mimeType) || 'audio/webm');
-    if (!b64 || b64.length > 180000) throw new Error('voice_sample_invalid_size');
+    const rawMime = String((p && p.mimeType) || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const mime = rawMime === 'audio/x-m4a' ? 'audio/mp4' : (rawMime || 'audio/webm');
+    if (!b64 || b64.length > 350000) throw new Error('voice_sample_invalid_size');
+    const chunks = b64.match(/.{1,45000}/g) || [b64];
+    if (chunks.length > 7) throw new Error('voice_sample_invalid_size');
     const sh = sheet_('VoiceSamples') || ensureTab_('VoiceSamples', TABS.VoiceSamples);
+    if (sh.getLastColumn() < TABS.VoiceSamples.length) sh.getRange(1, 1, 1, TABS.VoiceSamples.length).setValues([TABS.VoiceSamples]);
+    const now = new Date().toISOString();
+    const tail = [chunks[0] || '', now, chunks[1] || '', chunks[2] || '', chunks[3] || '', chunks[4] || '', chunks[5] || '', chunks[6] || ''];
     const rows = sh.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][0]).toLowerCase() === user.email) {
-        sh.getRange(i + 1, 2, 1, 3).setValues([[mime, b64, new Date().toISOString()]]);
+        sh.getRange(i + 1, 2, 1, 9).setValues([[mime].concat(tail)]);
         return true;
       }
     }
-    sh.appendRow([user.email, mime, b64, new Date().toISOString()]);
+    sh.appendRow([user.email, mime].concat(tail));
     return true;
   },
 
@@ -754,17 +760,20 @@ const ACTIONS = {
       + '7. Pick project_id from PROJECTS, size from [easy, medium, hard, veryLarge, grandDay], priority from [do, plan, quick, later].\n'
       + 'Return pure JSON with keys: summary (string), decisions (array of strings), status_updates (array of {who, what}), action_items (array of {assignee_email, assignee_name, project_id, title, desc, size, priority, due}), guest_commitments (array of {who, dept, what, project_id}).';
     const parts = [{ text: prompt }];
-    // Attach saved voice prints (up to 6 attendees) so Gemini recognizes each person's actual voice
+    // Attach saved voice prints (prioritize tagged attendees, then rest of active PMO team up to 8)
     const vs = sheet_('VoiceSamples') ? rows_('VoiceSamples') : [];
-    const targetEmails = att.length ? att : [user.email];
-    vs.filter((r) => targetEmails.indexOf(String(r.email || '').toLowerCase()) >= 0 && r.audio).slice(0, 6).forEach((r) => {
+    const vsSorted = vs.slice().sort((a, b) => (att.indexOf(String(b.email || '').toLowerCase()) >= 0 ? 1 : 0) - (att.indexOf(String(a.email || '').toLowerCase()) >= 0 ? 1 : 0));
+    vsSorted.filter((r) => r.audio).slice(0, 8).forEach((r) => {
       const u = users.find((x) => String(x.email).toLowerCase() === String(r.email).toLowerCase());
       if (!u) return;
+      const fullAudio = [r.audio, r.c1, r.c2, r.c3, r.c4, r.c5, r.c6].map((x) => String(x || '')).join('');
+      const vm = String(r.mime || 'audio/webm').split(';')[0].trim().toLowerCase();
       parts.push({ text: 'Reference voice clip for ' + u.name + ' (' + u.email + '):' });
-      parts.push({ inlineData: { mimeType: String(r.mime || 'audio/webm'), data: String(r.audio) } });
+      parts.push({ inlineData: { mimeType: vm === 'audio/x-m4a' ? 'audio/mp4' : (vm || 'audio/webm'), data: fullAudio } });
     });
+    const mtMime = String((p && p.mimeType) || 'audio/webm').split(';')[0].trim().toLowerCase();
     parts.push({ text: 'Now analyze this full meeting recording:' });
-    parts.push({ inlineData: { mimeType: String((p && p.mimeType) || 'audio/webm'), data: b64 } });
+    parts.push({ inlineData: { mimeType: mtMime === 'audio/x-m4a' ? 'audio/mp4' : (mtMime || 'audio/webm'), data: b64 } });
     const models = textModels_(key).concat(['models/gemini-flash-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 4);
     const body = { contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } };
     let res = null; let code = 0;
@@ -776,8 +785,13 @@ const ACTIONS = {
     if (code !== 200) throw new Error('gemini_error_' + code + ' ' + String(res ? res.getContentText() : '').slice(0, 120));
     const j = JSON.parse(res.getContentText() || '{}');
     const txt = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map((x) => x.text || '').join('');
+    const cleaned = txt.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
     let parsed;
-    try { parsed = JSON.parse(txt); } catch (e) { throw new Error('meeting_parse_failed'); }
+    try { parsed = JSON.parse(cleaned); } catch (e) {
+      const m = cleaned.match(/\{[\s\S]*\}/);
+      if (m) { try { parsed = JSON.parse(m[0]); } catch (e2) { throw new Error('meeting_parse_failed'); } }
+      else throw new Error('meeting_parse_failed');
+    }
     if (!isMgr && Array.isArray(parsed.action_items)) {
       parsed.action_items = parsed.action_items.filter((it) => String(it.assignee_email || '').toLowerCase() === user.email);
     }

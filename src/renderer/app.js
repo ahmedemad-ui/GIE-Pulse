@@ -228,6 +228,10 @@ function showApp() {
   $('#meName').textContent = me.name || me.email;
   $('#meRole').textContent = me.roles.includes('superadmin') && !S.viewAs ? 'Super admin' : roleTitle(me);
   $('#meAvatar').innerHTML = avatar(me);
+  const openProf = () => (typeof openProfileModal === 'function' ? openProfileModal() : null);
+  const whoEl = $('.me .who');
+  if (whoEl) { whoEl.style.cursor = 'pointer'; whoEl.title = 'My profile & voice print'; whoEl.onclick = openProf; }
+  $('#meAvatar').style.cursor = 'pointer'; $('#meAvatar').title = 'My profile & voice print'; $('#meAvatar').onclick = openProf;
   viewAsBar();
   render();
   if (typeof voiceButton === 'function') voiceButton();

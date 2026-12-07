@@ -1,6 +1,6 @@
 // GIE Pulse — main process
 // Splash first, main window loads hidden, then fades in. Single instance. Auto-update.
-const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences, globalShortcut, Tray, Menu, Notification, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, systemPreferences, globalShortcut, Tray, Menu, Notification, nativeImage, session, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const google = require('./google');
@@ -224,6 +224,15 @@ app.on('before-quit', () => { quitting = true; }); // Cmd+Q, the Dock's Quit, sh
 app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) { /* ignore */ } });
 
 app.whenReady().then(() => {
+  // Online Meeting mode: let getDisplayMedia capture system/Meet audio + screen loopback on Mac & Windows
+  try {
+    session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {
+      desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
+        if (sources && sources.length) cb({ video: sources[0], audio: 'loopback' });
+        else cb({});
+      }).catch(() => cb({}));
+    });
+  } catch (e) { /* older platform */ }
   voiceShortcut();
   createTray();
   // starts with the computer (hidden in the tray when started that way)
