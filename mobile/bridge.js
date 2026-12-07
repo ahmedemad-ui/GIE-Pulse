@@ -14,6 +14,32 @@
   const jwt = (t) => { try { return JSON.parse(decodeURIComponent(escape(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return {}; } };
   let ready = null;
   const init = () => ready || (ready = GA ? GA.initialize({ clientId: CFG.web_client_id, scopes: CFG.scopes, grantOfflineAccess: false }).catch(() => {}) : Promise.resolve());
+  // Web / iPhone PWA Google Identity Services fallback when Capacitor native GoogleAuth is absent
+  let gisLoad = null;
+  function loadGis() {
+    if (window.google && window.google.accounts) return Promise.resolve();
+    if (gisLoad) return gisLoad;
+    gisLoad = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+      s.onload = res; s.onerror = () => rej(new Error('gis_load_failed')); document.head.appendChild(s);
+    });
+    return gisLoad;
+  }
+  async function webSignIn() {
+    await loadGis();
+    if (!CFG.web_client_id) throw new Error('missing_web_client_id');
+    const accessToken = await new Promise((res, rej) => {
+      const tc = window.google.accounts.oauth2.initTokenClient({
+        client_id: CFG.web_client_id, scope: (CFG.scopes || ['openid', 'email', 'profile']).join(' '),
+        callback: (r) => (r && r.access_token ? res(r.access_token) : rej(new Error((r && r.error) || 'signin_cancelled')))
+      });
+      tc.requestAccessToken({ prompt: T ? '' : 'consent' });
+    });
+    const info = await _fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + accessToken } }).then((r) => r.json());
+    T = { accessToken, idToken: accessToken, email: String(info.email || '').toLowerCase(), name: info.name || info.email, picture: info.picture || '', at: Date.now() };
+    save();
+    return T;
+  }
 
   function take(r) {
     const a = r.authentication || r;
@@ -24,6 +50,10 @@
   let refreshing = null;
   async function fresh() {
     if (!T) throw new Error('not_signed_in');
+    if (!GA) {
+      if (Date.now() - T.at < 45 * 60000) return T;
+      try { return await webSignIn(); } catch (e) { throw Object.assign(new Error('signin_needed'), { auth: true }); }
+    }
     const exp = (jwt(T.idToken).exp || 0) * 1000;
     if (exp - Date.now() > 120000 && Date.now() - T.at < 45 * 60000) return T;
     await init();
@@ -247,11 +277,18 @@
     auth: {
       status: async () => (T && T.idToken ? { signedIn: true, email: T.email, name: T.name, picture: T.picture } : { signedIn: false }),
       signIn: async () => {
+        if (!GA) {
+          await webSignIn();
+          if (!ALLOWED.includes(String(T.email).split('@')[1])) { T = null; save(); throw new Error('domain_not_allowed'); }
+          registerPush().catch(() => {});
+          return { signedIn: true, email: T.email };
+        }
         await init(); const r = await GA.signIn(); take(r);
         if (!ALLOWED.includes(String(T.email).split('@')[1])) { T = null; save(); try { await GA.signOut(); } catch (e) { /* ignore */ } throw new Error('domain_not_allowed'); }
+        registerPush().catch(() => {});
         return { signedIn: true, email: T.email };
       },
-      signOut: async () => { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } T = null; save(); return { signedIn: false }; }
+      signOut: async () => { if (GA) { try { await init(); await GA.signOut(); } catch (e) { /* ignore */ } } T = null; save(); return { signedIn: false }; }
     },
     chatSend: async ({ space, text, thread }) => { const j = await chatFetch('https://chat.googleapis.com/v1/' + space + '/messages' + (thread ? '?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ text }, thread ? { thread: { name: thread } } : {})) }); return { name: j.name }; },
     chatSpaces: async () => { const j = await chatFetch('https://chat.googleapis.com/v1/spaces?pageSize=200'); return (j.spaces || []).map((x) => ({ name: x.name, title: x.displayName || '', type: x.spaceType || x.type || '', last: x.lastActiveTime || '' })); },
@@ -278,7 +315,14 @@
       setMuted: async (v) => { try { localStorage.setItem('gp_ring_muted', v ? '1' : '0'); } catch (e) { /* ignore */ } return !!v; },
       visible: async () => document.visibilityState === 'visible',
       notify: async (n) => {
-        const LN = P.LocalNotifications; if (!LN) return false;
+        const LN = P.LocalNotifications;
+        if (!LN) {
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            new Notification(String(n.title || 'GIE Pulse'), { body: String(n.body || ''), icon: 'icon-192.png' });
+            return true;
+          }
+          return false;
+        }
         try { const q = await LN.checkPermissions(); if (q.display !== 'granted') { const r = await LN.requestPermissions(); if (r.display !== 'granted') return false; } } catch (e) { return false; }
         await LN.schedule({ notifications: [{ id: (Date.now() % 2000000000), title: String(n.title || 'GIE Pulse').slice(0, 120), body: String(n.body || '').slice(0, 240), extra: { ringRef: n.ref || '' }, smallIcon: 'ic_stat_pulse', iconColor: '#C9F26A' }] });
         return true;
@@ -289,6 +333,36 @@
     // the home-screen widget reads these (Android SharedPreferences "CapacitorStorage")
     widgetData: async (d) => { const PR = P.Preferences; if (!PR) return false; await PR.set({ key: 'pulse_widget', value: JSON.stringify(d) }); return true; }
   };
+  // Background push notifications: FCM on Android (Capacitor), Web Push on iPhone/Web PWA
+  let pushReg = false;
+  async function registerPush() {
+    if (pushReg || !T) return; pushReg = true;
+    const PN = P.PushNotifications;
+    if (PN) {
+      try {
+        const perm = await PN.checkPermissions();
+        if (perm.receive !== 'granted') { const r = await PN.requestPermissions(); if (r.receive !== 'granted') return; }
+        PN.addListener('registration', (tok) => { if (tok && tok.value) backend('savePushToken', { kind: 'fcm', token: tok.value }).catch(() => {}); });
+        await PN.register();
+      } catch (e) { /* ignore */ }
+      return;
+    }
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.register('./sw.js');
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
+        if (CFG.vapid_public_key && reg.pushManager && Notification.permission === 'granted') {
+          const pad = '='.repeat((4 - CFG.vapid_public_key.length % 4) % 4);
+          const raw = atob((CFG.vapid_public_key + pad).replace(/-/g, '+').replace(/_/g, '/'));
+          const key = Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+          const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+          if (sub) backend('savePushToken', { kind: 'webpush', token: sub.toJSON() }).catch(() => {});
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+  if (T) setTimeout(() => registerPush().catch(() => {}), 4000);
+
   // the widget's mic button opens the app straight into Pulse Voice (MainActivity calls this)
   window.__pulseVoiceFromWidget = () => { if (window.__pulseOpenVoice) window.__pulseOpenVoice(); else window.__pulseVoicePending = true; };
 

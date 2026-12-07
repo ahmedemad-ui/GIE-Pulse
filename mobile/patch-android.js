@@ -30,10 +30,21 @@ for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
 const styles = path.join(res, 'values', 'styles.xml'); let st = fs.readFileSync(styles, 'utf8');
 st = st.replace(/(<style name="AppTheme.NoActionBar"[^>]*>)/, '$1\n        <item name="android:statusBarColor">#0E1817</item>\n        <item name="android:navigationBarColor">#0E1817</item>');
 fs.writeFileSync(styles, st);
-// Pulse Voice: microphone
+// Pulse Voice: microphone + notifications
 const man = path.join(A, 'app', 'src', 'main', 'AndroidManifest.xml'); let mf = fs.readFileSync(man, 'utf8');
-for (const pm of ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS']) if (!mf.includes(pm)) mf = mf.replace('</manifest>', `    <uses-permission android:name="${pm}" />\n</manifest>`);
+for (const pm of ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.POST_NOTIFICATIONS']) if (!mf.includes(pm)) mf = mf.replace('</manifest>', `    <uses-permission android:name="${pm}" />\n</manifest>`);
 fs.writeFileSync(man, mf);
+// Optional Firebase google-services.json for background FCM push notifications
+if (process.env.GOOGLE_SERVICES_JSON_B64) {
+  try {
+    fs.writeFileSync(path.join(A, 'app', 'google-services.json'), Buffer.from(process.env.GOOGLE_SERVICES_JSON_B64, 'base64'));
+    const ag = fs.readFileSync(g, 'utf8');
+    if (!ag.includes('com.google.gms.google-services')) fs.writeFileSync(g, ag + "\napply plugin: 'com.google.gms.google-services'\n");
+    const rootG = path.join(A, 'build.gradle'); const rg = fs.readFileSync(rootG, 'utf8');
+    if (!rg.includes('com.google.gms:google-services')) fs.writeFileSync(rootG, rg.replace(/dependencies\s*\{/, "dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'"));
+    console.log('Firebase google-services.json configured');
+  } catch (e) { console.log('google-services skip', e.message); }
+}
 console.log('android patched', V, code);
 
 // ---------- home-screen widget: your load + a mic that opens Pulse Voice ----------
