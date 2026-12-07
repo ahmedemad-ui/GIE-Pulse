@@ -751,7 +751,7 @@ const ACTIONS = {
       + (p.projectHint ? 'Main project id hint: ' + p.projectHint + '\n' : '')
       + 'TEAM MEMBERS (PMO Pulse users):\n' + whoList + guestList + '\n\nPROJECTS:\n' + projList + '\n\n'
       + 'INSTRUCTIONS:\n'
-      + '1. MULTI-SPEAKER GROUP AUDIO: Track who is speaking across the whole meeting even when people interrupt, switch topics, or refer back to earlier points. Match voices to the labeled reference voice clips, names mentioned, and [IN MEETING] tags. Voices not matching any PMO voice print are external guests.\n'
+      + '1. MULTI-SPEAKER GROUP AUDIO: Match PMO voices using the labeled reference voice clips and [IN MEETING] tags. If a PMO member is NOT marked [IN MEETING], do NOT assume an unknown speaker is that absent member — only assign to an absent member if someone explicitly assigns a task to them by name. Any voice NOT matching the [IN MEETING] PMO voice clips is one of the EXTERNAL GUESTS below (identify which guest by spoken names and department context like Marketing/Art/IT).\n'
       + '2. EGYPTIAN ARABIC FLUENCY: Understand natural Egyptian Arabic (عامية مصرية), mixed English/Franco PMO terms, side remarks, and context. Write summary and decisions in clear, organized Egyptian Arabic.\n'
       + '3. STRICT FILTER — STORY/CHAT vs REAL TASK: People in Egyptian meetings tell stories ("كان حصل كذا..."), vent, brainstorm loosely ("ممكن نبقى...", "يا ريت لو..."), joke, or give progress updates ("خلصت كذا", "كلمت فلان"). NEVER turn casual talk, storytelling, hypothetical ideas, or past/ongoing STATUS UPDATES into action items! Put past/current progress only into "status_updates".\n'
       + '4. Only extract an "action_item" when there is a CLEAR, AGREED commitment or explicit assignment to a PMO TEAM MEMBER (e.g., "أنا هعمل كذا", "فلان هيتابع كذا", "لازم تبعت كذا يوم...") under the exact assignee_email.\n'
@@ -760,10 +760,12 @@ const ACTIONS = {
       + '7. Pick project_id from PROJECTS, size from [easy, medium, hard, veryLarge, grandDay], priority from [do, plan, quick, later].\n'
       + 'Return pure JSON with keys: summary (string), decisions (array of strings), status_updates (array of {who, what}), action_items (array of {assignee_email, assignee_name, project_id, title, desc, size, priority, due}), guest_commitments (array of {who, dept, what, project_id}).';
     const parts = [{ text: prompt }];
-    // Attach saved voice prints (prioritize tagged attendees, then rest of active PMO team up to 8)
+    // Attach saved voice prints: when Calendar/user tagged >1 attendee, ONLY attach [IN MEETING] attendees so absent members cannot cause false voice matches
     const vs = sheet_('VoiceSamples') ? rows_('VoiceSamples') : [];
-    const vsSorted = vs.slice().sort((a, b) => (att.indexOf(String(b.email || '').toLowerCase()) >= 0 ? 1 : 0) - (att.indexOf(String(a.email || '').toLowerCase()) >= 0 ? 1 : 0));
-    vsSorted.filter((r) => r.audio).slice(0, 8).forEach((r) => {
+    const vsUse = att.length > 1
+      ? vs.filter((r) => att.indexOf(String(r.email || '').toLowerCase()) >= 0 && r.audio)
+      : vs.filter((r) => r.audio);
+    vsUse.slice(0, 8).forEach((r) => {
       const u = users.find((x) => String(x.email).toLowerCase() === String(r.email).toLowerCase());
       if (!u) return;
       const fullAudio = [r.audio, r.c1, r.c2, r.c3, r.c4, r.c5, r.c6].map((x) => String(x || '')).join('');
