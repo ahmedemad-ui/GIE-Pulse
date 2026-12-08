@@ -1222,7 +1222,7 @@ function sendPush_(email, title, body, ref) {
         toks.filter((r) => r[1] === 'fcm').forEach((r) => {
           UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send', {
             method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + at }, muteHttpExceptions: true,
-            payload: JSON.stringify({ message: { token: r[2], notification: { title: String(title || 'GIE Pulse'), body: String(body || '') }, data: { ringRef: String(ref || 'tasks') } } })
+            payload: JSON.stringify({ message: { token: r[2], notification: { title: String(title || 'GIE Pulse'), body: String(body || '') }, android: { priority: 'high' }, data: { ringRef: String(ref || 'tasks') } } })
           });
         });
       }
@@ -1234,6 +1234,17 @@ function sendPush_(email, title, body, ref) {
       try { UrlFetchApp.fetch(hook, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ title: String(title || 'GIE Pulse'), body: String(body || ''), ref: String(ref || 'tasks'), subscriptions: subs }) }); } catch (e) { /* ignore */ }
     }
   }
+}
+function pushSelfTest() {
+  const props = PropertiesService.getScriptProperties();
+  const saRaw = props.getProperty('FCM_SERVICE_ACCOUNT');
+  const hook = props.getProperty('PUSH_WEBHOOK_URL');
+  const sh = sheet_('PushTokens');
+  const rows = sh ? sh.getDataRange().getValues().slice(1) : [];
+  let tokOk = false;
+  if (saRaw) { try { tokOk = !!fcmToken_(JSON.parse(saRaw)); } catch (e) { Logger.log('FCM err: ' + e.message); } }
+  Logger.log('FCM_SERVICE_ACCOUNT=' + (saRaw ? 'SET' : 'MISSING') + ' fcmToken=' + tokOk + ' PUSH_WEBHOOK_URL=' + (hook ? 'SET' : 'MISSING') + ' tokens=' + rows.length);
+  return { fcm: !!saRaw, tokOk, hook: !!hook, tokens: rows.length };
 }
 function ringSince_(email, since) { const st = ringGet_(email); return { seq: st.seq, items: st.items.filter((i) => i.n > since) }; }
 function seenMap_(creator) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('seen_' + String(creator).toLowerCase()) || '{}'); } catch (e) { return {}; } }

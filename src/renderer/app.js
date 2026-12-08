@@ -294,6 +294,7 @@ async function afterVisible() {
   if (d.newTasks && d.newTasks.length) showNewTasks(d.newTasks);
   else call('markSeen').catch(() => {});
   setTimeout(leavePopups, 900);
+  if (typeof mtRestore === 'function') setTimeout(mtRestore, 1400);
   // everything else warms up in the background so clicks later are instant
   if (role() !== 'head') { syncCalendar(true); setInterval(() => syncCalendar(false), 30 * 60 * 1000); }
   if (has('pm') || has('head')) loadDash().then(() => { managerAlerts(); if (S.view === 'department' || S.view === 'project') render(); });

@@ -340,6 +340,13 @@
   };
   // Background push notifications: FCM on Android (Capacitor), Web Push on iPhone/Web PWA
   let pushReg = false;
+  window.__pulseCanAskWebPush = () => !P.PushNotifications && 'serviceWorker' in navigator && typeof Notification !== 'undefined' && Notification.permission === 'default';
+  window.__pulseAskWebPush = async () => {
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
+      pushReg = false; await registerPush();
+    } catch (e) { /* ignore */ }
+  };
   async function registerPush() {
     if (pushReg || !T) return; pushReg = true;
     const PN = P.PushNotifications;

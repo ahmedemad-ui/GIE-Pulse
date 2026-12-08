@@ -3,7 +3,7 @@
    Records audio, asks Gemini to distinguish speakers, separates past status updates from new action items,
    writes literal tasks, and sends a draft ONLY to the manager who recorded it — with Ignore or Approve & Send. */
 
-const MT = { rec: null, chunks: [], segments: [], segTimer: 0, stream: null, sysStream: null, ctx: null, t0: 0, timer: 0, paused: false, busy: false, draft: null, mime: '' };
+const MT = { rec: null, chunks: [], segments: [], segTimer: 0, stream: null, sysStream: null, ctx: null, t0: 0, timer: 0, paused: false, busy: false, draft: null, mime: '', wake: null, active: false };
 const MT_GUESTS = [
   { name: 'Sondos', dept: 'Marketing' },
   { name: 'Youssef', dept: 'Marketing' },
@@ -11,6 +11,39 @@ const MT_GUESTS = [
   { name: 'Abdelrahman', dept: 'IT' },
   { name: 'Kholoud', dept: 'IT' }
 ];
+const mtDraftKey = () => 'gp_mt_draft_' + String(((S.realMe || (S.data && S.data.me) || {}).email) || 'me').toLowerCase();
+function mtSaveDraft(d) { MT.draft = d; try { if (d) localStorage.setItem(mtDraftKey(), JSON.stringify(d)); else localStorage.removeItem(mtDraftKey()); } catch (e) {} }
+function mtLoadDraft() { if (MT.draft) return MT.draft; try { const d = JSON.parse(localStorage.getItem(mtDraftKey()) || 'null'); if (d) MT.draft = d; return d; } catch (e) { return null; } }
+async function mtWake(on) {
+  MT.active = !!on;
+  if (!on) { try { if (MT.wake) await MT.wake.release(); } catch (e) {} MT.wake = null; return; }
+  if (navigator.wakeLock && !MT.wake) { try { MT.wake = await navigator.wakeLock.request('screen'); MT.wake.addEventListener('release', () => { MT.wake = null; }); } catch (e) {} }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && MT.active) mtWake(true); });
+function mtDb() {
+  return new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('no_idb'));
+    const req = indexedDB.open('gp_meeting_db', 1);
+    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('pend')) req.result.createObjectStore('pend'); };
+    req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error);
+  });
+}
+async function mtSavePending(data) { try { const db = await mtDb(); const tx = db.transaction('pend', 'readwrite'); tx.objectStore('pend').put(data, mtDraftKey()); } catch (e) {} }
+async function mtGetPending() { try { const db = await mtDb(); return await new Promise((res) => { const r = db.transaction('pend', 'readonly').objectStore('pend').get(mtDraftKey()); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
+async function mtClearPending() { try { const db = await mtDb(); db.transaction('pend', 'readwrite').objectStore('pend').delete(mtDraftKey()); } catch (e) {} }
+function mtRestore() {
+  if (!S.data) return;
+  const d = mtLoadDraft();
+  if (d) {
+    if (typeof nPush === 'function') nPush({ key: 'mt_draft_' + (d._at || '1'), icon: '🎙️', title: 'ملخص الميتينج جاهز للمراجعة', sub: (d.action_items || []).length + ' تاسك مقترحة · راجع واعتمد أو تجاهل', go: 'مراجعة', tone: 'gold', stay: 300000, action: () => showMeetingDraft(d) });
+    return;
+  }
+  mtGetPending().then((p) => {
+    if (p && p.segs && p.segs.length && typeof nPush === 'function') {
+      nPush({ key: 'mt_pend_' + (p.at || '1'), icon: '🎙️', title: 'في تسجيل ميتينج لسه متلخصش', sub: 'اضغط هنا عشان نكمل تلخيصه من غير ما يضيع', go: 'تلخيص', tone: 'gold', stay: 300000, action: () => mtProcessPending(p) });
+    }
+  });
+}
 
 function mtButton() {
   if (!S.data) { const old = $('#mtBtn'); if (old) old.remove(); return; }
@@ -227,8 +260,20 @@ function openProfileModal() {
 
 async function openMeetingModal() {
   if (!S.data) return;
-  if (MT.draft) return showMeetingDraft(MT.draft);
+  if (mtLoadDraft()) return showMeetingDraft(MT.draft);
   if (MT.rec && MT.rec.state !== 'inactive') return showMeetingRecording();
+  const pend = await mtGetPending();
+  if (pend && pend.segs && pend.segs.length) {
+    return modal(`<h2>🎙️ Unfinished Meeting Summary</h2>
+      <p class="muted" style="margin:0;font-size:13px" dir="rtl">في تسجيل ميتينج محفوظ على جهازك لسه متلخصش (بسبب قفل الشاشة أو انقطاع النت).</p>
+      <div class="row" style="gap:8px;justify-content:space-between;margin-top:8px">
+        <button class="btn" type="button" id="mtPendDrop" style="color:var(--over-t)">تجاهل ومسح</button>
+        <button class="btn dark" type="button" id="mtPendGo" style="flex:1;min-height:44px">🔄 استكمال التلخيص دلوقتي</button>
+      </div>`, (dlg, close) => {
+      dlg.querySelector('#mtPendDrop').onclick = async () => { await mtClearPending(); close(); openMeetingModal(); };
+      dlg.querySelector('#mtPendGo').onclick = () => { close(); mtProcessPending(pend); };
+    });
+  }
 
   const users = (S.data.users || []).filter((u) => !/\.demo@/.test(u.email));
   const leaf = (S.data.projects || []).filter((p) => !(S.data.projects || []).some((c) => String(c.parent) === String(p.id)));
@@ -245,10 +290,10 @@ async function openMeetingModal() {
     const guestCount = guestSel.size;
     dlg.querySelector('#mtBody').innerHTML = `
       ${calNote ? `<div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12px;padding:7px 10px">📅 ${esc(calNote)}</div>` : ''}
-      <div class="grid g2" style="gap:8px">
+      ${document.documentElement.classList.contains('mobile') ? '' : `<div class="grid g2" style="gap:8px">
         <button type="button" class="mt-mode${!mixOnline ? ' on' : ''}" data-mtm="0"><b>🏢 Offline Meeting</b><span>قاعة / مكتب · مايك الجهاز</span></button>
         <button type="button" class="mt-mode${mixOnline ? ' on' : ''}" data-mtm="1"><b>💻 Online Meeting</b><span>Meet / Zoom · صوت الاجتماع + المايك</span></button>
-      </div>
+      </div>`}
       <label class="stack" style="gap:6px"><span class="label">Meeting topic <span class="muted" style="font-weight:400">· optional</span></span>
         <input class="field" id="mtTitle" value="${esc(title)}" placeholder="e.g. SeaPerch weekly sync" dir="auto"></label>
       <label class="stack" style="gap:6px"><span class="label">Main project <span class="muted" style="font-weight:400">· optional</span></span>
@@ -345,7 +390,7 @@ async function startMeetingRecording(opts) {
       MT.rec = r;
     };
     spawnRec();
-    // For 1.5-2h+ meetings: rotate cleanly into valid audio segments every 18 minutes (24 kbps -> ~3.2 MB/segment, optimal for Gemini speech diarization)
+    // For 1.5-2h+ meetings: rotate cleanly into valid audio segments every 10 minutes (24 kbps -> ~1.8 MB/segment, faster Gemini analysis)
     clearInterval(MT.segTimer);
     MT.segTimer = setInterval(async () => {
       if (!MT.rec || MT.rec.state !== 'recording') return;
@@ -356,7 +401,8 @@ async function startMeetingRecording(opts) {
         MT.chunks = [];
       }
       if (MT.stream) spawnRec();
-    }, 18 * 60 * 1000);
+    }, 10 * 60 * 1000);
+    mtWake(true);
     const btn = $('#mtBtn'); if (btn) btn.classList.add('live');
     showMeetingRecording();
   } catch (e) {
@@ -368,6 +414,7 @@ async function startMeetingRecording(opts) {
 function stopMeetingStreams() {
   clearInterval(MT.timer); MT.timer = 0;
   clearInterval(MT.segTimer); MT.segTimer = 0;
+  mtWake(false);
   try { if (MT.stream) MT.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (MT.sysStream) MT.sysStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (MT.ctx) MT.ctx.close().catch(() => {}); } catch (e) {}
@@ -413,43 +460,62 @@ function showMeetingRecording() {
       stopMeetingStreams(); MT.chunks = []; MT.segments = [];
       const totalSize = segs.reduce((a, b) => a + b.size, 0);
       if (totalSize < 1200) { modal.onClose = null; close(); return toast('Recording was too short'); }
-      const toB64 = (bl) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(bl); });
-      try {
-        let result;
-        if (segs.length === 1 && segs[0].size <= 13 * 1024 * 1024) {
-          const b64 = await toB64(segs[0]);
-          result = await call('analyzeMeeting', { audioBase64: b64, mimeType: cleanAudioMime(segs[0].type || MT.mime), attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: opts.title || '' });
-        } else {
-          const merged = { speakers_heard: [], absent_invited: [], summary: [], decisions: [], status_updates: [], action_items: [], guest_commitments: [] };
-          for (let i = 0; i < segs.length; i++) {
-            const bl = segs[i]; if (bl.size < 800 || bl.size > 14 * 1024 * 1024) continue;
-            dlg.querySelector('#mtStop').textContent = 'Analyzing part ' + (i + 1) + '/' + segs.length + '…';
-            const part = await call('analyzeMeeting', { audioBase64: await toB64(bl), mimeType: cleanAudioMime(bl.type || MT.mime), attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: (opts.title || 'Meeting') + ' (Part ' + (i + 1) + '/' + segs.length + ')' });
-            if (Array.isArray(part.speakers_heard)) merged.speakers_heard.push(...part.speakers_heard);
-            if (Array.isArray(part.absent_invited)) merged.absent_invited.push(...part.absent_invited);
-            if (part.summary) merged.summary.push(part.summary);
-            if (Array.isArray(part.decisions)) merged.decisions.push(...part.decisions);
-            if (Array.isArray(part.status_updates)) merged.status_updates.push(...part.status_updates);
-            if (Array.isArray(part.action_items)) merged.action_items.push(...part.action_items);
-            if (Array.isArray(part.guest_commitments)) merged.guest_commitments.push(...part.guest_commitments);
-          }
-          const seenSp = new Set();
-          const uniqSp = merged.speakers_heard.filter((s) => { const k = String((s && (s.email || s.name)) || '').toLowerCase(); if (!k || seenSp.has(k)) return false; seenSp.add(k); return true; });
-          const uniqAbs = [...new Set(merged.absent_invited)].filter((n) => !uniqSp.some((s) => String(s.name || '').toLowerCase() === String(n || '').toLowerCase()));
-          result = { speakers_heard: uniqSp, absent_invited: uniqAbs, summary: merged.summary.join(' — '), decisions: merged.decisions, status_updates: merged.status_updates, action_items: merged.action_items, guest_commitments: merged.guest_commitments };
-        }
-        result._meta = { title: opts.title || 'Team meeting', projectId: opts.projId || '', attendees: opts.attendees || [], guests: opts.guests || [] };
-        MT.draft = result;
-        modal.onClose = null; close();
-        if (typeof rgSound === 'function') rgSound();
-        if (typeof nPush === 'function') nPush({ key: 'mt' + Date.now(), icon: '🎙️', title: 'ملخص الميتينج جاهز للمراجعة', sub: (result.action_items || []).length + ' تاسك مقترحة · راجع واعتمد أو تجاهل', go: 'مراجعة', tone: 'gold', stay: 120000, action: () => showMeetingDraft(MT.draft) });
-        showMeetingDraft(MT.draft);
-      } catch (e) {
-        modal.onClose = null; close();
-        toast('Meeting analysis failed: ' + (e.message || e));
-      }
+      const pend = { segs, mime: MT.mime, opts, at: Date.now() };
+      await mtSavePending(pend);
+      modal.onClose = null; close();
+      await mtProcessPending(pend);
     };
   });
+}
+
+async function mtProcessPending(pend) {
+  const segs = pend.segs || []; const opts = pend.opts || {}; const defMime = pend.mime || 'audio/webm';
+  const toB64 = (bl) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(bl); });
+  mtWake(true);
+  let statusEl = null;
+  const closeWait = modal(`<h2>⏳ Analyzing meeting…</h2>
+    <p class="muted" style="margin:0;font-size:13px" dir="rtl">بنلخّص الاجتماع ونفرّق التاسكات… خلي الشاشة مفتوحة لحظات (لو قفلت، التسجيل محفوظ وهيكمل).</p>
+    <div class="card" style="text-align:center;padding:24px;background:var(--paper)"><div id="mtAnaSt" style="font-weight:700">Uploading &amp; analyzing audio…</div></div>`);
+  statusEl = $('#mtAnaSt');
+  try {
+    let result;
+    if (segs.length === 1 && segs[0].size <= 13 * 1024 * 1024) {
+      const b64 = await toB64(segs[0]);
+      result = await call('analyzeMeeting', { audioBase64: b64, mimeType: cleanAudioMime(segs[0].type || defMime), attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: opts.title || '' });
+    } else {
+      const merged = { speakers_heard: [], absent_invited: [], summary: [], decisions: [], status_updates: [], action_items: [], guest_commitments: [] };
+      for (let i = 0; i < segs.length; i++) {
+        const bl = segs[i]; if (bl.size < 800 || bl.size > 14 * 1024 * 1024) continue;
+        if (statusEl) statusEl.textContent = 'Analyzing part ' + (i + 1) + '/' + segs.length + '…';
+        const part = await call('analyzeMeeting', { audioBase64: await toB64(bl), mimeType: cleanAudioMime(bl.type || defMime), attendees: opts.attendees || [], guests: opts.guests || [], projectHint: opts.projId || '', title: (opts.title || 'Meeting') + ' (Part ' + (i + 1) + '/' + segs.length + ')' });
+        if (Array.isArray(part.speakers_heard)) merged.speakers_heard.push(...part.speakers_heard);
+        if (Array.isArray(part.absent_invited)) merged.absent_invited.push(...part.absent_invited);
+        if (part.summary) merged.summary.push(part.summary);
+        if (Array.isArray(part.decisions)) merged.decisions.push(...part.decisions);
+        if (Array.isArray(part.status_updates)) merged.status_updates.push(...part.status_updates);
+        if (Array.isArray(part.action_items)) merged.action_items.push(...part.action_items);
+        if (Array.isArray(part.guest_commitments)) merged.guest_commitments.push(...part.guest_commitments);
+      }
+      const seenSp = new Set();
+      const uniqSp = merged.speakers_heard.filter((s) => { const k = String((s && (s.email || s.name)) || '').toLowerCase(); if (!k || seenSp.has(k)) return false; seenSp.add(k); return true; });
+      const uniqAbs = [...new Set(merged.absent_invited)].filter((n) => !uniqSp.some((s) => String(s.name || '').toLowerCase() === String(n || '').toLowerCase()));
+      result = { speakers_heard: uniqSp, absent_invited: uniqAbs, summary: merged.summary.join(' — '), decisions: merged.decisions, status_updates: merged.status_updates, action_items: merged.action_items, guest_commitments: merged.guest_commitments };
+    }
+    result._meta = { title: opts.title || 'Team meeting', projectId: opts.projId || '', attendees: opts.attendees || [], guests: opts.guests || [] };
+    result._at = Date.now();
+    await mtClearPending();
+    mtSaveDraft(result);
+    closeWait();
+    if (typeof rgSound === 'function') rgSound();
+    if (typeof nPush === 'function') nPush({ key: 'mt' + Date.now(), icon: '🎙️', title: 'ملخص الميتينج جاهز للمراجعة', sub: (result.action_items || []).length + ' تاسك مقترحة · راجع واعتمد أو تجاهل', go: 'مراجعة', tone: 'gold', stay: 300000, action: () => showMeetingDraft(MT.draft) });
+    showMeetingDraft(MT.draft);
+  } catch (e) {
+    closeWait();
+    if (typeof nPush === 'function') nPush({ key: 'mt_err_' + Date.now(), icon: '⚠️', title: 'فشل تلخيص الميتينج — التسجيل لسه محفوظ', sub: 'اضغط هنا لما النت يظبط عشان نكمل التلخيص', go: 'إعادة المحاولة', tone: 'gold', stay: 300000, action: () => mtProcessPending(pend) });
+    toast('Meeting analysis failed (saved locally): ' + (e.message || e));
+  } finally {
+    mtWake(false);
+  }
 }
 
 function showMeetingDraft(draft) {
@@ -519,7 +585,7 @@ function showMeetingDraft(draft) {
     dlg.querySelectorAll('[data-mts]').forEach((el) => (el.onchange = () => { items[Number(el.dataset.mts)].size = el.value; }));
     dlg.querySelectorAll('[data-mtq]').forEach((el) => (el.onchange = () => { items[Number(el.dataset.mtq)].priority = el.value; }));
 
-    dlg.querySelector('#mtIgnore').onclick = () => { MT.draft = null; close(); toast('Meeting ignored — nothing sent'); };
+    dlg.querySelector('#mtIgnore').onclick = () => { mtSaveDraft(null); close(); toast('Meeting ignored — nothing sent'); };
     dlg.querySelector('#mtApprove').onclick = async () => {
       const chosen = items.filter((x) => x.on && String(x.title || '').trim() && x.assignee_email && x.project_id);
       dlg.querySelector('#mtApprove').disabled = true;
@@ -530,7 +596,7 @@ function showMeetingDraft(draft) {
           summary: draft.summary || '', decisions: draft.decisions || [], status_updates: updates, guest_commitments: guests,
           tasks: chosen.map((x) => ({ projectId: x.project_id, title: String(x.title).trim(), size: x.size || 'medium', hours: S.data.settings.sizes[x.size] || 3, assignee: x.assignee_email, due: x.due || '', desc: String(x.desc || '').trim(), attachments: [], priority: x.priority || 'plan' }))
         });
-        MT.draft = null; close();
+        mtSaveDraft(null); close();
         toast('Meeting saved' + (chosen.length ? ' · ' + chosen.length + ' task(s) sent' : ''));
         await refresh();
       } catch (e) {
