@@ -1188,9 +1188,8 @@ const VTOOLS = {
       const paras = [
         `You are invited to <b>${esc(p.title)}</b>.`,
         `<b>When:</b> ${esc(p.whenText)} (Cairo time)`,
-        p.mode === 'online' && ev.meetLink
-          ? `<b>Join online (Google Meet):</b> <a href="${esc(ev.meetLink)}">${esc(ev.meetLink)}</a>`
-          : `<b>Location:</b> ${esc(p.location)}`,
+        p.mode !== 'online' && p.location ? `<b>Location:</b> ${esc(p.location)}` : '',
+        ev.meetLink ? `<b>Join online (Google Meet):</b> <a href="${esc(ev.meetLink)}">${esc(ev.meetLink)}</a>` : '',
         ev.htmlLink ? `<a href="${esc(ev.htmlLink)}">Open in Google Calendar</a>` : ''
       ].filter(Boolean);
       let emailed = 0;

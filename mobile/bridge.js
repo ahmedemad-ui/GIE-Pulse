@@ -152,9 +152,8 @@
       end: { dateTime: endIso, timeZone: 'Africa/Cairo' },
       attendees: attList.map((email) => ({ email }))
     };
-    if (online) {
-      body.conferenceData = { createRequest: { requestId: 'gp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
-    } else if (locText) {
+    body.conferenceData = { createRequest: { requestId: 'gp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+    if (!online && locText) {
       body.location = locText;
     }
     const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(targetCalId) + '/events?conferenceDataVersion=1&sendUpdates=all', {
