@@ -28,7 +28,7 @@ function renderReports() {
       <p style="margin:0;line-height:1.55;color:var(--ink-2)">One clear PDF: the whole team on one table, then each person — load (hours of hours available), projects and tasks, % done and a short summary. Every person also gets an email with their own week. It goes automatically; send it now if you need it earlier or want to try it.</p>
       <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now to ${esc(((S.data.users || []).filter((u) => (u.roles || []).includes('head')).map((u) => cleanName(u.name).split(' ')[0]).join(' & ')) || 'Head of PMO')}</button></div></section>` : ''}
     <section class="card float stack previewcard"><div class="between"><span class="label">Live preview</span><span class="row" style="gap:8px"><button class="btn small" type="button" id="rPreview">Refresh</button></span></div>
-      ${R.preview ? `<div class="pvframe"><iframe title="Report preview" srcdoc="${esc(R.preview)}"></iframe></div>`
+      ${R.preview ? `<div class="pvframe"><div class="pvwrap"><iframe title="Report preview" scrolling="no" srcdoc="${esc(R.preview)}"></iframe></div></div>`
         : `<div class="pvframe empty"><div class="pvghost"><i></i><i></i><i></i><i></i><i></i></div><p>${R.scope === 'person' && !R.targets.length ? 'Pick at least one person to see the report.' : 'Preparing the preview…'}</p></div>`}
       <p class="muted" style="margin:0;font-size:12px">No rankings and no hashtags in reports — people are listed by role and name, with plain words like “Has room” or “Full”.</p></section>
     </div>
@@ -40,6 +40,7 @@ function renderReports() {
   { const box = v.querySelector('.stack[style*="max-height:300px"]'); if (box && R.scroll) box.scrollTop = R.scroll; }
   const rc = $('#rClear'); if (rc) rc.onclick = () => { R.targets = []; again(); };
   // the preview fills itself in (no empty space, no extra click)
+  fitPreview(v.querySelector('.previewcard .pvframe'));
   if (!R.preview && !(R.scope === 'person' && !R.targets.length)) { clearTimeout(S.pvT); S.pvT = setTimeout(() => { if (S.view === 'reports' && !R.preview) makeReport('preview', true); }, 450); }
   $('#rNote').oninput = (e) => { R.note = e.target.value; };
   const ws = async (test) => {
@@ -54,6 +55,19 @@ function renderReports() {
   $('#rPreview').onclick = () => { R.preview = null; makeReport('preview'); };
   $('#rEmail').onclick = () => { const to = String(R.to || '').split(',').map((x) => x.trim()).filter(Boolean); if (!to.length) return toast('Add an email address'); if (to.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) return toast('Check the email address'); R.to = to.join(', '); makeReport('email'); };
 }
+
+function fitPreview(box) {
+  if (!box) return;
+  const wrap = box.querySelector('.pvwrap'); const frame = box.querySelector('iframe');
+  if (!wrap || !frame) return;
+  if (box.clientWidth < 100) { requestAnimationFrame(() => fitPreview(box)); return; }
+  const w = Math.max(200, box.clientWidth - 2);
+  const sc = Math.min(0.68, Math.max(0.25, w / 794));
+  wrap.style.width = Math.round(794 * sc) + 'px';
+  wrap.style.height = Math.round(1123 * sc) + 'px';
+  frame.style.transform = 'scale(' + sc + ')';
+}
+if (!window._pvResize) { window._pvResize = true; window.addEventListener('resize', () => { if (S.view === 'reports') fitPreview(document.querySelector('.previewcard .pvframe')); }); }
 
 async function makeReport(mode, quiet) {
   const R = S.report;
@@ -70,7 +84,7 @@ async function makeReport(mode, quiet) {
     R.preview = html; R.previewing = false;
     // paint only the preview, so typing in the note or the email box is never interrupted
     const box = S.view === 'reports' && document.querySelector('.previewcard .pvframe');
-    if (box) { box.classList.remove('empty'); box.innerHTML = `<iframe title="Report preview" srcdoc="${esc(html)}"></iframe>`; }
+    if (box) { box.classList.remove('empty'); box.innerHTML = `<div class="pvwrap"><iframe title="Report preview" scrolling="no" srcdoc="${esc(html)}"></iframe></div>`; fitPreview(box); }
     return;
   }
   if (mode === 'save') { const res = await window.pulse.reportPdf({ html, fileName, action: 'save' }); if (res && res.saved) toast('Saved: ' + res.saved); return; }

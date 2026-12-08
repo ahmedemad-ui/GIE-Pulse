@@ -244,9 +244,15 @@ function showApp() {
 /* ---------- update bar (top of the window) ---------- */
 function updateBar(state, ver, url) {
   const b = $('#updateBar'); b.hidden = false;
-  if (state === 'manual') { // Mac: download the new .dmg, open it, drag to Applications
+  if (state === 'manual') { // Mac / Android manual download
     b.innerHTML = `<span class="dot"></span><span><b>GIE Pulse ${esc(ver)}</b> is out · <span class="ar" dir="rtl">في نسخة جديدة</span></span><button type="button" id="updNow">Download update</button><button type="button" class="later" id="updLater">Later</button>`;
-    $('#updNow').onclick = () => { window.pulse.downloadUpdate(url); b.innerHTML = '<span class="dot"></span><span>Open the downloaded file and drag GIE Pulse to Applications (Replace). <span class="ar" dir="rtl">افتح الملف واسحب الأبلكيشن لـ Applications.</span></span><button type="button" class="later" id="updLater">OK</button>'; $('#updLater').onclick = () => { b.hidden = true; }; };
+    $('#updNow').onclick = () => {
+      window.pulse.downloadUpdate(url);
+      b.innerHTML = window.Capacitor
+        ? '<span class="dot"></span><span>Open the downloaded APK file to install the update. <span class="ar" dir="rtl">افتح ملف الـ APK اللي نزل عشان تثبت التحديث.</span></span><button type="button" class="later" id="updLater">OK</button>'
+        : '<span class="dot"></span><span>Open the downloaded file and drag GIE Pulse to Applications (Replace). <span class="ar" dir="rtl">افتح الملف واسحب الأبلكيشن لـ Applications.</span></span><button type="button" class="later" id="updLater">OK</button>';
+      $('#updLater').onclick = () => { b.hidden = true; };
+    };
     $('#updLater').onclick = () => { b.hidden = true; };
     return;
   }
@@ -356,6 +362,8 @@ function render() {
   const leaveMode = (S.view === 'leave' || S.view === 'requests') && !extraMode;
   document.body.classList.toggle('mode-leave', leaveMode); // calmer "holiday" look for time off
   document.body.classList.toggle('mode-extra', extraMode); // night-sky + gold for extra hours: it should never look like a leave
+  const tm = document.querySelector('meta[name="theme-color"]');
+  if (tm) tm.setAttribute('content', extraMode ? '#0B1230' : leaveMode ? '#0F2F38' : '#0E1817');
   const col = extraMode ? '#F5C85F' : leaveMode ? '#F6D58E' : S.view === 'tasks' ? toneColor[tone(p)] : '#C9F26A';
   $('#bandEcg').setAttribute('d', leaveMode ? waveD(9, 6) : ecgPath(50, 38, 8, 300));
   document.body.classList.toggle('stale', !!S.dashStale && (S.view === 'department' || S.view === 'project'));

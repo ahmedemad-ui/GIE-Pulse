@@ -48,6 +48,7 @@ fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify(manifest
 
 let html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
 html = html
+  .replace('<html lang="en">', '<html lang="en" style="background:#0E1817">')
   .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' https: data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' https://accounts.google.com; connect-src \'self\' https: wss:; media-src \'self\' blob:; frame-src \'self\' https://accounts.google.com data: about:">')
   .replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n<meta name="apple-mobile-web-app-title" content="GIE Pulse">\n<meta name="theme-color" content="#0E1817">\n<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="icon-192.png">')
   .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n<link rel="stylesheet" href="mobile.css">')

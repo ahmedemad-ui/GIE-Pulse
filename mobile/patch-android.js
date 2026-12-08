@@ -35,18 +35,30 @@ const man = path.join(A, 'app', 'src', 'main', 'AndroidManifest.xml'); let mf = 
 for (const pm of ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.POST_NOTIFICATIONS']) if (!mf.includes(pm)) mf = mf.replace('</manifest>', `    <uses-permission android:name="${pm}" />\n</manifest>`);
 fs.writeFileSync(man, mf);
 // Optional Firebase google-services.json for background FCM push notifications
+let hasFcm = false;
 if (process.env.GOOGLE_SERVICES_JSON_B64) {
   try {
     const rawGs = process.env.GOOGLE_SERVICES_JSON_B64.trim();
-    const gsBuf = rawGs.startsWith('{') ? rawGs : Buffer.from(rawGs, 'base64');
+    const gsBuf = rawGs.startsWith('{') ? Buffer.from(rawGs, 'utf8') : Buffer.from(rawGs, 'base64');
+    const gsObj = JSON.parse(gsBuf.toString('utf8'));
+    if (!gsObj || !gsObj.project_info || !Array.isArray(gsObj.client)) throw new Error('invalid google-services.json');
     fs.writeFileSync(path.join(A, 'app', 'google-services.json'), gsBuf);
     const ag = fs.readFileSync(g, 'utf8');
     if (!ag.includes('com.google.gms.google-services')) fs.writeFileSync(g, ag + "\napply plugin: 'com.google.gms.google-services'\n");
     const rootG = path.join(A, 'build.gradle'); const rg = fs.readFileSync(rootG, 'utf8');
     if (!rg.includes('com.google.gms:google-services')) fs.writeFileSync(rootG, rg.replace(/dependencies\s*\{/, "dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'"));
+    hasFcm = true;
     console.log('Firebase google-services.json configured');
   } catch (e) { console.log('google-services skip', e.message); }
 }
+try {
+  const cfgPath = path.join(__dirname, 'www', 'config.js');
+  if (fs.existsSync(cfgPath)) {
+    const raw = fs.readFileSync(cfgPath, 'utf8').replace(/^window\.PULSE_MOBILE\s*=\s*/, '').replace(/;\s*$/, '');
+    const obj = JSON.parse(raw); obj.has_fcm = hasFcm;
+    fs.writeFileSync(cfgPath, 'window.PULSE_MOBILE = ' + JSON.stringify(obj) + ';\n');
+  }
+} catch (e) { console.log('config has_fcm skip', e.message); }
 console.log('android patched', V, code);
 
 // ---------- home-screen widget: your load + a mic that opens Pulse Voice ----------
@@ -150,6 +162,22 @@ public class MainActivity extends BridgeActivity {
   public void onCreate(Bundle state) {
     super.onCreate(state);
     check(getIntent());
+    try {
+      if (getBridge() != null && getBridge().getWebView() != null) {
+        getBridge().getWebView().addJavascriptInterface(new Object() {
+          @android.webkit.JavascriptInterface
+          public boolean fcmReady() {
+            try {
+              int resId = getResources().getIdentifier("google_app_id", "string", getPackageName());
+              if (resId == 0) return false;
+              return !com.google.firebase.FirebaseApp.getApps(MainActivity.this).isEmpty();
+            } catch (Throwable t) {
+              return false;
+            }
+          }
+        }, "PulseNative");
+      }
+    } catch (Throwable t) { /* ignore */ }
   }
 
   @Override
@@ -210,7 +238,7 @@ console.log('widget added');
     private GoogleSignInAccount gpFreshAccount() {
         try {
             if (googleSignInClient != null) return com.google.android.gms.tasks.Tasks.await(googleSignInClient.silentSignIn(), 20, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (Exception e) { /* use the last account */ }
+        } catch (Throwable e) { /* use the last account */ }
         return GoogleSignIn.getLastSignedInAccount(getContext());
     }
 }

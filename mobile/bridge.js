@@ -89,7 +89,7 @@
       try {
         const res = await fetch(CFG.backend_url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ idToken: t.idToken, action, payload }) });
         const txt = await res.text(); let j; try { j = JSON.parse(txt); } catch (e) { throw Object.assign(new Error('busy'), { retry: true }); }
-        if (!j.ok && /^bad_token|^no_token/.test(j.error || '') && !payload.__again) { T.at = 0; T.idToken = ''; save(); try { await init(); take(await GA.signIn()); } catch (e) { throw Object.assign(new Error('signin_needed'), { auth: true }); } return backend(action, Object.assign({}, payload, { __again: true })); }
+        if (!j.ok && /^bad_token|^no_token/.test(j.error || '') && !payload.__again) { T.at = 0; T.idToken = ''; save(); try { if (GA) { await init(); take(await GA.signIn()); } else { await webSignIn(true); } } catch (e) { throw Object.assign(new Error('signin_needed'), { auth: true }); } return backend(action, Object.assign({}, payload, { __again: true })); }
         if (!j.ok) throw Object.assign(new Error(j.error || 'backend_error'), { retry: /timed out|Service|busy|Exceeded/i.test(j.error || ''), auth: /^bad_token|^no_token|wrong_audience/.test(j.error || '') });
         return j.data;
       } catch (e) { if (safe && i < 2 && (e.retry || e.name === 'TypeError')) { await new Promise((r) => setTimeout(r, 700 * (i + 1) * (i + 1))); continue; } throw e; }
@@ -276,7 +276,7 @@
       if (newer && apk && cbs.manual) cbs.manual({ version: latest, url: apk.browser_download_url });
     } catch (e) { /* offline */ }
   }
-  setTimeout(checkUpdate, 6000);
+  if (GA) setTimeout(checkUpdate, 6000);
 
   window.pulse = {
     auth: {
@@ -345,6 +345,8 @@
     const PN = P.PushNotifications;
     if (PN) {
       try {
+        if (!CFG.has_fcm) return;
+        if (window.PulseNative && typeof window.PulseNative.fcmReady === 'function' && !window.PulseNative.fcmReady()) return;
         const perm = await PN.checkPermissions();
         if (perm.receive !== 'granted') { const r = await PN.requestPermissions(); if (r.receive !== 'granted') return; }
         PN.addListener('registration', (tok) => { if (tok && tok.value) backend('savePushToken', { kind: 'fcm', token: tok.value }).catch(() => {}); });
@@ -366,7 +368,7 @@
       } catch (e) { /* ignore */ }
     }
   }
-  if (T) setTimeout(() => registerPush().catch(() => {}), 4000);
+  if (T) setTimeout(() => registerPush().catch(() => {}), 7500);
 
   // the widget's mic button opens the app straight into Pulse Voice (MainActivity calls this)
   window.__pulseVoiceFromWidget = () => { if (window.__pulseOpenVoice) window.__pulseOpenVoice(); else window.__pulseVoicePending = true; };
