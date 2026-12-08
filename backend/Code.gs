@@ -1611,3 +1611,16 @@ function removeDemo() {
     delete MEMO[tab];
   });
 }
+function resetForLaunch() {
+  removeDemo();
+  ['Tasks', 'TimeRequests', 'ExtraWork', 'EstimateLog', 'Reports', 'Leaves', 'ExtraHours', 'Notifications', 'MeetingsLog'].forEach((tab) => {
+    const sh = sheet_(tab);
+    if (sh && sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
+    delete MEMO[tab];
+  });
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  Object.keys(all).forEach((k) => { if (/^(ring_|seen_)/.test(k)) props.deleteProperty(k); });
+  Logger.log('resetForLaunch completed');
+  return 'ok';
+}
