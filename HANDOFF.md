@@ -304,8 +304,8 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 
 ---
 
-## 0.9.28 (8 Dec 2026 — Local Edits Verified & Ready to Push/Deploy)
-All code edits below are **completed locally and verified** with `npm run check && node --check mobile/bridge.js && node web/build-web.js` (`0.9.28`), and **not yet pushed to `main` / deployed to Apps Script**:
+## 0.9.28 (8 Dec 2026 — Deployed & Live)
+All code edits below are **completed, verified** (`npm run check && node --check mobile/bridge.js && node web/build-web.js`), **deployed to Apps Script (`Version 24`)**, and **live on GitHub Pages Web App (`0.9.28`) & `v0.9.28` Release**:
 
 1. **No-Pressure Coordinator `Done` + `Cancel forever` (`src/renderer/app.js`, `backend/Code.gs`):**
    - Removed **`Took longer`** and **`Send to PM`** button/flow from `taskCard()` so coordinators never feel watched or need PM approval to finish a task. Clicking **`Done`** opens quick hour chips + custom number input and closes the task immediately.
@@ -335,7 +335,10 @@ All code edits below are **completed locally and verified** with `npm run check 
    - Renamed **`Send now to Mohamed`** button to **`Send now to El Katatny`** (still sends to `mkatatny@gie.xyz` with `cc: SUPER_ADMIN` as Ahmed confirmed; note that this box is `has('head')`-gated so it only appears for Head/Admin, not when using `View As` on a PM/Coordinator).
    - Fixed PDF CSS (`display: block` on `.page`/`.in` instead of `flex` which broke Chromium pagination, `break-inside: avoid` on `.two`/`.tiles`/`.notes`/`.howto`/`tr`, full-width 2-column `How to read this report` to eliminate left-side blank gaps, and renamed `waiting` -> `canceled`).
 
-### Exact Pending Steps for Next AI / Next Session (to ship `0.9.28`):
-1. `git add -A && git commit -m "0.9.28: ..." && git push origin main` (triggers Windows, Mac, Android, and Web App `pages.yml` builds).
-2. Deploy updated `backend/Code.gs` (with `canceled_forever` support) to Apps Script project `1z9tA0Js7vJ800loUd5ZhHppQIelH3KGR2-8ub0qCtRp6xcOQSlcslbn0` (**New version** -> Deploy, becoming **Version 24**).
-3. Verify `pages.yml` (`https://ahmedemad-ui.github.io/GIE-Pulse/config.js` shows `"version":"0.9.28"`) and `v0.9.28` release assets (`GIE-Pulse-mac.dmg`, `GIE-Pulse-Setup.exe`, `GIE-Pulse.apk`).
+### Deployed State & Live Links (`0.9.28`):
+- **Apps Script (`GIE Pulse Backend`):** Deployed **Version 24** (includes `canceled_forever`, `taskDate`, `syncDailyOvertime_`, `setupTeamFixes` already executed).
+- **Web App / iPhone PWA (`0.9.28`):** `https://ahmedemad-ui.github.io/GIE-Pulse/` (verified live `config.js` `"version":"0.9.28"`).
+- **Android APK (`v0.9.28`):** `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.28/GIE-Pulse.apk`
+- **Windows EXE (`v0.9.28`):** `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.28/GIE-Pulse-Setup.exe`
+- **Mac DMG (`v0.9.28`):** `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.28/GIE-Pulse-mac.dmg`
+- **Release page:** `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/tag/v0.9.28`
