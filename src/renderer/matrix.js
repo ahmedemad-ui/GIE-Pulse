@@ -150,7 +150,7 @@ function mxReview(list) {
     };
     document.body.appendChild(g); draw(true);
     const res = await mxClassify(list.map((t) => ({ title: t.title, desc: t.desc, project: projectLabel(t.projectId), due: t.due, hours: t.hours })));
-    res.forEach((r, i) => Object.assign(rows[i], r));
+    res.forEach((r, i) => Object.assign(rows[i], list[i].priority && list[i].priority !== 'plan' ? { q: list[i].priority, why: 'اختيارك للباك', ai: false } : r));
     if (g.isConnected) draw(false);
   });
 }

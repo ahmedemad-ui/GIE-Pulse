@@ -428,7 +428,7 @@ function renderTasks() {
           : `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`;
     }
     const out = []; let buf = [];
-    const flush = () => { if (buf.length) { out.push(`<div class="grid g2">${buf.map(taskCard).join('')}</div>`); buf = []; } };
+    const flush = () => { if (buf.length) { out.push(buf.length === 1 ? `<div class="stack">${buf.map(taskCard).join('')}</div>` : `<div class="grid g2">${buf.map(taskCard).join('')}</div>`); buf = []; } };
     workItems.forEach((it) => { if (it.kind === 'pack') { flush(); out.push(packCards(it.list)); } else buf.push(it.t); });
     flush();
     return out.join('');

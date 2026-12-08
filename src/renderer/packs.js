@@ -72,12 +72,13 @@ function bindSuggest(dlg, f, s, redraw) {
 /* ---------- weekly package tab: every label closed until you tap it ---------- */
 function weeklyBody(f, s, opts) {
   const P = packsOf(s);
-  const W = f.wk || (f.wk = { week: S.data.week, open: '', items: {}, priority: 'normal' });
+  const W = f.wk || (f.wk = { week: S.data.week, open: '', items: {}, priority: 'plan' });
   const itemsOf = (k) => W.items[k] || (W.items[k] = P[k].tasks.map(([title, hours, desc]) => ({ title, hours, desc, on: true })));
+  const pOrder = ['do', 'quick', 'plan'];
   return `<p class="muted" style="margin:0;font-size:13px">One label = the whole week's work on a project. Assign it as it is, or open it to choose the tasks and hours. <span dir="rtl">ليبل واحد = شغل أسبوع كامل.</span></p>
     <div class="grid g2" style="gap:10px">${opts.projectSelect || `<div class="stack" style="gap:6px"><span class="label">Project</span><div class="field" style="display:flex;align-items:center">${esc(projectLabel(f.proj))}</div></div>`}${opts.assignSelect}</div>
     <div class="between" style="gap:10px;flex-wrap:wrap"><div class="seg mini" role="tablist">${[[S.data.week, 'This week'], [nextWeekStart(S.data.week), 'Next week']].map(([w, l]) => `<button type="button" class="${W.week === w ? 'on' : ''}" data-wkw="${w}">${l} · ${esc(fmtDate(w))}</button>`).join('')}</div>
-      <span class="muted" style="font-size:12px">✨ Pulse places each task by priority when you assign</span></div>
+      <div class="seg mini" role="group" aria-label="Package priority">${pOrder.map((k) => `<button type="button" class="${(W.priority || 'plan') === k ? 'on' : ''}" data-wkp="${k}" style="${(W.priority || 'plan') === k ? `color:${PRIO[k].c};font-weight:700` : ''}" dir="rtl">${esc(PRIO[k].ar)}</button>`).join('')}</div></div>
     <div class="labels">${Object.keys(P).map((k) => {
       const p = P[k]; const open = W.open === k; const items = itemsOf(k);
       const on = items.filter((x) => x.on && String(x.title).trim()); const h = on.reduce((a, x) => a + Number(x.hours || 0), 0);
@@ -97,6 +98,7 @@ function bindWeekly(dlg, f, s, redraw, save) {
   const at = (v) => { const [k, i] = v.split('|'); return [k, Number(i)]; };
   dlg.querySelectorAll('[data-wopen]').forEach((b) => (b.onclick = () => { W.open = W.open === b.dataset.wopen ? '' : b.dataset.wopen; redraw(); }));
   dlg.querySelectorAll('[data-wkw]').forEach((b) => (b.onclick = () => { W.week = b.dataset.wkw; redraw(); }));
+  dlg.querySelectorAll('[data-wkp]').forEach((b) => (b.onclick = () => { W.priority = b.dataset.wkp; redraw(); }));
   dlg.querySelectorAll('[data-wi]').forEach((c) => (c.onchange = () => { const [k, i] = at(c.dataset.wi); W.items[k][i].on = c.checked; redraw(); }));
   dlg.querySelectorAll('[data-wh]').forEach((c) => (c.onchange = () => { const [k, i] = at(c.dataset.wh); W.items[k][i].hours = Math.max(Number(c.value) || 0.5, 0.5); redraw(); }));
   dlg.querySelectorAll('[data-wt]').forEach((c) => { c.oninput = () => { const [k, i] = at(c.dataset.wt); W.items[k][i].title = c.value; }; c.onchange = () => redraw(); });
@@ -107,7 +109,8 @@ function bindWeekly(dlg, f, s, redraw, save) {
 }
 function packTasks(f, s, key) {
   const W = f.wk;
-  return (W.items[key] || []).filter((x) => x.on && String(x.title).trim()).map((x) => ({ projectId: f.proj, title: String(x.title).trim(), size: sizeFor(Number(x.hours)), hours: Number(x.hours), assignee: f.assignee, due: thursdayOf(W.week), desc: x.desc || '', attachments: [], priority: 'plan', pack: key, packWeek: W.week, estimateReason: '' }));
+  const pr = PRIO[W.priority] && W.priority !== 'later' ? W.priority : 'plan';
+  return (W.items[key] || []).filter((x) => x.on && String(x.title).trim()).map((x) => ({ projectId: f.proj, title: String(x.title).trim(), size: sizeFor(Number(x.hours)), hours: Number(x.hours), assignee: f.assignee, due: thursdayOf(W.week), desc: x.desc || '', attachments: [], priority: pr, pack: key, packWeek: W.week, estimateReason: '' }));
 }
 
 /* ---------- a package in "My tasks": one card, a checklist ---------- */
