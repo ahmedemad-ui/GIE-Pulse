@@ -250,11 +250,11 @@ function ciMessage(word) {
 function ciButton() {
   if (role() === 'head' && !has('pm') && !has('coordinator')) return '';
   const st = ciState();
-  if (st.outAt) return `<button class="btn ghostlight cibtn done" type="button" id="btnCheck" title="Checked out at ${esc(new Date(st.outAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))}">✓ Checked out</button>`;
+  if (st.outAt) return `<button class="btn ghostlight cibtn" type="button" id="btnCheck" title="Checked out at ${esc(new Date(st.outAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))} — tap to check in again">✓ Checked out · ☀️ Check in</button>`;
   return st.inAt ? '<button class="btn ghostlight cibtn out" type="button" id="btnCheck">🌙 Check out</button>' : '<button class="btn ghostlight cibtn" type="button" id="btnCheck">☀️ Check in</button>';
 }
 async function openCheck() {
-  const st = ciState(); const out = !!st.inAt;
+  const st = ciState(); const out = !!(st.inAt && !st.outAt);
   const word = out ? 'Check out' : 'Check in';
   const hasHrm = !!(window.pulse && window.pulse.hrm);
   let hrmOn = hasHrm && localStorage.getItem('gp_hrm_sync') !== '0';
