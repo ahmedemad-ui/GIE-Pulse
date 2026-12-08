@@ -123,20 +123,41 @@
     const merged = (l) => { const s = l.map((e) => [Date.parse(e.start), Date.parse(e.end)]).sort((a, b) => a[0] - b[0]); let m = 0, c = null; for (const x of s) { if (!c || x[0] > c[1]) { if (c) m += (c[1] - c[0]) / 60000; c = x.slice(); } else c[1] = Math.max(c[1], x[1]); } if (c) m += (c[1] - c[0]) / 60000; return Math.round(m / 6) / 10; };
     return { events: list, totalHours: merged(list), recurringHours: merged(list.filter((e) => e.recurring)) };
   }
-  async function calendarCreate({ title, startIso, endIso, location, online, attendees, description }) {
+  async function calendarCreate({ title, startIso, endIso, location, online, attendees, description, meEmail }) {
+    let targetCalId = 'primary';
+    let locText = location ? String(location) : '';
+    const attList = (attendees || []).filter(Boolean);
+    if (!online && locText) {
+      try {
+        const lr = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=writer', { headers: await auth() });
+        if (lr.ok) {
+          const lj = await lr.json().catch(() => ({}));
+          const words = locText.toLowerCase().replace(/\b(meeting|room)\b/g, '').trim().split(/\s+/).filter((w) => w.length > 1);
+          const match = (lj.items || []).find((c) => {
+            const s = String(c.summary || '').toLowerCase();
+            return s === locText.toLowerCase() || (words.length && words.every((w) => s.includes(w)));
+          });
+          if (match && match.id) {
+            targetCalId = match.id;
+            locText = match.summary || locText;
+            if (meEmail && !attList.includes(meEmail)) attList.push(meEmail);
+          }
+        }
+      } catch (e) { /* fall back to primary */ }
+    }
     const body = {
       summary: String(title || 'Team meeting').trim(),
       description: String(description || '').trim(),
       start: { dateTime: startIso, timeZone: 'Africa/Cairo' },
       end: { dateTime: endIso, timeZone: 'Africa/Cairo' },
-      attendees: (attendees || []).filter(Boolean).map((email) => ({ email }))
+      attendees: attList.map((email) => ({ email }))
     };
     if (online) {
       body.conferenceData = { createRequest: { requestId: 'gp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
-    } else if (location) {
-      body.location = String(location);
+    } else if (locText) {
+      body.location = locText;
     }
-    const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+    const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(targetCalId) + '/events?conferenceDataVersion=1&sendUpdates=all', {
       method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify(body)
     });
     const j = await r.json().catch(() => ({}));

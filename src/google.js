@@ -11,7 +11,7 @@ try { cfg = require('./oauth.json'); } catch (e) { cfg = { client_id: '', client
 const ALLOWED_DOMAINS = ['gie.xyz', 'gie.ae', 'dsqr.xyz'];
 const SCOPES = [
   'openid', 'email', 'profile',
-  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/calendar',
   'https://www.googleapis.com/auth/gmail.send',
   'https://www.googleapis.com/auth/gmail.readonly', // Pulse Voice: "إيه أهم الإيميلات؟" / who mentioned me in a Doc or Sheet
   'https://www.googleapis.com/auth/drive', // upload task files + check/fix who can edit a linked Doc/Sheet/Slides (internal app)
@@ -275,21 +275,42 @@ async function calendarDetails(fromIso, toIso) {
     });
 }
 
-async function calendarCreate({ title, startIso, endIso, location, online, attendees, description }) {
+async function calendarCreate({ title, startIso, endIso, location, online, attendees, description, meEmail }) {
   const t = await freshTokens();
+  let targetCalId = 'primary';
+  let locText = location ? String(location) : '';
+  const attList = (attendees || []).filter(Boolean);
+  if (!online && locText) {
+    try {
+      const lr = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=writer', { headers: { Authorization: 'Bearer ' + t.access_token } });
+      if (lr.ok) {
+        const lj = await lr.json().catch(() => ({}));
+        const words = locText.toLowerCase().replace(/\b(meeting|room)\b/g, '').trim().split(/\s+/).filter((w) => w.length > 1);
+        const match = (lj.items || []).find((c) => {
+          const s = String(c.summary || '').toLowerCase();
+          return s === locText.toLowerCase() || (words.length && words.every((w) => s.includes(w)));
+        });
+        if (match && match.id) {
+          targetCalId = match.id;
+          locText = match.summary || locText;
+          if (meEmail && !attList.includes(meEmail)) attList.push(meEmail);
+        }
+      }
+    } catch (e) { /* fall back to primary */ }
+  }
   const body = {
     summary: String(title || 'Team meeting').trim(),
     description: String(description || '').trim(),
     start: { dateTime: startIso, timeZone: 'Africa/Cairo' },
     end: { dateTime: endIso, timeZone: 'Africa/Cairo' },
-    attendees: (attendees || []).filter(Boolean).map((email) => ({ email }))
+    attendees: attList.map((email) => ({ email }))
   };
   if (online) {
     body.conferenceData = { createRequest: { requestId: 'gp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
-  } else if (location) {
-    body.location = String(location);
+  } else if (locText) {
+    body.location = locText;
   }
-  const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+  const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(targetCalId) + '/events?conferenceDataVersion=1&sendUpdates=all', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' },
     body: JSON.stringify(body)

@@ -1178,7 +1178,7 @@ const VTOOLS = {
       };
     },
     exec: async (p) => {
-      const goCal = () => window.pulse.calendarCreate({ title: p.title, startIso: p.startIso, endIso: p.endIso, location: p.location, online: p.mode === 'online', attendees: p.emails, description: p.description });
+      const goCal = () => window.pulse.calendarCreate({ title: p.title, startIso: p.startIso, endIso: p.endIso, location: p.location, online: p.mode === 'online', attendees: p.emails, description: p.description, meEmail: S.data && S.data.me && S.data.me.email });
       let ev;
       try { ev = await goCal(); }
       catch (e) {
