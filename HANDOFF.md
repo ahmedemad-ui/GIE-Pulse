@@ -345,12 +345,13 @@ All code edits below are **completed, verified** (`npm run check && node --check
 
 ---
 
-## 0.9.29 (8 Dec 2026 — Weekly Pack Priority Picker, Single-Card Alignment & Clean Slate)
+## 0.9.29 (8 Dec 2026 — Deployed & Verified Live Across All Platforms)
 - **Weekly Package Priority Picker (`packs.js`, `matrix.js`):** added a 3-option priority selector (`عاجل ومهم` · `عاجل · غير مهم` · `مهم · غير عاجل`) directly inside `weeklyBody()` so managers can choose the urgency of the weekly pack before assigning, and `mxReview()` preserves that choice.
 - **Single-Card Full-Width Alignment (`app.js`):** when a task group has only 1 standalone card in a row (`buf.length === 1`), `renderWork()` renders it full-width (`.stack`) instead of 50% width inside `.grid.g2`, aligning cleanly with full-width pack cards below it.
-- **Clean Slate (`resetForLaunch`):** executed `resetForLaunch()` on `GIE Pulse Backend` so all test/existing tasks are cleared across the system.
-- **Live Links (`v0.9.29`):**
-  - Web App / iPhone PWA: `https://ahmedemad-ui.github.io/GIE-Pulse/`
+- **Clean Slate (`resetForLaunch`):** executed `resetForLaunch()` on `GIE Pulse Backend` (`Version 24`, `11:24 PM`) so all test/existing tasks are cleared across the system while preserving `Users`, `Projects`, `Settings`, `MeetingsLog`, and `VoiceSamples`.
+- **Verified Live Links (`v0.9.29` — all 4 platforms live):**
+  - Web App / iPhone PWA (`config.js` `"version":"0.9.29"`): `https://ahmedemad-ui.github.io/GIE-Pulse/`
   - Android APK: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.29/GIE-Pulse.apk`
   - Windows EXE: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.29/GIE-Pulse-Setup.exe`
   - Mac DMG: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.29/GIE-Pulse-mac.dmg`
+  - Release page: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/tag/v0.9.29`
