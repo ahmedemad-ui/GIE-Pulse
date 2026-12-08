@@ -242,3 +242,29 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
 - **Management PDF & Calendar (`reports.js`, `app.js`):**
   - Management PDF (`reports.js`): keeps 1-person reports with `<= 4` tasks on 1 page; for `> 4` tasks or multi-person reports, places `Why some tasks took longer`, `How to read this report` (printed once), and `Observations & recommended actions` on Page 1 and starts `Projects & tasks` cleanly on Page 2.
   - Calendar (`app.js`): past meetings show `✓ Done`, active show `● Live`.
+
+## 0.9.15 – 0.9.21 (7–8 Dec 2026) — Two-Tier Header, Dual Pulse Dock, MARSAD Auth Fix, Voice Print Diarization & GIE HRM Clock-In
+- **Two-Tier Header + Dual Pulse Dock + Liquid Glass (`index.html`, `styles.css`, `mobile.css`, `voice.js`, `meeting.js`):**
+  - Split `.topbar` (brand left; `View As`, bell, user name/role + `Developed by Ahmed Emad`, avatar, `Sign out` right) from `.navrow` (single-line scrollable pill nav; never wraps onto 2 lines).
+  - Moved `#mtBtn` out of `.topbar` into a shared floating `#pulseDock` (`TALK TO PULSE | MEETING`) at bottom-left with Liquid Glass (`backdrop-filter: blur + saturate`), hover lift, and live pulsing recording dot.
+  - Clicking `#meAvatar` / `.me .who` opens **My Profile** (`openProfileModal`) with direct access to the user's own Voice Print test.
+- **Mobile / iPhone PWA Fixes (`mobile.css`, `bridge.js`, `app.js`):**
+  - Fixed white safe-area bars at top/bottom of `.signin` & `.band` (`html.mobile` dark `#0D0E0C` background until `#app` is visible, `env(safe-area-inset-top)` moved onto `.band` and `.signin`).
+  - Preloaded Google Identity Services (`loadGis()`) at startup on Web/PWA so clicking `Continue with Google` preserves user gesture on first tap, added `error_callback` + `try/catch` so `#btnSignIn` never hangs disabled, and forced `prompt: 'select_account consent'` for interactive sign-in (`webSignIn(true)`) so users can switch from `@gmail.com` to their GIE work account (using `hint: T.email` on silent refreshes).
+- **MARSAD Integration (`MARSAD/apps-script/Code.gs`, `views.js`):**
+  - Updated `MARSAD Backend` (`apps-script/Code.gs` -> deployed **Version 6**): `verify_()` now supports both `id_token` and `ya29.` `access_token` (for iPhone/Web PWA), checks both `t.aud` and `t.azp`, and includes MARSAD's own client ID alongside Pulse's Desktop + Web/Android `CLIENT_ID`s (fixing `Wrong app.` and `Session expired`).
+  - Replaced the empty `—` 4-box strip in `My project` (`views.js` `renderProject`) with live MARSAD metrics (`Teams`, `People`, `Girls %`, `Pending`) + `Open MARSAD ↗` when the project exists in MARSAD (hidden otherwise). Kept `Dashboard & numbers` tab for Head & Coordinators.
+- **Voice Print & 2-Hour Meeting Mode (`meeting.js`, `main.js`, `styles.css`, `backend/Code.gs`):**
+  - Deployed **Version 20** of `GIE Pulse Backend`: removed any daily attendance table (`Attendance` was briefly added in 0.9.19 and explicitly removed per Ahmed).
+  - Fixed `voice_sample_invalid_size` and Sheets 50,000-char cell cap: `openVoicePrintModal()` uses dedicated screen with live timer, mic level meter, **preview playback (`<audio controls>`)**, and **✓ OK · Save**, recording at `24 kbps` Opus (`channelCount: 1, sampleRate: 16000`), and `saveVoiceSample` chunks >45k base64 chars across `VoiceSamples` columns (`c1..c6`, up to `350,000` chars).
+  - Stripped `;codecs=...` from `mimeType` (`cleanAudioMime`), added resilient JSON fence stripping in `analyzeMeeting`, and added `session.defaultSession.setDisplayMediaRequestHandler` (`audio: 'loopback'`) in `src/main.js` so **Online Meeting** actually captures Meet/Zoom system audio on Mac & Windows.
+  - Added 18-minute `MT.segments` rotation at `24 kbps` Opus (~3.2 MB/segment) so 1.5–2+ hour PMO meetings analyze and merge cleanly without hitting Gemini's 20 MB limit.
+  - Replaced the cluttered team-name wall inside `Meeting Mode` with a compact `My Voice Print` card + collapsible `Optional: Attendees & External Guests` (`👥`) summary; `analyzeMeeting` performs acoustic diarization first (`speakers_heard` + `absent_invited`, `temperature: 0.1`), attaches only `[IN MEETING]` voice clips when Calendar/user tagged attendees, and warns Gemini never to misattribute speech to absent Calendar invitees.
+  - Fixed `.modal` / `.dialog` centering and overflow clipping in `styles.css`.
+- **GIE HRM (`employee.gie.xyz`) Clock In/Out Sync (`src/main.js`, `src/preload.js`, `src/renderer/packs.js`):**
+  - Desktop (Mac/Windows): `hrm:clock` uses a persistent hidden `BrowserWindow` (`partition: 'persist:hrm'`) + optional OS-encrypted local credentials (`safeStorage` → `userData/hrm.bin`) so clicking **Send check in / check out** posts to Google Chat AND automatically clicks `Clock In / Clock Out` on `https://employee.gie.xyz/app/dashboard` (auto-logging in whenever `Remember Me` expires).
+  - Web / iPhone PWA / Android: `Check in / Check out` offers `☑ Open employee.gie.xyz to Clock In/Out` + a 12-second toast action button `🕒 Clock In/Out ↗`.
+- **State at handoff (`v0.9.21`, commit `0337695`):**
+  - All `v0.9.21` releases (`GIE-Pulse-mac.dmg`, `GIE-Pulse-Setup.exe`, `GIE-Pulse.apk`, Web/iPhone PWA) built and published.
+  - `GIE Pulse Backend` is on **Version 20**; `MARSAD Backend` is on **Version 6**.
+  - **Next chat focus:** Ahmed is opening a new chat specifically to troubleshoot **remaining issues on Web App & Android**.
