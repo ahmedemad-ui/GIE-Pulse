@@ -455,6 +455,11 @@ function renderTasks() {
       `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
 
   $('#btnSync').onclick = () => syncCalendar(false, true);
+  $('#view').querySelectorAll('[data-mdone]').forEach((b) => (b.onclick = () => {
+    const m = meetDoneMap(); const k = b.dataset.mdone;
+    if (m[k]) delete m[k]; else m[k] = 1;
+    meetDoneSave(m); render();
+  }));
   const accAll = $('#btnAccAll'); if (accAll) accAll.onclick = async () => { await call('respondMeetingTask', { ids: proposed.map((x) => x.id), decision: 'accept' }); toast('✓ Accepted all meeting tasks'); await refresh(); };
   bindMxTabs();
   $('#view').querySelectorAll('[data-tfilter]').forEach((b) => (b.onclick = () => { const k = b.dataset.tfilter; S.taskFilter = S.taskFilter === k ? '' : k; render(); if (S.taskFilter) { const el = $('#taskList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
@@ -668,16 +673,26 @@ function showNewTasks(list) {
 }
 
 // This week's meetings from Google Calendar: day, time, title, and a Join button for Meet/Zoom links.
+function meetDoneKey() { return 'gp_mdone_' + String(((S.data && S.data.me && S.data.me.email) || 'me')).toLowerCase(); }
+function meetDoneMap() { try { return JSON.parse(localStorage.getItem(meetDoneKey()) || '{}'); } catch (e) { return {}; } }
+function meetDoneSave(m) { try { localStorage.setItem(meetDoneKey(), JSON.stringify(m)); } catch (e) {} }
 function meetingList(events) {
   if (!events || !events.length) return '';
-  const now = Date.now();
+  const now = Date.now(); const doneMap = meetDoneMap();
   const list = events.slice().sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   const tm = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return `<div class="meetlist" role="list">${list.map((e) => { const past = Date.parse(e.end) < now; const live = Date.parse(e.start) <= now + 10 * 60000 && Date.parse(e.end) >= now;
+  return `<div class="meetlist" role="list">${list.map((e) => {
+    const mk = (e.id || e.title || '') + '|' + (e.start || '');
+    const manualDone = !!doneMap[mk];
+    const timePast = Date.parse(e.end) < now;
+    const past = timePast || manualDone;
+    const live = !past && Date.parse(e.start) <= now + 10 * 60000 && Date.parse(e.end) >= now;
     return `<div class="mrow ${past ? 'past' : ''} ${live ? 'live' : ''}" role="listitem"><div class="mwhen"><b>${esc(day(e.start))}</b><span>${esc(tm(e.start))}–${esc(tm(e.end))}</span></div>
       <div class="mtitle" dir="auto" title="${esc(e.title)}">${esc(e.title || 'Meeting')}${e.recurring ? ' <i class="rec" title="Recurring">↻</i>' : ''}</div>
-      ${past ? '<span class="mdone">✓ Done</span>' : live ? `<a class="join" href="${esc(e.join || e.open || '#')}" target="_blank" rel="noopener">● Live</a>` : e.join ? `<a class="join" href="${esc(e.join)}" target="_blank" rel="noopener">Join</a>` : e.open ? `<a class="openev" href="${esc(e.open)}" target="_blank" rel="noopener" aria-label="Open in Google Calendar">↗</a>` : ''}</div>`; }).join('')}</div>`;
+      ${past ? (manualDone && !timePast ? `<button type="button" class="mdone mdone-undo" data-mdone="${esc(mk)}" title="Undo finished">✓ Done</button>` : '<span class="mdone">✓ Done</span>')
+        : live ? `<span class="row" style="gap:4px"><a class="join" href="${esc(e.join || e.open || '#')}" target="_blank" rel="noopener">● Live</a><button type="button" class="mdone-btn" data-mdone="${esc(mk)}" title="Mark meeting as finished" aria-label="Mark meeting as finished">✓</button></span>`
+        : e.join ? `<a class="join" href="${esc(e.join)}" target="_blank" rel="noopener">Join</a>` : e.open ? `<a class="openev" href="${esc(e.open)}" target="_blank" rel="noopener" aria-label="Open in Google Calendar">↗</a>` : ''}</div>`; }).join('')}</div>`;
 }
 
 // A task for yourself (coordinators too): title, project, size or event days, optional note.
