@@ -170,7 +170,9 @@ public class MainActivity extends BridgeActivity {
             try {
               int resId = getResources().getIdentifier("google_app_id", "string", getPackageName());
               if (resId == 0) return false;
-              return !com.google.firebase.FirebaseApp.getApps(MainActivity.this).isEmpty();
+              Class<?> cls = Class.forName("com.google.firebase.FirebaseApp");
+              Object apps = cls.getMethod("getApps", android.content.Context.class).invoke(null, MainActivity.this);
+              return apps instanceof java.util.List && !((java.util.List<?>) apps).isEmpty();
             } catch (Throwable t) {
               return false;
             }
