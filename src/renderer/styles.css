@@ -102,7 +102,8 @@ button{cursor:pointer}
 .seg button{border:0;background:none;border-radius:9px;min-height:36px;padding:0 14px;font-size:14px}
 .seg button.on{background:#fff;font-weight:700}
 .band .seg{background:rgba(255,255,255,.08)}.band .seg button{color:var(--night-muted)}.band .seg button.on{background:var(--night-txt);color:var(--night)}
-input.field,select.field,textarea.field{min-height:40px;border-radius:10px;border:1px solid var(--line-2);background:#fff;padding:0 12px;font-size:14px;width:100%}
+input.field,select.field,textarea.field{min-height:40px;border-radius:10px;border:1px solid var(--line-2);background:#fff;padding:0 12px;font-size:14px;width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+input[type="date"].field{-webkit-appearance:none;appearance:none;display:flex;align-items:center;text-align:left;line-height:38px}
 textarea.field{padding:10px 12px;min-height:70px}
 .bar{height:8px;border-radius:4px;background:#F0EEE8;position:relative;display:flex;overflow:hidden}
 .bar .cap{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
