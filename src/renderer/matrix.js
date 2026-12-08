@@ -26,21 +26,21 @@ const PRIO_HELP = {
     ex: ['ترتيب فولدرات الدرايف القديمة', 'تحديث قالب عرض مش مستخدم دلوقتي', 'فكرة لتحسين شكل شيت داخلي']
   }
 };
-const MX_ORDER = ['do', 'plan', 'quick', 'later']; // grid: urgent+important, important, urgent, neither
+const MX_ORDER = ['do', 'plan', 'quick']; // 3 sleek priority levels (Critical, High impact, Quick win)
 
 /* ---------- the field inside the task forms ---------- */
 // f.priority = the box; f.prioBy = 'ai' | 'manual' | ''; f.prioWhy = Pulse's one-line reason
 function matrixField(f, id) {
-  const cur = PRIO[f.priority] ? f.priority : '';
+  const cur = PRIO[f.priority] && f.priority !== 'later' ? f.priority : '';
+  const ico = { do: '🔥', plan: '🎯', quick: '⚡' };
   const cell = (k) => { const p = PRIO[k]; return `<button type="button" class="mxcell${cur === k ? ' on' : ''}" data-mx="${k}" style="--pc:${p.c};--pb:${p.bg}" aria-pressed="${cur === k}" title="${esc(PRIO_HELP[k].act)}">
-      <b dir="rtl">${esc(p.ar)}</b><small>${esc(p.en)}</small>${cur === k && f.prioBy === 'ai' ? '<i class="mxai" aria-label="Chosen by Pulse">✨</i>' : ''}</button>`; };
+      <span class="mxico" aria-hidden="true">${ico[k] || '•'}</span><b dir="rtl">${esc(p.ar)}</b><small>${esc(p.en)}</small>${cur === k && f.prioBy === 'ai' ? '<i class="mxai" aria-label="Chosen by Pulse">✨</i>' : ''}</button>`; };
   const state = f.prioBusy ? '<span class="mxstate busy">✨ Pulse is reading the task…</span>'
     : f.prioBy === 'ai' ? '<span class="mxstate">✨ Pulse picked it · tap to change</span>'
       : f.prioBy === 'manual' ? `<button type="button" class="mxstate link" data-mxask="1">✨ Ask Pulse</button>` : '<span class="mxstate">Write the task — Pulse places it</span>';
   return `<div class="mxf" id="${id}">
-    <div class="between"><span class="label">Eisenhower matrix · <span dir="rtl">مصفوفة أيزنهاور</span></span>${state}</div>
-    <div class="mxwrap"><span class="mxax top">عاجل</span><span class="mxax top r">مش عاجل</span><span class="mxax side">مهم</span><span class="mxax side b">مش مهم</span>
-      <div class="mxgrid">${MX_ORDER.map(cell).join('')}</div></div>
+    <div class="between"><span class="label">Priority · <span dir="rtl">الأولوية</span></span>${state}</div>
+    <div class="mxgrid3">${MX_ORDER.map(cell).join('')}</div>
     <div class="mxhelp" dir="rtl">${mxHelpHtml(cur || 'plan', f.prioWhy && cur ? f.prioWhy : '')}</div>
   </div>`;
 }
@@ -123,8 +123,8 @@ function mxGuess(t) {
   const days = mxDaysTo(t.due);
   const urgent = (days !== null && days <= 2) || /عاجل|ضروري|النهارده|النهاردة|حالا|حالاً|فورا|فوراً|بكرة|بكره|urgent|asap|today|tomorrow|now/.test(txt);
   const important = /إيفنت|ايفنت|event|final|نهائي|مسابقة|competition|راعي|sponsor|شريك|partner|عميل|client|وزارة|ministry|تسجيل|registration|فرق|teams|جدول|agenda|rules|judg|تحكيم|ميزانية|budget|عقد|contract|تقرير|report|إدارة|management|قاعة|venue|أمان|safety|launch|kick|ورشة|workshop|تسليم|deliver/.test(txt) || Number(t.hours) >= 6;
-  const q = urgent && important ? 'do' : important ? 'plan' : urgent ? 'quick' : 'later';
-  const why = (days !== null && days < 0 ? 'معادها عدّى' : days !== null && days <= 2 ? 'معادها قريب' : urgent ? 'مكتوب إنها مستعجلة' : 'مفيش معاد قريب') + ' · ' + (important ? 'وليها أثر على المشروع' : 'وتأثيرها محدود');
+  const q = urgent && important ? 'do' : important ? 'plan' : 'quick';
+  const why = (days !== null && days < 0 ? 'معادها عدّى' : days !== null && days <= 2 ? 'معادها قريب' : urgent ? 'مكتوب إنها مستعجلة' : 'لسه فيها وقت') + ' · ' + (important ? 'وليها أثر على المشروع' : 'تتخلص بسرعة');
   return { q, why };
 }
 
@@ -134,9 +134,9 @@ function mxReview(list) {
     const g = document.createElement('div'); g.className = 'guard';
     const rows = list.map((t) => ({ t, q: '', why: '', ai: false }));
     const draw = (busy) => {
-      g.innerHTML = `<div class="guardcard mxreview" role="dialog" aria-label="Eisenhower matrix">
-        <div class="gtop"><span class="gico" aria-hidden="true">✨</span><div><b>Eisenhower matrix · where each task goes</b>
-          <span dir="rtl">مصفوفة أيزنهاور — ${busy ? 'Pulse بيقرا التاسكات ويحطها في المصفوفة…' : 'Pulse حط كل تاسك في مكانها. لو عايز تغيّر، دوس على الخانة.'}</span></div></div>
+      g.innerHTML = `<div class="guardcard mxreview" role="dialog" aria-label="Task priority">
+        <div class="gtop"><span class="gico" aria-hidden="true">✨</span><div><b>Task priority · ترتيب الأولوية</b>
+          <span dir="rtl">${busy ? 'Pulse بيقرا التاسكات ويرتبها…' : 'Pulse رتب كل تاسك حسب أهميتها. لو عايز تغيّر، دوس على الاختيار.'}</span></div></div>
         <div class="mxlist">${rows.map((r, i) => `<div class="mxrow"><div class="mxrt"><b dir="auto">${esc(r.t.title)}</b>${r.why ? `<small dir="rtl">${r.ai ? '✨ ' : ''}${esc(r.why)}</small>` : ''}</div>
           <div class="mxchips">${MX_ORDER.map((k) => `<button type="button" class="mxchip${r.q === k ? ' on' : ''}" data-ri="${i}" data-rq="${k}" style="--pc:${PRIO[k].c};--pb:${PRIO[k].bg}" title="${esc(PRIO_HELP[k].what)}" ${busy ? 'disabled' : ''} dir="rtl">${esc(PRIO[k].ar)}</button>`).join('')}</div></div>`).join('')}</div>
         <div class="mxhelp" dir="rtl" id="mxrHelp">${mxHelpHtml('do', '')}</div>
@@ -156,7 +156,7 @@ function mxReview(list) {
   });
 }
 
-/* ---------- My tasks: the four boxes as tabs ---------- */
+/* ---------- My tasks: priority filter tabs ---------- */
 function mxTabs(tasks) {
   const open = tasks.filter((t) => t.status === 'open' || t.status === 'notdone');
   const n = (k) => open.filter((t) => prioOf(t) === k).length;

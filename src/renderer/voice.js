@@ -641,7 +641,8 @@ BE A THINKING PARTNER
 
 ACTIONS — ALWAYS CONFIRM FIRST
 - Replying to a mail they got ("رد عليه"، "رحّب بيه"، "ابعتله رد") → reply_email with that mail's thread id. It goes back to the people on the mail (reply all) inside the same thread. NEVER send_email for that, and never guess a teammate with the same first name — the sender of the mail is a different person from a teammate who shares his name. When you read the card back, say who it goes to.
-- Tools that change something (assign_tasks, reply_email, reply_chat, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
+- When a user logs a task for themselves (add_my_task), ALWAYS ask if it is for today or yesterday (or which date) and whether it is already done (and how many hours it took) or still open.
+- Tools that change something (assign_tasks, reply_email, reply_chat, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
@@ -851,10 +852,11 @@ const VTOOLS = {
   },
   marsad_numbers: {
     ok: () => true, read: true,
-    d: { description: 'Live numbers from MARSAD for all open competitions: registrations before & after filtration, girls %, people count, tracks/fields (e.g. agriculture), levels (GP/STEM), kits summary, and teams who requested a kit and have not received it yet. Optional project name filter.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING' } } } },
+    d: { description: 'Live numbers from MARSAD for open competitions the user is allowed to see: registrations before & after filtration, girls %, people count, tracks/fields (e.g. agriculture), levels (GP/STEM), kits summary, and teams who requested a kit and have not received it yet. Optional project name filter.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING' } } } },
     run: async (a) => {
       const r = await api('marsadDetails', { project: a.project || '' });
       if (!r || !r.configured) return { error: 'marsad_not_configured_on_backend' };
+      if (Array.isArray(r.projects) && typeof marsadAllowed === 'function') r.projects = r.projects.filter(marsadAllowed);
       return r;
     }
   },
@@ -911,34 +913,40 @@ const VTOOLS = {
   },
   add_my_task: {
     ok: vDoer,
-    d: { description: 'Add a task for the user themselves (it counts in their load).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, priority: { type: 'STRING', enum: ['do', 'plan', 'quick', 'later'], description: 'Eisenhower box — leave empty and the app decides with AI. do = urgent+important (عاجل ومهم), plan = important not urgent (مهم - غير عاجل), quick = urgent not important (عاجل - غير مهم), later = neither (لا عاجل ولا مهم)' }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['title', 'project'] } },
+    d: { description: 'Add a task for the user themselves (today or an earlier day like yesterday if they forgot to log it, and optionally mark it already done with actual hours). Always ask if not specified: is it for today or yesterday, and is it already done or still open?', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, date: { type: 'STRING', description: 'YYYY-MM-DD when the task was assigned/worked (today or yesterday)' }, due: { type: 'STRING', description: 'YYYY-MM-DD due date' }, already_done: { type: 'BOOLEAN', description: 'True if the user already finished it' }, actual_hours: { type: 'NUMBER', description: 'How many hours it actually took when already_done is true' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'plan', 'quick'], description: 'do = urgent+important (عاجل ومهم), plan = important not urgent (مهم · غير عاجل), quick = urgent not important (عاجل · غير مهم)' }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['title', 'project'] } },
     plan: async (a) => {
       const pr = vProj(a.project); if (!pr) return { error: 'project_not_found' };
       if (!vIsLeaf(pr)) return { ask: 'Which track?', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
+      if (!a.date) return { ask: 'التاسك دي بتاعت النهارده ولا إمبارح (أو يوم إيه)؟ وعايزني أسجلها إنها تمت ولا لسه مفتوحة؟', now_local: vNowLocal() };
+      if (a.already_done === undefined) return { ask: 'عايزني أسجلها إنها خلصت (Done) ولا لسه مفتوحة؟ ولو خلصت، أخدت كام ساعة؟' };
       const z = S.data.settings.sizes; const custom = Number(a.hours) > 0; const hours = custom ? Math.round(Number(a.hours) * 4) / 4 : (z[a.size] || 3);
-      const t = { title: String(a.title || '').trim().slice(0, 200), hours, size: !custom && z[a.size] ? a.size : sizeFor(hours), due: vYmd(a.due), priority: PRIO[a.priority] ? a.priority : PRIO_OLD[a.priority] || '', desc: String(a.note || '').slice(0, 2000) };
+      const taskDate = vYmd(a.date) || todayYmd();
+      const due = vYmd(a.due) || taskDate;
+      const actH = a.already_done ? (Number(a.actual_hours) > 0 ? Math.round(Number(a.actual_hours) * 4) / 4 : hours) : 0;
+      const t = { title: String(a.title || '').trim().slice(0, 200), hours, size: !custom && z[a.size] ? a.size : sizeFor(hours), taskDate, due, alreadyDone: !!a.already_done, actualHours: actH, priority: PRIO[a.priority] && a.priority !== 'later' ? a.priority : PRIO_OLD[a.priority] || '', desc: String(a.note || '').slice(0, 2000) };
       if (!t.title) return { ask: 'What is the task called?' };
       if (!t.priority) { const [r] = await mxClassify([{ title: t.title, desc: t.desc, due: t.due, hours: t.hours, project: projectLabel(pr.id) }]); t.priority = r.q; t.why = r.why; }
-      return { key: [pr.id, t.title, t.hours, t.due, a.priority || ''].join('#'),
-        card: { title: 'Add to my tasks', rows: [['Task', t.title], ['Project', projectLabel(pr.id)], ['Time', r1(t.hours) + ' h'], t.due ? ['Due', fmtDate(t.due)] : null, ['Matrix', PRIO[t.priority].ar + (t.why ? ' · ' + t.why : '')]].filter(Boolean) },
-        facts: { task: t.title, project: projectLabel(pr.id), hours: t.hours, eisenhower: PRIO[t.priority].ar, why: t.why || undefined }, data: { pr, t } };
+      return { key: [pr.id, t.title, t.hours, t.taskDate, t.due, t.alreadyDone, t.actualHours, a.priority || ''].join('#'),
+        card: { title: t.alreadyDone ? '✓ Log finished task' : 'Add to my tasks', rows: [['Task', t.title], ['Project', projectLabel(pr.id)], ['Date', fmtDate(t.taskDate)], ['Due', fmtDate(t.due)], ['Time', r1(t.alreadyDone ? t.actualHours : t.hours) + ' h'], ['Status', t.alreadyDone ? '✓ Done' : 'Open'], ['Priority', PRIO[t.priority].ar + (t.why ? ' · ' + t.why : '')]].filter(Boolean) },
+        facts: { task: t.title, project: projectLabel(pr.id), date: t.taskDate, due: t.due, already_done: t.alreadyDone, hours: t.alreadyDone ? t.actualHours : t.hours, priority: PRIO[t.priority].ar, why: t.why || undefined }, data: { pr, t } };
     },
-    exec: async ({ pr, t }) => { await call('createTask', { projectId: pr.id, title: t.title, size: t.size, hours: t.hours, assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority }); render(); return { note: t.title }; }
+    exec: async ({ pr, t }) => { await call('createTask', { projectId: pr.id, title: t.title, size: t.size, hours: t.hours, taskDate: t.taskDate, alreadyDone: t.alreadyDone, actualHours: t.actualHours || '', assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority }); render(); return { note: t.title + (t.alreadyDone ? ' (Done)' : '') }; }
   },
   update_my_task: {
     ok: vDoer,
-    d: { description: "Mark one of the user's own tasks done, not done (with a reason), or open again.", parameters: { type: 'OBJECT', properties: { task: { type: 'STRING', description: 'Task id (from my_week) or its title' }, status: { type: 'STRING', enum: ['done', 'not_done', 'reopen'] }, reason: { type: 'STRING', description: 'Why it is not done' }, confirmed: { type: 'BOOLEAN' } }, required: ['task', 'status'] } },
+    d: { description: "Mark one of the user's own tasks done (with actual hours it took), canceled (with a reason), or open again.", parameters: { type: 'OBJECT', properties: { task: { type: 'STRING', description: 'Task id (from my_week) or its title' }, status: { type: 'STRING', enum: ['done', 'canceled', 'not_done', 'reopen'] }, actual_hours: { type: 'NUMBER', description: 'How many hours it actually took when status is done' }, reason: { type: 'STRING', description: 'Why it is canceled' }, confirmed: { type: 'BOOLEAN' } }, required: ['task', 'status'] } },
     plan: async (a) => {
       const q = String(a.task || '').trim().toLowerCase(); const mine = S.data.myTasks || [];
       const t = mine.find((x) => String(x.id).toLowerCase() === q) || mine.find((x) => String(x.title).toLowerCase() === q) || mine.find((x) => String(x.title).toLowerCase().includes(q));
       if (!t) return { error: 'task_not_found', open_tasks: mine.filter((x) => x.status === 'open' || x.status === 'notdone').map((x) => x.title).slice(0, 12) };
-      const st = { done: 'done', not_done: 'notdone', reopen: 'open' }[a.status]; if (!st) return { error: 'bad_status' };
-      if (st === 'notdone' && !String(a.reason || '').trim()) return { ask: 'Why is it not done? (e.g. waiting for a reply, need data, other tasks)' };
-      const label = { done: 'Done', notdone: 'Not done', open: 'Open again' }[st];
-      return { key: [t.id, st, a.reason || ''].join('#'), card: { title: label + ' · ' + t.title, rows: [['Project', projectLabel(t.projectId)], ['Time', r1(t.hours) + ' h'], a.reason ? ['Reason', a.reason] : null].filter(Boolean) },
-        facts: { task: t.title, new_status: label }, data: { t, st, reason: String(a.reason || '').trim() } };
+      const st = { done: 'done', canceled: 'notdone', not_done: 'notdone', reopen: 'open' }[a.status]; if (!st) return { error: 'bad_status' };
+      if (st === 'notdone' && !String(a.reason || '').trim()) return { ask: 'Why was it canceled?' };
+      const ah = st === 'done' && Number(a.actual_hours) > 0 ? Math.round(Number(a.actual_hours) * 4) / 4 : Number(t.hours);
+      const label = { done: 'Done', notdone: 'Canceled', open: 'Open again' }[st];
+      return { key: [t.id, st, ah, a.reason || ''].join('#'), card: { title: label + ' · ' + t.title, rows: [['Project', projectLabel(t.projectId)], ['Time', r1(ah) + ' h'], a.reason ? ['Reason', a.reason] : null].filter(Boolean) },
+        facts: { task: t.title, new_status: label, actual_hours: ah }, data: { t, st, ah, reason: String(a.reason || '').trim() } };
     },
-    exec: async ({ t, st, reason }) => { await call('setTaskStatus', { taskId: t.id, status: st, reason, note: '' }); render(); return { note: t.title }; }
+    exec: async ({ t, st, ah, reason }) => { await call('setTaskStatus', { taskId: t.id, status: st, actualHours: ah, reason }); render(); return { note: t.title }; }
   },
   request_leave: {
     ok: vDoer,

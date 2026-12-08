@@ -4,9 +4,9 @@
 // Eisenhower matrix (the old Urgent / Important / Normal still read correctly: urgent → do, high/normal → plan)
 const PRIO = {
   do: { en: 'Do first', ar: 'عاجل ومهم', c: '#C2412D', bg: '#FCE6E1', rank: 0 },
-  plan: { en: 'Schedule', ar: 'مهم - غير عاجل', c: '#2E7D57', bg: '#E1F2E8', rank: 1 },
-  quick: { en: 'Quick win', ar: 'عاجل - غير مهم', c: '#B26A0C', bg: '#FBEFD9', rank: 2 },
-  later: { en: 'Later', ar: 'لا عاجل ولا مهم', c: '#66706D', bg: '#ECEBE5', rank: 3 }
+  plan: { en: 'Schedule', ar: 'مهم · غير عاجل', c: '#2E7D57', bg: '#E1F2E8', rank: 1 },
+  quick: { en: 'Quick win', ar: 'عاجل · غير مهم', c: '#B26A0C', bg: '#FBEFD9', rank: 2 },
+  later: { en: 'Later', ar: 'لاحقاً', c: '#66706D', bg: '#ECEBE5', rank: 3 }
 };
 const PRIO_OLD = { urgent: 'do', high: 'plan', normal: 'plan' };
 const prioOf = (t) => { const p = t && t.priority; return PRIO[p] ? p : PRIO_OLD[p] || 'plan'; };
@@ -42,15 +42,13 @@ function loadGuard(dlg, { email, hours, cap, loadOf, onPick }) {
   });
 }
 
-/* ---------- task sizes: smallest to biggest, each with its colour; the biggest gets the fire ---------- */
+/* ---------- task sizes: smallest to biggest, each with its colour; Grand day gets the fire ---------- */
 function sizeChips(cur, s) {
-  const per = s.eventHoursPerDay || 12;
-  const list = Object.keys(s.sizes).map((k) => ({ k, h: Number(s.sizes[k]), label: sizeName[k] || k, sub: s.sizes[k] + ' IU' }))
-    .concat([{ k: 'event', h: per, label: 'Event final tasks', sub: per + ' IU / day', note: 'workload, not leave' }])
+  const list = Object.keys(s.sizes).map((k) => ({ k, h: Number(s.sizes[k]), label: sizeName[k] || k, sub: s.sizes[k] + ' IU · ' + s.sizes[k] + ' h', note: k === 'grandDay' ? 'event day' : '' }))
     .sort((a, b) => a.h - b.h);
   const top = list.reduce((a, x) => (x.h > a.h ? x : a), list[0]).k;
   return `<div class="sizes">${list.map((x) => `<button type="button" class="szchip sz-${x.k}${cur === x.k ? ' on' : ''}${x.k === top ? ' fire' : ''}" data-size="${x.k}" title="${x.note ? esc(x.note) : ''}">
-      <span class="szname">${x.k === top ? '<span aria-hidden="true">🔥</span> ' : ''}${esc(x.label)}</span><span class="szh">${esc(x.sub)}</span>${x.note ? `<span class="sznote">${esc(x.note)} · <span dir="rtl">شغل مش إجازة</span></span>` : ''}</button>`).join('')}</div>`;
+      <span class="szname">${x.k === top ? '<span aria-hidden="true">🔥</span> ' : ''}${esc(x.label)}</span><span class="szh">${esc(x.sub)}</span>${x.note ? `<span class="sznote">${esc(x.note)}</span>` : ''}</button>`).join('')}</div>`;
 }
 
 /* ---------- suggested tasks inside the daily tab: the label tasks, one at a time ---------- */
@@ -79,7 +77,7 @@ function weeklyBody(f, s, opts) {
   return `<p class="muted" style="margin:0;font-size:13px">One label = the whole week's work on a project. Assign it as it is, or open it to choose the tasks and hours. <span dir="rtl">ليبل واحد = شغل أسبوع كامل.</span></p>
     <div class="grid g2" style="gap:10px">${opts.projectSelect || `<div class="stack" style="gap:6px"><span class="label">Project</span><div class="field" style="display:flex;align-items:center">${esc(projectLabel(f.proj))}</div></div>`}${opts.assignSelect}</div>
     <div class="between" style="gap:10px;flex-wrap:wrap"><div class="seg mini" role="tablist">${[[S.data.week, 'This week'], [nextWeekStart(S.data.week), 'Next week']].map(([w, l]) => `<button type="button" class="${W.week === w ? 'on' : ''}" data-wkw="${w}">${l} · ${esc(fmtDate(w))}</button>`).join('')}</div>
-      <span class="muted" style="font-size:12px">✨ Pulse puts each task in the Eisenhower matrix when you assign</span></div>
+      <span class="muted" style="font-size:12px">✨ Pulse places each task by priority when you assign</span></div>
     <div class="labels">${Object.keys(P).map((k) => {
       const p = P[k]; const open = W.open === k; const items = itemsOf(k);
       const on = items.filter((x) => x.on && String(x.title).trim()); const h = on.reduce((a, x) => a + Number(x.hours || 0), 0);
@@ -130,14 +128,14 @@ function packCards(tasks) {
       <div class="pkband"><div><span class="pkdot"></span><b>${esc(p.name)}</b> <span dir="rtl" class="ar">· ${esc(p.ar)}</span></div><span class="pill">${esc(projectLabel(t0.projectId))}</span></div>
       <div class="between" style="margin:10px 0 6px"><span class="muted" style="font-size:12.5px">Week of ${esc(fmtDate(t0.packWeek))} · ${done.length} of ${list.length} done</span>${prioChip({ priority: pr })}</div>
       <div class="pkprog"><i style="width:${pct}%"></i></div>
-      <div class="pkitems">${list.sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank).map((t) => { const ok = t.status === 'done' || t.status === 'longer'; const iu = impactUnits(t); return `<div class="pkitem${ok ? ' ok' : ''}${t.status === 'notdone' ? ' stuck' : ''}">
-          <button type="button" class="pktick" data-act="${ok ? 'undo' : 'done'}" data-id="${esc(t.id)}" aria-label="${ok ? 'Mark as not done' : 'Mark as done'}: ${esc(t.title)}">${ok ? '✓' : ''}</button>
-          <div class="pkt"><b>${esc(t.title)}</b>${t.desc ? `<p class="desc" dir="auto" tabindex="0">${esc(t.desc)}</p>` : ''}${t.status === 'notdone' ? `<span class="muted" style="font-size:12px;color:var(--over-t)">Waiting · ${esc(t.reason)}</span>` : ''}</div>
-          <span class="mono pkhrs">${coOnly ? r1(iu) + ' IU' : r1(iu) + ' IU · ' + r1(t.hours) + ' h'}</span>
-          ${!ok && t.status !== 'notdone' ? `<button type="button" class="btn link pkmore" data-act="not" data-id="${esc(t.id)}" title="Not done / waiting">…</button>` : ''}${canEdit(t) ? `<button type="button" class="btn link pkmore" data-edit="${esc(t.id)}" aria-label="Edit ${esc(t.title)}">✏️</button>` : ''}</div>`; }).join('')}</div>
+      <div class="pkitems">${list.sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank || String(a.due || '9999-12-31').localeCompare(String(b.due || '9999-12-31'))).map((t) => { const ok = t.status === 'done' || t.status === 'longer'; const iu = impactUnits(t); return `<div class="pkitem${ok ? ' ok' : ''}${t.status === 'notdone' ? ' stuck' : ''}">
+          <button type="button" class="pktick" data-act="${ok ? 'undo' : 'done'}" data-id="${esc(t.id)}" aria-label="${ok ? 'Reopen' : 'Mark as done'}: ${esc(t.title)}">${ok ? '✓' : ''}</button>
+          <div class="pkt"><b>${esc(t.title)}</b>${t.desc ? `<p class="desc" dir="auto" tabindex="0">${esc(t.desc)}</p>` : ''}${t.status === 'notdone' ? `<span class="muted" style="font-size:12px;color:var(--over-t)">Canceled · ${esc(t.reason)}</span>` : ''}</div>
+          <span class="mono pkhrs">${r1(iu)} IU · ${r1(t.actualHours || t.hours)} h</span>
+          ${!ok && t.status !== 'notdone' ? `<button type="button" class="btn link pkmore" data-act="not" data-id="${esc(t.id)}" title="Canceled">…</button>` : ''}${canEdit(t) ? `<button type="button" class="btn link pkmore" data-edit="${esc(t.id)}" aria-label="Edit ${esc(t.title)}">✏️</button>` : ''}</div>`; }).join('')}</div>
       ${S.panel && list.some((t) => t.id === S.panel.id) ? taskCard(list.find((t) => t.id === S.panel.id)).replace(/^<article[^>]*>|<\/article>$/g, '') : ''}
       ${old ? `<div class="note pkold">From last week, ${list.length - done.length} still open. <button class="btn small dark" type="button" data-carry="${esc(t0.pack)}|${esc(t0.packWeek)}">Move to this week</button> <button class="btn small" type="button" data-drop="${esc(t0.pack)}|${esc(t0.packWeek)}">Not needed</button></div>` : ''}
-      <div class="pkfoot"><span>${coOnly ? `<b class="mono">${iuDone}</b> of ${iuAll} IU counted ${iuTip()}` : `<b class="mono">${iuDone}</b> of ${iuAll} IU ${iuTip()} · <b class="mono">${r1(dh)}</b> of ${r1(hrs)} h`}</span></div></article>`;
+      <div class="pkfoot"><span><b class="mono">${iuDone}</b> of ${iuAll} IU ${iuTip()} · <b class="mono">${r1(dh)}</b> of ${r1(hrs)} h</span></div></article>`;
   }).join('');
 }
 function bindPacks(root) {
@@ -160,8 +158,8 @@ function openEditTask(id) {
     dlg.querySelector('#edBody').innerHTML = `
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="eTitle" value="${esc(f.title)}"></label>
       <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="eProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${f.projectId === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
-      <div class="grid ${coOnly ? '' : 'g2'}" style="gap:10px">${coOnly ? '' : `<label class="stack" style="gap:6px"><span class="label">Hours</span><input class="field" id="eHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>`}
-        <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="eDue" type="date" value="${esc(f.due)}"></label></div>
+      <div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Hours</span><input class="field" id="eHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+        <label class="stack" style="gap:6px"><span class="label">Due date</span><input class="field" id="eDue" type="date" value="${esc(f.due)}"></label></div>
       ${matrixField(f, 'ePrio')}
       <label class="stack" style="gap:6px"><span class="label">Description</span><textarea class="field" id="eDesc" dir="auto" rows="3">${esc(f.desc)}</textarea></label>
       <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="eSave">Save changes</button></div>`;

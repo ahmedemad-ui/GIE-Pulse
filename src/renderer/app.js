@@ -393,7 +393,7 @@ function renderTasks() {
   const two = hist.length >= 2 && hist[hist.length - 1] > 100 && hist[hist.length - 2] > 100;
   const tag = hashtag(p, two, d.me.hashtagsOff, hist.length >= 2 ? hist[hist.length - 2] : 0);
   const ring = (251.3 * (1 - Math.min(p, 100) / 100)).toFixed(1);
-  const tasks = d.myTasks.slice().sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank);
+  const tasks = d.myTasks.slice().sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank || String(a.due || '9999-12-31').localeCompare(String(b.due || '9999-12-31')));
   const proposed = tasks.filter((x) => x.status === 'proposed');
   const packed = tasks.filter((x) => x.pack); const single = tasks.filter((x) => !x.pack);
   const doneN = tasks.filter((x) => x.status === 'done' || x.status === 'longer').length;
@@ -411,19 +411,15 @@ function renderTasks() {
 
   $('#view').innerHTML = `
     <div class="grid g3">
-      <div class="card float ${coOnly ? 'calm' : t} tone-bg" style="position:relative">
+      <div class="card float ${t} tone-bg" style="position:relative">
         <div class="ring">
-          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" fill="none" stroke="rgba(28,29,26,.08)" stroke-width="10"/><circle class="v" cx="48" cy="48" r="40" fill="none" stroke="${coOnly ? toneColor.calm : toneColor[t]}" stroke-width="10" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="${coOnly ? (251.3 * (1 - Math.min(iuPct, 100) / 100)).toFixed(1) : ring}"/></svg>
+          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" fill="none" stroke="rgba(28,29,26,.08)" stroke-width="10"/><circle class="v" cx="48" cy="48" r="40" fill="none" stroke="${toneColor[t]}" stroke-width="10" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="${ring}"/></svg>
           <div class="stack" style="gap:4px">
-            ${coOnly
-              ? `<span class="label">Your impact ${iuTip()}</span>
-                 <span class="big tone-t">${iuDone} <small style="font-size:16px;font-weight:600">IU</small></span>
-                 <span style="font-size:13px;color:var(--ink-2)">${iuOpen} IU active · ${iuTotal} IU total this week</span>`
-              : `<span class="label">Your load</span>
-                 <span class="big tone-t">${p}%</span>
-                 <span style="font-size:13px;color:var(--ink-2)">${r1(sum.total)} of ${sum.capacity} h · ${toneLabel(p)}</span>
-                 <span style="font-size:12px;color:var(--ink-2)">Impact: <b>${iuDone} IU</b> done${iuOpen ? ` · ${iuOpen} IU open` : ''} ${iuTip()}</span>
-                 ${tag ? `<span class="tag" style="background:rgba(255,255,255,.7)"><span class="tone-t">${esc(tag)}</span></span>` : ''}`}
+            <span class="label">Your load &amp; impact ${iuTip()}</span>
+            <span class="big tone-t">${p}%</span>
+            <span style="font-size:13px;color:var(--ink-2)">${r1(sum.total)} of ${sum.capacity} h · ${toneLabel(p)}</span>
+            <span style="font-size:12.5px;color:var(--ink-2)">Impact: <b>${iuDone} IU</b> done${iuOpen ? ` · ${iuOpen} IU open` : ''}</span>
+            ${tag ? `<span class="tag" style="background:rgba(255,255,255,.7)"><span class="tone-t">${esc(tag)}</span></span>` : ''}
           </div>
         </div>
         <div id="floater"></div>
@@ -431,16 +427,16 @@ function renderTasks() {
       <div class="card float stack" style="justify-content:space-between">
         <span class="label">Tasks this week</span>
         <div class="row counters" style="gap:10px;align-items:stretch">
-          ${[['done', doneN, 'done', ''], ['open', open, 'open', ''], ['notdone', blocked, 'not done', 'color:var(--over-t)']].map(([k, n, l, c]) => `<button type="button" class="counter${S.taskFilter === k ? ' on' : ''}" data-tfilter="${k}" title="Show ${l} tasks"><span class="big" style="${c}">${n}</span><span class="muted" style="font-size:13px">${l} ›</span></button>`).join('')}
+          ${[['done', doneN, 'done', ''], ['open', open, 'open', ''], ['notdone', blocked, 'canceled', 'color:var(--over-t)']].map(([k, n, l, c]) => `<button type="button" class="counter${S.taskFilter === k ? ' on' : ''}" data-tfilter="${k}" title="Show ${l} tasks"><span class="big" style="${c}">${n}</span><span class="muted" style="font-size:13px">${l} ›</span></button>`).join('')}
         </div>
-        <div style="font-size:12px;color:var(--ink-2)">${coOnly ? `Delivered <b>${iuDone} IU</b> · ${iuOpen} IU remaining` : `Tasks ${r1(sum.tasks)} h · outside tasks ${r1(sum.extra)} h${sum.bd ? ` · business development ${r1(sum.bd)} h` : ''}`}</div>
+        <div style="font-size:12px;color:var(--ink-2)">Tasks ${r1(sum.tasks)} h · <b>${iuDone} IU</b> · outside ${r1(sum.extra)} h${sum.bd ? ` · BD ${r1(sum.bd)} h` : ''}</div>
       </div>
       <div class="card float stack">
         <div class="between"><span class="label">Meetings · Google Calendar</span>
           <button class="btn small" type="button" id="btnSync" aria-label="Refresh meetings"><svg class="${m.syncing ? 'spin' : ''}" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M13.5 8 A5.5 5.5 0 1 1 11.8 4"/><path d="M12 1 V4.2 H8.8"/></svg></button></div>
-        <div class="row" style="align-items:baseline">${coOnly ? `<span class="big">${m.count}</span><span class="muted" style="font-size:13px">meetings this week</span>` : `<span class="big">${r1(m.hours || sum.meetings)} h</span><span class="muted" style="font-size:13px">this week · ${m.count} meetings</span>`}</div>
-        ${coOnly ? '' : `<div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Recurring (same time every day/week)</span><b class="mono">${r1(m.recurring)} h</b></div>
-        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Added during the week</span><b class="mono">${r1(m.added)} h</b></div>`}
+        <div class="row" style="align-items:baseline"><span class="big">${r1(m.hours || sum.meetings)} h</span><span class="muted" style="font-size:13px">this week · ${m.count} meetings</span></div>
+        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Recurring (same time every day/week)</span><b class="mono">${r1(m.recurring)} h</b></div>
+        <div class="between" style="font-size:13px"><span style="color:var(--ink-2)">Added during the week</span><b class="mono">${r1(m.added)} h</b></div>
         ${m.newText ? `<div class="note" style="background:var(--calm-bg);color:var(--calm-t);font-size:12px;padding:8px 10px">${esc(m.newText)}</div>` : ''}
         ${meetingList(m.events)}
         <span class="muted" style="font-size:11px">${m.syncing ? 'Checking your calendar…' : m.syncedAt ? 'Synced ' + timeAgo(m.syncedAt) + ' · checks every 30 min' : 'Connect happens on first sync'}</span>
@@ -448,7 +444,7 @@ function renderTasks() {
     </div>
     ${(d.myEvents || []).length ? `<div class="stack" style="gap:10px">${d.myEvents.map(eventCard).join('')}</div>` : ''}
     ${proposed.length ? `<div class="card" style="background:#FFFBF0;border:1.5px solid #E8B04B;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><b>📋 ${proposed.length} proposed task${proposed.length > 1 ? 's' : ''} from a meeting</b><div class="muted" style="font-size:12.5px" dir="rtl">راجعهم تحت: وافق على الكل أو تاسك تاسك، أو ارفض اللي مش تبعك.</div></div>${proposed.length > 1 ? '<button class="btn dark small" type="button" id="btnAccAll">✓ Accept all · موافقة على الكل</button>' : ''}</div>` : ''}
-    <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Not done yet' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
+    <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Canceled tasks' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
     ${tasks.length ? mxTabs(tasks) : ''}
     ${packed.length && !S.taskFilter && !mxOn ? `<div class="stack" style="gap:14px">${packCards(packed)}</div>` : ''}
     ${shownTasks.length ? `<div class="grid g2">${shownTasks.map(taskCard).join('')}</div>` : mxOn ? '<div class="card empty">Nothing in this box right now. <span class="ar" dir="rtl">مفيش حاجة هنا دلوقتي</span></div>' : S.taskFilter || packed.length ? (S.taskFilter ? '<div class="card empty">Nothing here right now.</div>' : '') :
@@ -468,6 +464,7 @@ function renderTasks() {
   $('#view').querySelectorAll('[data-evcancel]').forEach((b) => (b.onclick = async () => { await call('cancelLeave', { id: b.dataset.evcancel }); toast('Event days removed'); await refresh(); }));
   $('#view').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { S.panel.opt = Number(b.dataset.opt); render(); }));
   $('#view').querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => { S.panel.why = b.dataset.why; render(); }));
+  const ph = $('#panelHours'); if (ph) ph.oninput = () => { S.panel.opt = Number(ph.value) || 0; };
   const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
   bindPacks($('#view'));
 }
@@ -516,29 +513,32 @@ function taskCard(t) {
   let foot = '';
   if (p) {
     const s = d.settings;
-    const opts = p.kind === 'low' ? [t.hours + 2, t.hours + 4, t.hours * 2] : p.kind === 'longer' ? [1, 2, 6, 12] : [];
-    const fmt = (v) => (coOnly ? (p.kind === 'low' ? r1(v * sens.mult) + ' IU' : v === 6 ? '+1 day' : v === 12 ? '+2 days' : '+' + r1(v * sens.mult) + ' IU') : (p.kind === 'low' ? v + ' h' : v === 6 ? '+1 day' : v === 12 ? '+2 days' : '+' + v + ' h'));
+    const opts = p.kind === 'done'
+      ? [...new Set([0.5, 1, 2, 3, 6, 8, Number(t.hours) || 1])].sort((a, b) => a - b)
+      : p.kind === 'low' ? [t.hours + 2, t.hours + 4, t.hours * 2] : p.kind === 'longer' ? [1, 2, 6, 12] : [];
+    const fmt = (v) => (p.kind === 'done' ? (v < 1 ? Math.round(v * 60) + ' min' : v + ' h') : p.kind === 'low' ? v + ' h' : v === 6 ? '+1 day' : v === 12 ? '+2 days' : '+' + v + ' h');
     const whys = p.kind === 'not' ? s.reasonsNotDone : s.reasonsLonger;
     foot = `<div class="panel">
-      <span class="label">${p.kind === 'low' ? (coOnly ? 'What effort does it really need?' : 'How many hours does it really need?') : p.kind === 'not' ? 'Why is it not done?' : 'How much longer did it take?'}</span>
-      ${opts.length ? `<div class="chips">${opts.map((v) => `<button type="button" class="${chip(p.opt === v)}" data-opt="${v}">${fmt(v)}</button>`).join('')}</div>` : ''}
-      ${p.kind !== 'low' ? `<span class="label">${p.kind === 'not' ? 'Reason' : 'Why?'}</span><div class="chips">${whys.map((w) => `<button type="button" class="${chip(p.why === w)}" data-why="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+      <span class="label">${p.kind === 'done' ? 'How long did it take? · <span dir="rtl">خلصتها في قد إيه؟</span>' : p.kind === 'low' ? 'How many hours does it really need?' : p.kind === 'not' ? 'Why was it canceled?' : 'How much longer did it take?'}</span>
+      ${opts.length ? `<div class="chips">${opts.map((v) => `<button type="button" class="${chip(Number(p.opt) === Number(v))}" data-opt="${v}">${fmt(v)}</button>`).join('')}</div>` : ''}
+      ${p.kind === 'done' ? `<div class="row" style="gap:8px"><input class="field" id="panelHours" type="number" min="0.25" step="0.25" value="${esc(p.opt || t.hours)}" style="width:110px" aria-label="Actual hours"><span class="muted" style="font-size:12.5px">hours · تقدر تكتب أي وقت</span></div>` : ''}
+      ${p.kind === 'not' || p.kind === 'longer' ? `<span class="label">${p.kind === 'not' ? 'Reason' : 'Why?'}</span><div class="chips">${whys.map((w) => `<button type="button" class="${chip(p.why === w)}" data-why="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
       <input class="field" id="panelNote" type="text" placeholder="Note (optional)" aria-label="Note" value="${esc(p.note || '')}">
-      <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-act="cancel" data-id="${t.id}">Cancel</button><button class="btn dark" type="button" data-act="submit" data-id="${t.id}">${p.kind === 'not' ? 'Save' : 'Send to PM'}</button></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-act="cancel" data-id="${t.id}">Cancel</button><button class="btn dark" type="button" data-act="submit" data-id="${t.id}">${p.kind === 'done' ? '✓ Confirm Done' : p.kind === 'not' ? 'Save' : 'Send to PM'}</button></div>
     </div>`;
   } else if (t.status === 'proposed') {
     foot = `<div class="note" style="background:#FFFBF0;color:#87570A;margin-bottom:6px">📋 Proposed from meeting · by ${esc(userBy(t.createdBy).name)}</div>
       <div class="actions"><button class="btn dark" type="button" data-act="accept" data-id="${t.id}">✓ Accept · موافق</button><button class="btn" type="button" data-act="decline" data-id="${t.id}" style="color:var(--over-t)">✕ Decline · رفض</button></div>`;
   } else if (t.status === 'open') {
-    foot = `<div class="actions"><button class="btn dark" type="button" data-act="done" data-id="${t.id}">Done</button><button class="btn" type="button" data-act="longer" data-id="${t.id}">Took longer</button><button class="btn" type="button" data-act="not" data-id="${t.id}">Not done</button></div>`;
+    foot = `<div class="actions"><button class="btn dark" type="button" data-act="done" data-id="${t.id}">Done</button><button class="btn" type="button" data-act="longer" data-id="${t.id}">Took longer</button><button class="btn" type="button" data-act="not" data-id="${t.id}">Canceled</button></div>`;
   } else if (t.status === 'done') {
-    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · ${r1(iu)} IU${coOnly ? '' : ' (' + r1(t.actualHours || t.hours) + ' h)'} counted <button class="btn link" type="button" data-act="undo" data-id="${t.id}" style="margin-left:8px">Undo</button></div>`;
+    foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · ${r1(iu)} IU (${r1(t.actualHours || t.hours)} h) counted <button class="btn link" type="button" data-act="undo" data-id="${t.id}" style="margin-left:8px">Undo</button></div>`;
   } else if (t.status === 'longer') {
     foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · extra effort sent to your PM${pend ? ' — waiting' : ''}</div>`;
   } else if (t.status === 'notdone') {
-    foot = `<div class="note" style="background:var(--over-bg);color:#8E2B1B">Not done · ${esc(t.reason)} — stays open <button class="btn link" type="button" data-act="reopen" data-id="${t.id}" style="margin-left:8px">Reopen</button></div>`;
+    foot = `<div class="note" style="background:var(--over-bg);color:#8E2B1B">Canceled · ${esc(t.reason)} <button class="btn link" type="button" data-act="reopen" data-id="${t.id}" style="margin-left:8px">Reopen</button></div>`;
   }
-  if (pend && pend.kind === 'low' && !p) foot = `<div class="note" style="background:var(--work-bg);color:var(--work-t)">Asked PM for ${coOnly ? r1(Number(pend.toHours) * sens.mult) + ' IU' : esc(pend.toHours) + ' h'} · waiting</div>` + (t.status === 'open' ? foot : '');
+  if (pend && pend.kind === 'low' && !p) foot = `<div class="note" style="background:var(--work-bg);color:var(--work-t)">Asked PM for ${esc(pend.toHours)} h · waiting</div>` + (t.status === 'open' ? foot : '');
   return `<article class="card lift task ${t.status === 'done' || t.status === 'longer' ? 'done' : ''}">
     <div class="stripe" style="background:${sizeColor[t.size] || '#B9B6AD'}"></div>
     <div class="body">
@@ -546,8 +546,8 @@ function taskCard(t) {
       <h4>${esc(t.title)}</h4>
       ${t.desc ? `<p class="desc" dir="auto" tabindex="0" title="Click to read all">${esc(t.desc)}</p>` : ''}
       ${attachChips(t.attachments)}
-      <div class="row" style="align-items:baseline;gap:10px"><span class="mono" style="font-size:24px;font-weight:700">${r1(iu)} <small style="font-size:13px;font-weight:600">IU</small></span><span class="muted" style="font-size:13px">${esc(sizeName[t.size] || '')}${coOnly ? '' : ' · ' + r1(t.hours) + ' h'}</span>
-        ${t.status === 'open' && !p && !pend ? `<button class="btn link" type="button" data-act="low" data-id="${t.id}" style="margin-left:auto;font-size:13px">${coOnly ? 'Bigger effort?' : 'Time too low?'}</button>` : ''}</div>
+      <div class="row" style="align-items:baseline;gap:10px"><span class="mono" style="font-size:24px;font-weight:700">${r1(iu)} <small style="font-size:13px;font-weight:600">IU</small></span><span class="muted" style="font-size:13px">${esc(sizeName[t.size] || '')} · ${r1(t.actualHours || t.hours)} h</span>
+        ${t.status === 'open' && !p && !pend ? `<button class="btn link" type="button" data-act="low" data-id="${t.id}" style="margin-left:auto;font-size:13px">Time too low?</button>` : ''}</div>
       ${foot}
     </div></article>`;
 }
@@ -563,6 +563,7 @@ async function taskAction(id, act) {
     });
     return;
   }
+  if (act === 'done') { S.panel = { id, kind: 'done', opt: Number(t.hours) || 1, note: '' }; return render(); }
   if (act === 'longer') { S.panel = { id, kind: 'longer', opt: 1, why: S.data.settings.reasonsLonger[0], note: '' }; return render(); }
   if (act === 'not') { S.panel = { id, kind: 'not', why: S.data.settings.reasonsNotDone[0], note: '' }; return render(); }
   if (act === 'low') { S.panel = { id, kind: 'low', opt: t.hours + 2, note: '' }; return render(); }
@@ -570,17 +571,24 @@ async function taskAction(id, act) {
   // Instant: the card changes right away, the save happens in the background (in order).
   const p = act === 'submit' ? S.panel : null; S.panel = null;
   let payload = null; let local = null;
-  if (act === 'done') { payload = ['setTaskStatus', { taskId: id, status: 'done' }]; local = { status: 'done', actualHours: t.hours }; float(isCoordinatorOnly() ? '+' + r1(impactUnits(t)) + ' IU' : '+' + r1(t.hours) + ' h · +' + r1(impactUnits(t)) + ' IU'); }
+  if (p && p.kind === 'done') {
+    const ah = Math.max(0.25, Math.round((Number(p.opt) || Number(t.hours) || 1) * 4) / 4);
+    payload = ['setTaskStatus', { taskId: id, status: 'done', actualHours: ah, note: p.note }];
+    local = { status: 'done', actualHours: ah };
+    float('+' + r1(ah) + ' h · +' + r1(impactUnits(Object.assign({}, t, { actualHours: ah }))) + ' IU');
+  }
   if (act === 'undo' || act === 'reopen') { payload = ['setTaskStatus', { taskId: id, status: 'open' }]; local = { status: 'open', reason: '' }; }
-  if (p && p.kind === 'longer') { payload = ['setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }]; local = { status: 'longer', actualHours: t.hours, reason: p.why }; float(isCoordinatorOnly() ? '+' + r1(impactUnits(t)) + ' IU' : '+' + r1(t.hours) + ' h · +' + r1(impactUnits(t)) + ' IU'); }
+  if (p && p.kind === 'longer') { payload = ['setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }]; local = { status: 'longer', actualHours: t.hours, reason: p.why }; float('+' + r1(t.hours) + ' h · +' + r1(impactUnits(t)) + ' IU'); }
   if (p && p.kind === 'not') { payload = ['setTaskStatus', { taskId: id, status: 'notdone', reason: p.why, note: p.note }]; local = { status: 'notdone', reason: p.why }; }
   if (p && p.kind === 'low') { payload = ['requestTimeChange', { taskId: id, toHours: p.opt, note: p.note }]; S.data.myRequests = (S.data.myRequests || []).concat([{ taskId: id, kind: 'low', toHours: p.opt }]); toast('Sent to your PM for approval'); }
   if (!payload) return render();
   const before = Object.assign({}, t);
   if (local) {
-    const was = t.status === 'done' || t.status === 'longer'; Object.assign(t, local); const now = t.status === 'done' || t.status === 'longer';
-    const sum = S.data.mySummary; const dh = (now ? 1 : 0) - (was ? 1 : 0);
-    if (dh && sum) { sum.tasks = r1(sum.tasks + dh * Number(t.hours)); sum.total = r1(sum.total + dh * Number(t.hours)); sum.pct = sum.capacity ? Math.round(sum.total / sum.capacity * 100) : 0; }
+    const was = t.status === 'done' || t.status === 'longer'; const prevH = Number(t.actualHours || t.hours) || 0;
+    Object.assign(t, local);
+    const now = t.status === 'done' || t.status === 'longer'; const nextH = Number(t.actualHours || t.hours) || 0;
+    const sum = S.data.mySummary; const dh = (now ? nextH : 0) - (was ? prevH : 0);
+    if (dh && sum) { sum.tasks = r1(sum.tasks + dh); sum.total = r1(sum.total + dh); sum.pct = sum.capacity ? Math.round(sum.total / sum.capacity * 100) : 0; }
   }
   render();
   S.qn = (S.qn || 0) + 1;
@@ -667,7 +675,7 @@ function showNewTasks(list) {
       <div><h2>New tasks for you</h2><p class="muted" style="margin:2px 0 0;font-size:13px">Assigned since you last opened GIE Pulse</p></div></div>
     ${list.map((x) => `<div class="card" style="padding:0;display:flex;overflow:hidden;border-radius:16px"><span style="width:6px;background:${sizeColor[x.size] || '#B9B6AD'}"></span>
       <div class="between" style="flex:1;padding:12px 14px"><div><div style="font-weight:600">${esc(x.title)}</div><div class="muted" style="font-size:12px">${esc(projectLabel(x.projectId))}${x.due ? ' · Due ' + esc(fmtDate(x.due)) : ''} · from ${esc(userBy(x.createdBy).name)}</div></div><b class="mono" style="font-size:18px">${r1(impactUnits(x))} IU</b></div></div>`).join('')}
-    <div class="note ${coOnly ? 'calm' : t} tone-bg" style="font-weight:500;color:var(--ink)">${coOnly ? `These add <b>${iuSum} IU</b> to your week` : `These add <b>${r1(hours)} h</b> (${iuSum} IU) to your week · you are at <b>${p}%</b> now`}</div>
+    <div class="note ${t} tone-bg" style="font-weight:500;color:var(--ink)">These add <b>${r1(hours)} h</b> (${iuSum} IU) to your week · you are at <b>${p}%</b> now</div>
     <button class="btn dark" type="button" data-close style="min-height:48px">See my tasks</button>`);
   modal.onClose = () => call('markSeen').catch(() => {});
 }
@@ -695,41 +703,45 @@ function meetingList(events) {
         : e.join ? `<a class="join" href="${esc(e.join)}" target="_blank" rel="noopener">Join</a>` : e.open ? `<a class="openev" href="${esc(e.open)}" target="_blank" rel="noopener" aria-label="Open in Google Calendar">↗</a>` : ''}</div>`; }).join('')}</div>`;
 }
 
-// A task for yourself (coordinators too): title, project, size or event days, optional note.
+// A task for yourself: title, project, size, assigned task date (today or yesterday), required due date, and optional already-done hours.
 function openMyTask() {
   const d = S.data; const st = d.settings;
   const leaf = d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id)));
-  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', due: '', note: '', priority: '', prioBy: '', ev: { start: '', end: '' } };
-  const coOnly = isCoordinatorOnly();
+  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', taskDate: todayYmd(), due: todayYmd(), alreadyDone: false, actualHours: '', note: '', priority: '', prioBy: '' };
   const draw = (dlg, close) => {
-    const isEv = f.size === 'event';
     dlg.querySelector('#myBody').innerHTML = `
-      <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="mTitle" value="${esc(f.title)}" placeholder="${isEv ? 'e.g. SeaPerch finals' : 'e.g. Prepare certificates'}"></label>
+      <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="mTitle" value="${esc(f.title)}" placeholder="e.g. Prepare certificates"></label>
       <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="mProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${String(f.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
       <span class="label">Difficulty &amp; Impact ${iuTip()}</span>${sizeChips(f.size, st)}
-      ${isEv ? eventFields(f.ev) : `<div class="grid ${coOnly ? '' : 'g2'}" style="gap:10px">${coOnly ? '' : `<label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>`}
-        <label class="stack" style="gap:6px"><span class="label">Due <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mDue" type="date" value="${esc(f.due)}"></label></div>`}
-      ${isEv ? '' : matrixField(f, 'mPrio')}
+      <div class="grid g2" style="gap:10px">
+        <label class="stack" style="gap:6px"><span class="label">Task date <span class="req">*</span> <span class="muted" style="font-weight:400">· تاريخ التنفيذ (اليوم/امبارح)</span></span><input class="field" id="mDate" type="date" value="${esc(f.taskDate)}" required></label>
+        <label class="stack" style="gap:6px"><span class="label">Due date <span class="req">*</span> <span class="muted" style="font-weight:400">· آخر ميعاد للتسليم</span></span><input class="field" id="mDue" type="date" value="${esc(f.due)}" required></label>
+      </div>
+      <div class="grid g2" style="gap:10px">
+        <label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+        <label class="row" style="gap:8px;align-self:end;min-height:40px;padding:0 12px;border-radius:10px;background:var(--paper);cursor:pointer"><input type="checkbox" id="mDone" ${f.alreadyDone ? 'checked' : ''}><span style="font-size:13px;font-weight:600">✓ خلصتها فعلاً (Done)</span></label>
+      </div>
+      ${f.alreadyDone ? `<label class="stack" style="gap:6px"><span class="label">خلصتها في كام ساعة؟ <span class="muted" style="font-weight:400">· actual hours</span></span><input class="field" id="mActH" type="number" min="0.25" step="0.25" value="${esc(f.actualHours || f.hours || st.sizes[f.size])}" placeholder="${esc(st.sizes[f.size])}"></label>` : ''}
+      ${matrixField(f, 'mPrio')}
       <label class="stack" style="gap:6px"><span class="label">Note <span class="muted" style="font-weight:400">· optional</span></span><textarea class="field" id="mNote" dir="auto" rows="2" placeholder="أي ملاحظة لنفسك… (مش إجباري)">${esc(f.note)}</textarea></label>
-      <button class="btn dark" type="button" id="mSave" style="min-height:48px">${isEv ? 'Add event final tasks' : 'Add to my tasks'}</button>`;
+      <button class="btn dark" type="button" id="mSave" style="min-height:48px">${f.alreadyDone ? '✓ Save as Done' : 'Add to my tasks'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; }; };
-    bind('#mTitle', 'title'); bind('#mProj', 'projectId'); bind('#mHours', 'hours'); bind('#mDue', 'due'); bind('#mNote', 'note');
+    bind('#mTitle', 'title'); bind('#mProj', 'projectId'); bind('#mHours', 'hours'); bind('#mDate', 'taskDate'); bind('#mDue', 'due'); bind('#mNote', 'note'); bind('#mActH', 'actualHours');
+    const md = dlg.querySelector('#mDone'); if (md) md.onchange = () => { f.alreadyDone = md.checked; draw(dlg, close); };
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
-    if (!isEv) bindMatrix(dlg, f, 'mPrio', () => ({ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }));
-    bindEventFields(dlg, f.ev, () => draw(dlg, close));
+    bindMatrix(dlg, f, 'mPrio', () => ({ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }));
     dlg.querySelector('#mSave').onclick = async () => {
-      if (!f.title.trim() && !isEv) return toast('Give the task a name');
-      if (isEv && !f.ev.start) return toast('Pick the event dates');
+      if (!f.title.trim()) return toast('Give the task a name');
+      if (!f.taskDate) return toast('Pick the task date · حدد تاريخ التاسك');
+      if (!f.due) return toast('Pick the due date · حدد آخر ميعاد للتسليم');
       close();
-      if (isEv) await call('addEventDays', { start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.projectId, note: [f.title.trim(), f.note.trim()].filter(Boolean).join(' — ') });
-      else {
-        if (!PRIO[f.priority]) { const [r] = await mxClassify([{ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }]); f.priority = r.q; }
-        await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
-      }
-      toast(isEv ? '🔥 Event final tasks added' : 'Added to your tasks'); await refresh();
+      if (!PRIO[f.priority]) { const [r] = await mxClassify([{ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }]); f.priority = r.q; }
+      const actH = f.alreadyDone ? (Number(f.actualHours) || Number(f.hours) || st.sizes[f.size]) : '';
+      await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', taskDate: f.taskDate, alreadyDone: f.alreadyDone, actualHours: actH, assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
+      toast(f.alreadyDone ? '✓ Logged as done' : 'Added to your tasks'); await refresh();
     };
   };
-  modal(`<h2>My task</h2><p class="muted" style="margin:0;font-size:13px">${coOnly ? "Something you'll do yourself — it counts in your impact." : "Something you'll do yourself — it counts in your load."}</p><div class="stack" id="myBody"></div>`, draw);
+  modal(`<h2>My task</h2><p class="muted" style="margin:0;font-size:13px">Something you'll do or already did — counts in your hours &amp; impact.</p><div class="stack" id="myBody"></div>`, draw);
 }
 
 function openLogExtra() {

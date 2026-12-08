@@ -13,7 +13,7 @@ const SUPER_ADMIN = 'ahmed.emad@gie.xyz';
 const TABS = {
   Users: ['email', 'name', 'roles', 'bdShare', 'photo', 'lastSeen', 'hashtagsOff', 'active', 'title'],
   Projects: ['id', 'name', 'type', 'start', 'end', 'managers', 'teams', 'participants', 'partners', 'judges', 'active', 'parent'],
-  Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week', 'desc', 'attachments', 'priority', 'pack', 'packWeek'],
+  Tasks: ['id', 'projectId', 'title', 'size', 'hours', 'assignee', 'createdBy', 'createdAt', 'due', 'status', 'actualHours', 'reason', 'note', 'doneAt', 'week', 'desc', 'attachments', 'priority', 'pack', 'packWeek', 'taskDate'],
   TimeRequests: ['id', 'taskId', 'requester', 'kind', 'fromHours', 'toHours', 'reason', 'note', 'status', 'decidedBy', 'decidedAt', 'createdAt'],
   ExtraWork: ['id', 'email', 'type', 'hours', 'projectId', 'date', 'week'],
   Meetings: ['email', 'week', 'hours', 'count', 'recurringHours', 'syncedAt'],
@@ -505,9 +505,16 @@ const ACTIONS = {
     const hours = Number(t.hours) || s.sizes[t.size] || 3;
     const att = cleanAttachments_(t.attachments);
     const prio = PRIO_KEYS.indexOf(t.priority) >= 0 ? t.priority : 'plan';
-    const st = t.proposed && !self ? 'proposed' : 'open';
-    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: st, actualHours: '', reason: '', note: '', doneAt: '', week: '', desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '' });
+    const todayD = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+    const taskDate = /^\d{4}-\d{2}-\d{2}$/.test(String(t.taskDate || '')) ? String(t.taskDate) : todayD;
+    const isDone = !!(t.alreadyDone && self);
+    const st = isDone ? 'done' : (t.proposed && !self ? 'proposed' : 'open');
+    const actH = isDone ? (Number(t.actualHours) > 0 ? Math.round(Number(t.actualHours) * 4) / 4 : hours) : '';
+    const doneAt = isDone ? new Date().toISOString() : '';
+    const wk = isDone ? weekStart_(new Date(taskDate + 'T12:00:00'), s) : '';
+    const task = append_('Tasks', { id: uid_(), projectId: t.projectId, title: t.title, size: t.size, hours, assignee: String(t.assignee).toLowerCase(), createdBy: user.email, createdAt: new Date().toISOString(), due: t.due || '', status: st, actualHours: actH, reason: '', note: '', doneAt, week: wk, desc: String(t.desc || '').slice(0, 2000), attachments: att.length ? JSON.stringify(att) : '', priority: prio, pack: t.pack || '', packWeek: t.packWeek || '', taskDate });
     if (t.estimateReason) append_('EstimateLog', { taskId: task.id, from: s.sizes[t.size], to: hours, by: user.email, reason: t.estimateReason, at: new Date().toISOString() });
+    if (isDone) { try { syncDailyOvertime_(user.email, taskDate); } catch (e) {} }
     if (!self) { try { const hasV = att.some((a) => a.type === 'voice'); ringAdd_(task.assignee, { kind: 'task', title: user.name + (st === 'proposed' ? ' (Meeting)' : ''), body: (hasV ? '🎙️ ' : '') + task.title, ref: task.id }); } catch (e) { /* extra */ } }
     return task;
   },
@@ -556,13 +563,22 @@ const ACTIONS = {
     const own = String(t.assignee).toLowerCase() === user.email;
     if (!own && !canManageProject_(user, t.projectId)) throw new Error('not_allowed');
     const s = settings_(); const now = new Date();
-    if (p.status === 'done') update_('Tasks', t._row, { status: 'done', actualHours: t.hours, doneAt: now.toISOString(), week: weekStart_(now, s) });
-    else if (p.status === 'longer') {
+    const workDay = /^\d{4}-\d{2}-\d{2}$/.test(String(t.taskDate || '')) ? String(t.taskDate) : (t.doneAt ? Utilities.formatDate(new Date(t.doneAt), 'Africa/Cairo', 'yyyy-MM-dd') : Utilities.formatDate(now, 'Africa/Cairo', 'yyyy-MM-dd'));
+    if (p.status === 'done') {
+      const ah = Number(p.actualHours) > 0 ? Math.round(Number(p.actualHours) * 4) / 4 : Number(t.hours);
+      update_('Tasks', t._row, { status: 'done', actualHours: ah, note: p.note !== undefined ? String(p.note || '').slice(0, 400) : t.note, doneAt: now.toISOString(), week: weekStart_(new Date(workDay + 'T12:00:00'), s) });
+      try { syncDailyOvertime_(String(t.assignee).toLowerCase(), workDay); } catch (e) {}
+    } else if (p.status === 'longer') {
       const to = Number(t.hours) + Number(p.extraHours || 0);
       update_('Tasks', t._row, { status: 'longer', actualHours: t.hours, reason: p.reason, note: p.note || '', doneAt: now.toISOString(), week: weekStart_(now, s) });
       append_('TimeRequests', { id: uid_(), taskId: t.id, requester: user.email, kind: 'longer', fromHours: t.hours, toHours: to, reason: p.reason, note: p.note || '', status: 'pending', createdAt: now.toISOString() });
-    } else if (p.status === 'notdone') update_('Tasks', t._row, { status: 'notdone', reason: p.reason, note: p.note || '' });
-    else if (p.status === 'open') update_('Tasks', t._row, { status: 'open', reason: '', note: '', week: '', doneAt: '' });
+    } else if (p.status === 'notdone') {
+      update_('Tasks', t._row, { status: 'notdone', reason: p.reason, note: p.note || '' });
+      try { syncDailyOvertime_(String(t.assignee).toLowerCase(), workDay); } catch (e) {}
+    } else if (p.status === 'open') {
+      update_('Tasks', t._row, { status: 'open', reason: '', note: '', week: '', doneAt: '' });
+      try { syncDailyOvertime_(String(t.assignee).toLowerCase(), workDay); } catch (e) {}
+    }
     return true;
   },
 
@@ -1611,6 +1627,34 @@ function removeDemo() {
     delete MEMO[tab];
   });
 }
+function syncDailyOvertime_(email, workDate) {
+  email = String(email || '').toLowerCase();
+  if (!email || !/^\d{4}-\d{2}-\d{2}$/.test(String(workDate || ''))) return;
+  const s = settings_();
+  const limit = Number(s.hoursPerDay) || 8;
+  delete MEMO.Tasks;
+  const dayHours = rows_('Tasks').filter((t) => {
+    if (String(t.assignee).toLowerCase() !== email) return false;
+    if (t.status !== 'done' && t.status !== 'longer') return false;
+    const td = /^\d{4}-\d{2}-\d{2}$/.test(String(t.taskDate || ''))
+      ? String(t.taskDate)
+      : (t.doneAt ? Utilities.formatDate(new Date(t.doneAt), 'Africa/Cairo', 'yyyy-MM-dd') : '');
+    return td === workDate;
+  }).reduce((a, t) => a + (Number(t.actualHours || t.hours) || 0), 0);
+  const over = Math.round((dayHours - limit) * 4) / 4;
+  if (!sheet_('ExtraHours')) ensureTab_('ExtraHours', TABS.ExtraHours);
+  delete MEMO.ExtraHours;
+  const autoId = 'auto_' + email + '_' + workDate;
+  const existing = rows_('ExtraHours').find((r) => r.id === autoId);
+  if (over > 0) {
+    const reason = 'Auto overtime (' + Math.round(dayHours * 10) / 10 + ' h logged on ' + workDate + ')';
+    if (existing) update_('ExtraHours', existing._row, { hours: over, reason, status: 'approved', decidedBy: 'auto', decidedAt: new Date().toISOString() });
+    else append_('ExtraHours', { id: autoId, email, workDate, hours: over, reason, projectId: '', status: 'approved', decidedBy: 'auto', decidedAt: new Date().toISOString(), note: 'Automatic >8h/day', createdAt: new Date().toISOString() });
+  } else if (existing && existing.status !== 'cancelled') {
+    update_('ExtraHours', existing._row, { status: 'cancelled' });
+  }
+}
+
 function resetForLaunch() {
   removeDemo();
   ['Tasks', 'TimeRequests', 'ExtraWork', 'EstimateLog', 'Reports', 'Leaves', 'ExtraHours', 'Notifications', 'MeetingsLog'].forEach((tab) => {
@@ -1622,5 +1666,26 @@ function resetForLaunch() {
   const all = props.getProperties();
   Object.keys(all).forEach((k) => { if (/^(ring_|seen_)/.test(k)) props.deleteProperty(k); });
   Logger.log('resetForLaunch completed');
+  return 'ok';
+}
+function setupTeamFixes() {
+  setup();
+  delete MEMO.Users; delete MEMO.Projects;
+  const users = rows_('Users');
+  if (!users.some((u) => String(u.email).toLowerCase() === 'ziad.elkaraly@gie.xyz')) {
+    append_('Users', { email: 'ziad.elkaraly@gie.xyz', name: 'Zaid Elkaraly', roles: 'coordinator', bdShare: 0, photo: '', lastSeen: '', hashtagsOff: 'FALSE', active: 'TRUE', title: 'Coordinator' });
+  }
+  const essam = 'mohammad.essam@gie.xyz';
+  rows_('Projects').forEach((p) => {
+    const nm = String(p.name || '').toLowerCase();
+    const mgrs = String(p.managers || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (/deep\s*tech/.test(nm) && mgrs.indexOf(essam) >= 0) {
+      update_('Projects', p._row, { managers: mgrs.filter((x) => x !== essam).join(', ') });
+    }
+    if (/\biot\b/.test(nm) && mgrs.indexOf(essam) < 0) {
+      update_('Projects', p._row, { managers: mgrs.concat([essam]).join(', ') });
+    }
+  });
+  Logger.log('setupTeamFixes completed');
   return 'ok';
 }

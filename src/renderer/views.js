@@ -82,10 +82,56 @@ function renderProject() {
         <button class="btn small dark" type="button" id="projMarsad">Open MARSAD ↗</button>
       </div>
     </div>` : '';
+  const projBar = top.length > 1 || tracks.length ? `
+    <div class="card float proj-switch">
+      <div class="between" style="gap:8px;flex-wrap:wrap"><span class="label">Your projects · <span dir="rtl">مشاريعك</span></span><span class="muted" style="font-size:12px">Tap a project to switch</span></div>
+      <div class="proj-pills">${top.map((p) => `<button type="button" class="proj-pill${String(p.id) === activeTop ? ' on' : ''}" data-proj="${esc(p.id)}"><b>${esc(p.name)}</b>${kids(p.id).length ? ` <small>(${kids(p.id).length} tracks)</small>` : ''}</button>`).join('')}</div>
+      ${tracks.length ? `<div class="proj-pills sub">${tracks.map((t) => `<button type="button" class="proj-pill mini${String(t.id) === String(S.proj) ? ' on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>` : ''}
+    </div>` : '';
 
-  $('#view').innerHTML = `${marsadStrip}
-    <div class="between" ${marsadStrip ? '' : 'style="margin-top:68px"'}><h2 style="margin:0;font-size:20px">Your team this week</h2><span class="muted" style="font-size:13px">Hours from every project · task details only for your projects</span></div>
+  const pStat = (t) => (t.status === 'done' || t.status === 'longer' ? 'done' : t.status === 'notdone' ? 'canceled' : 'open');
+  const cntDone = tasks.filter((t) => pStat(t) === 'done').length;
+  const cntOpen = tasks.filter((t) => pStat(t) === 'open').length;
+  const cntCanc = tasks.filter((t) => pStat(t) === 'canceled').length;
+  const donePct = tasks.length ? Math.round(cntDone / tasks.length * 100) : 0;
+  const ptF = S.ptFilter || 'all'; const ptW = S.ptWho || '';
+  const assignees = [...new Set(tasks.map((t) => String(t.assignee).toLowerCase()).filter(Boolean))];
+  const shownTasks = tasks
+    .filter((t) => (ptF === 'all' || pStat(t) === ptF) && (!ptW || String(t.assignee).toLowerCase() === ptW))
+    .slice().sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank || String(a.due || '9999-12-31').localeCompare(String(b.due || '9999-12-31')));
+  const stPill = (t) => {
+    const s1 = pStat(t);
+    if (s1 === 'done') return '<span class="pill" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done</span>';
+    if (s1 === 'canceled') return `<span class="pill" style="background:var(--over-bg);color:var(--over-t)">Canceled${t.reason ? ' · ' + esc(t.reason) : ''}</span>`;
+    if (t.status === 'proposed') return '<span class="pill" style="background:#FFFBF0;color:#87570A">Proposed</span>';
+    return '<span class="pill" style="background:var(--work-bg);color:var(--work-t)">Open</span>';
+  };
+
+  $('#view').innerHTML = `${projBar}${marsadStrip}
+    <div class="between" ${marsadStrip || projBar ? '' : 'style="margin-top:68px"'}><h2 style="margin:0;font-size:20px">Your team this week</h2><span class="muted" style="font-size:13px">Hours from every project · task details only for your projects</span></div>
     <div class="grid g3" id="team">${people.length ? peopleCards(people, { report: has('pm') }) : '<div class="card empty">Assign tasks to see your team here.</div>'}</div>
+    <section class="card stack tracker">
+      <div class="between" style="flex-wrap:wrap;gap:10px">
+        <div><h3 style="margin:0">Team task tracker · ${esc(pr.name)}</h3><div class="muted" style="font-size:12.5px">${cntDone} done · ${cntOpen} open${cntCanc ? ' · ' + cntCanc + ' canceled' : ''} (${donePct}% complete)</div></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <div class="seg mini">${[['all', 'All (' + tasks.length + ')'], ['open', 'Open (' + cntOpen + ')'], ['done', 'Done (' + cntDone + ')'], ['canceled', 'Canceled (' + cntCanc + ')']].map(([k, l]) => `<button type="button" class="${ptF === k ? 'on' : ''}" data-ptf="${k}">${l}</button>`).join('')}</div>
+          ${assignees.length > 1 ? `<select class="field" id="ptWho" style="min-height:34px;width:auto;font-size:12.5px"><option value="">Everyone</option>${assignees.map((em) => `<option value="${esc(em)}" ${ptW === em ? 'selected' : ''}>${esc(cleanName(userBy(em).name))}</option>`).join('')}</select>` : ''}
+        </div>
+      </div>
+      <div class="pkprog" style="margin:0"><i style="width:${donePct}%;background:var(--calm)"></i></div>
+      ${shownTasks.length ? `<div class="stack" style="gap:6px">${shownTasks.map((t) => `<div class="trk-row">
+        <span class="sgbar" style="background:${sizeColor[t.size] || '#B9B6AD'}"></span>
+        <div class="trk-main">
+          <div class="row" style="gap:6px;flex-wrap:wrap"><b dir="auto">${esc(t.title)}</b>${prioChip(t)}${parseAtt(t.attachments).length ? `<span class="muted" style="font-size:12px">📎 ${parseAtt(t.attachments).length}</span>` : ''}</div>
+          <div class="muted" style="font-size:12px">${esc(userBy(t.assignee).name)}${typeof seenMark === 'function' ? seenMark(t) : ''}${t.due ? ' · Due ' + esc(fmtDate(t.due)) : ''}${t.taskDate ? ' · ' + esc(fmtDate(t.taskDate)) : ''}</div>
+        </div>
+        <div class="row" style="gap:10px;flex-wrap:wrap;justify-content:flex-end">
+          <span class="mono" style="font-size:13px;font-weight:600">${r1(impactUnits(t))} IU · ${r1(t.actualHours || t.hours)} h</span>
+          ${stPill(t)}
+          ${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" title="Edit">✏️</button>` : ''}
+        </div>
+      </div>`).join('')}</div>` : '<p class="muted" style="margin:4px 0 0">No tasks in this view.</p>'}
+    </section>
     <div class="grid g2">
       <section class="card stack">
         <h3>Needs your approval <span class="pill" style="background:var(--work-bg);color:var(--work-t);margin-left:6px">${reqs.length}</span></h3>
@@ -97,12 +143,12 @@ function renderProject() {
         <div class="between"><h3 class="row" style="gap:10px"><span style="width:8px;height:8px;border-radius:50%;background:var(--work);animation:blip 2.2s infinite"></span>Suggested tasks</h3><span class="muted" style="font-size:12px">tap + to add</span></div>
         <div class="sugglist" style="max-height:420px">${suggRows(s)}</div>
       </section>
-    </div>
-    <section class="card stack">
-      <h3>All tasks in ${esc(pr.name)}</h3>
-      ${tasks.length ? tasks.map((t) => `<div class="between" style="padding:8px 0;border-bottom:1px solid #F0EEE8;font-size:14px"><span class="row"><span style="width:4px;height:22px;border-radius:2px;background:${sizeColor[t.size]}"></span>${esc(t.title)}${parseAtt(t.attachments).length ? `<span class="muted" title="Attachments" style="font-size:12px">· ${parseAtt(t.attachments).length} 📎</span>` : ''}</span><span class="row" style="gap:14px"><span class="muted">${esc(userBy(t.assignee).name)}${typeof seenMark === 'function' ? seenMark(t) : ''}</span><span class="mono">${r1(t.actualHours || t.hours)} h</span><span class="pill">${esc(t.status === 'notdone' ? 'not done · ' + t.reason : t.status)}</span></span></div>`).join('') : '<p class="muted" style="margin:0">No tasks yet.</p>'}
-    </section>`;
+    </div>`;
   const pmBtn = $('#projMarsad'); if (pmBtn) pmBtn.onclick = openMarsadApp;
+  $('#view').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { const to = leafOf(b.dataset.proj); if (to !== String(S.proj)) pushNav(); S.proj = to; render(); }));
+  $('#view').querySelectorAll('[data-ptf]').forEach((b) => (b.onclick = () => { S.ptFilter = b.dataset.ptf; render(); }));
+  const ptw = $('#ptWho'); if (ptw) ptw.onchange = () => { S.ptWho = ptw.value; render(); };
+  $('#view').querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => openEditTask(b.dataset.edit)));
   wirePeople($('#view'));
   $('#view').querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => {
     if (b.dataset.dec === 'edit') {
@@ -129,7 +175,7 @@ function suggRows(s) {
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
   const leafIds = () => { const ids = (d.managedProjectIds || []).map(String); const mine = d.projects.filter((p) => ids.includes(String(p.id))); return mine.filter((p) => !mine.some((k) => String(k.parent) === String(p.id))); };
-  const f = { mode: pre.mode || 'daily', priority: '', prioBy: '', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject || !(pre.projectId || S.proj), title: pre.title || '', size: pre.size || 'medium', hours: pre.hours || '', reason: '', assignee: pre.assignee || '', due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', ev: { start: '', end: '' }, open: { desc: !!pre.desc, att: false, sugg: false } };
+  const f = { mode: pre.mode || 'daily', priority: '', prioBy: '', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject || !(pre.projectId || S.proj), title: pre.title || '', size: pre.size || 'medium', hours: pre.hours || '', reason: '', assignee: pre.assignee || '', taskDate: todayYmd(), due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', open: { desc: !!pre.desc, att: false, sugg: false } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const people = () => d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r)));
   const whoSelect = () => `<label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${people().map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%${pc >= 85 ? ' · full' : pc < 60 ? ' · has room' : ''}</option>`; }).join('')}</select></label>`;
@@ -160,8 +206,7 @@ function openAddTask(pre = {}) {
       });
       return;
     }
-    const isEv = f.size === 'event';
-    const hrs = isEv ? workDays(f.ev.start, f.ev.end || f.ev.start) * (s.eventHoursPerDay || 12) : Number(f.hours) || s.sizes[f.size];
+    const hrs = Number(f.hours) || s.sizes[f.size];
     const now = f.assignee ? loadOf(f.assignee) : 0;
     const after = Math.round((now + hrs) / cap * 100);
     const name = f.assignee ? userBy(f.assignee).name : '';
@@ -181,9 +226,12 @@ function openAddTask(pre = {}) {
           <span class="muted" style="font-size:11.5px" dir="rtl">الملف بيتحفظ على الدرايف بتاعك إنت وبيتشير تلقائي. اللينكات اتأكد إن الشير بتاعها مفتوح ${f.access === 'edit' ? 'Edit' : 'View'} لناس GIE.</span>
         </div>` : ''}</div>
       <span class="label">Difficulty &amp; Impact ${iuTip()}</span>${sizeChips(f.size, s)}
-      ${isEv ? eventFields(f.ev) : `<div class="grid g2" style="gap:10px"><label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
-        <label class="stack" style="gap:6px"><span class="label">Due</span><input class="field" id="fDue" type="date" value="${esc(f.due)}"></label></div>
-      ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}`}
+      <div class="grid g2" style="gap:10px">
+        <label class="stack" style="gap:6px"><span class="label">Task date <span class="req">*</span> <span class="muted" style="font-weight:400">· تاريخ التاسك</span></span><input class="field" id="fTaskDate" type="date" value="${esc(f.taskDate)}" required></label>
+        <label class="stack" style="gap:6px"><span class="label">Due date <span class="req">*</span> <span class="muted" style="font-weight:400">· آخر ميعاد للتسليم</span></span><input class="field" id="fDue" type="date" value="${esc(f.due)}" required></label>
+      </div>
+      <label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
+      ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}
       ${matrixField(f, 'fPrio')}
       ${whoSelect()}
       ${f.assignee ? `<div class="muted" style="font-size:12.5px">${esc(name)} · now ${Math.round(now / cap * 100)}% → <b style="color:${after > 100 ? 'var(--over-t)' : after >= 85 ? 'var(--work-t)' : 'inherit'}">${after}%</b> with this task</div>` : ''}
@@ -192,12 +240,11 @@ function openAddTask(pre = {}) {
         return alt.length ? `<div class="roomtip" dir="ltr"><span>💡 Has room for it:</span>${alt.map((x) => `<button type="button" class="chip" data-alt="${esc(x.e)}">${esc(cleanName(x.u.name))} <b>→ ${x.pc}%</b></button>`).join('')}</div>` : ''; })() : ''}
       <button class="btn dark" type="button" id="fSave" style="min-height:48px">Add task</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; if (k === 'assignee' || k === 'hours' || k === 'proj') draw(dlg, close); }; };
-    bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
+    bind('#fTitle', 'title'); bind('#fHours', 'hours'); bind('#fTaskDate', 'taskDate'); bind('#fDue', 'due'); bind('#fReason', 'reason'); bind('#fWho', 'assignee');
     dlg.querySelectorAll('[data-alt]').forEach((b) => (b.onclick = () => { f.assignee = b.dataset.alt; draw(dlg, close); }));
     bind('#fDesc', 'desc'); bind('#fLink', 'link'); bind('#fProj', 'proj');
     dlg.querySelectorAll('[data-fold]').forEach((b) => (b.onclick = () => { const k = b.dataset.fold; f.open[k] = !f.open[k]; draw(dlg, close); if (f.open[k]) { const t = dlg.querySelector(k === 'desc' ? '#fDesc' : '#fLink'); if (t) t.focus(); } }));
     bindSuggest(dlg, f, s, () => draw(dlg, close));
-    bindEventFields(dlg, f.ev, () => draw(dlg, close));
     dlg.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { f.att.splice(Number(b.dataset.rm), 1); draw(dlg, close); }));
     const addLink = dlg.querySelector('#fAddLink');
     if (addLink) addLink.onclick = () => {
@@ -227,17 +274,14 @@ function openAddTask(pre = {}) {
     dlg.querySelector('#fSave').onclick = async () => {
       if (!f.proj) return toast('Choose the project');
       if (!String(f.title).trim() || !f.assignee) return toast('Add a task name and choose who does it');
+      if (!f.taskDate) return toast('Pick the task date · حدد تاريخ التاسك');
+      if (!f.due) return toast('Pick a due date · حدد آخر ميعاد للتسليم');
       if (f.uploading) return toast('Wait for the upload to finish');
-      if (f.size === 'event' && !f.ev.start) return toast('Pick the event dates');
       if (!(await guard(dlg, hrs, close))) return;
       close();
-      if (f.size === 'event') {
-        await call('addEventDays', { email: f.assignee, start: f.ev.start, end: f.ev.end || f.ev.start, projectId: f.proj, note: [f.title, f.desc.trim()].filter(Boolean).join(' — ') });
-        toast('🔥 Event final tasks added for ' + userBy(f.assignee).name); return refresh();
-      }
       if (!PRIO[f.priority]) { const [r] = await mxClassify([{ title: f.title, desc: f.desc, due: f.due, hours: hrs, project: projectLabel(f.proj) }]); f.priority = r.q; }
       await ensureEditors(f.att, f.assignee);
-      await call('createTask', { projectId: f.proj, title: String(f.title).trim(), size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, due: f.due, desc: String(f.desc).trim(), attachments: f.att, priority: f.priority });
+      await call('createTask', { projectId: f.proj, title: String(f.title).trim(), size: f.size, hours: f.hours || '', estimateReason: f.reason, assignee: f.assignee, taskDate: f.taskDate, due: f.due, desc: String(f.desc).trim(), attachments: f.att, priority: f.priority });
       toast('Task added'); await refresh();
     };
   };
@@ -338,6 +382,21 @@ function managerAlerts() {
 }
 
 
+function marsadAllowed(m) {
+  if (has('head')) return true;
+  const ids = (S.data && S.data.managedProjectIds || []).map(String);
+  if (!ids.length) return true; // coordinators see general dashboard
+  const myNames = (S.data.projects || []).filter((p) => ids.includes(String(p.id))).map((p) => (p.name + ' ' + (p.parent ? projectBy(p.parent).name : '')).toLowerCase());
+  const mn = String((m && m.name) || '').toLowerCase();
+  if (/iot/.test(mn) && myNames.some((n) => /iot/.test(n))) return true;
+  if (/seaperch/.test(mn) && myNames.some((n) => /seaperch/.test(n))) return true;
+  if (/fanni|fanny/.test(mn) && myNames.some((n) => /fann/.test(n))) return true;
+  if (/hackathon/.test(mn) && myNames.some((n) => /hackathon/.test(n))) return true;
+  if (/minesweeper|metal/.test(mn) && myNames.some((n) => /ground robotics|minesweeper|metal/.test(n))) return true;
+  if (/safe ai/.test(mn) && myNames.some((n) => /safe ai/.test(n))) return true;
+  if (/deep tech/.test(mn) && myNames.some((n) => /deep tech/.test(n))) return true;
+  return myNames.some((n) => mn.includes(n) || n.includes(mn));
+}
 function marsadForProject(pr) {
   const list = (S.marsad && S.marsad.projects) || [];
   const nm = String((pr && pr.name) || '').toLowerCase().replace(/s$/, '');
@@ -365,8 +424,8 @@ function renderNumbers() {
     $('#view').innerHTML = `<div class="card empty">Could not read MARSAD right now: ${esc(S.marsad.error)}<span class="ar" dir="rtl">تأكد من تسجيل الدخول أو جرّب Refresh.</span></div>`;
     return;
   }
-  const list = S.marsad.projects || [];
-  if (!list.length) { $('#view').innerHTML = '<div class="card empty">No open projects in MARSAD right now.</div>'; return; }
+  const list = (S.marsad.projects || []).filter(marsadAllowed);
+  if (!list.length) { $('#view').innerHTML = '<div class="card empty">No open MARSAD projects assigned to you right now.</div>'; return; }
   $('#view').innerHTML = `
     <div class="num-grid">${list.map((p) => {
       if (p.error) return `<article class="card lift num-card"><div class="between"><b>${esc(p.name)}</b><span class="pill">Paused</span></div><p class="muted" style="margin:8px 0 0;font-size:12.5px">Data unavailable right now.</p></article>`;
