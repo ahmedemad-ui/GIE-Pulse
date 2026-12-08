@@ -66,8 +66,9 @@ function renderProject() {
   $('#btnAdd').onclick = () => openAddTask();
 
   const tasks = d.managedTasks.filter((t) => String(t.projectId) === String(S.proj));
-  const teamEmails = [...new Set(tasks.map((t) => String(t.assignee).toLowerCase()).concat([d.me.email]))];
-  const people = S.dash ? S.dash.people.filter((p) => teamEmails.includes(p.email)) : [];
+  const isCoord = (p) => (p.roles || []).includes('coordinator') && !(p.roles || []).includes('pm') && !(p.roles || []).includes('head');
+  const teamEmails = [...new Set(tasks.map((t) => String(t.assignee).toLowerCase()))];
+  const people = S.dash ? S.dash.people.filter((p) => teamEmails.includes(p.email) && (has('head') || has('superadmin') || isCoord(p))) : [];
   const reqs = d.pendingRequests.filter((r) => tasks.some((t) => t.id === r.taskId));
   const s = d.settings;
   if (!S.marsad && !S.marsadP) loadMarsad(false);
@@ -82,12 +83,7 @@ function renderProject() {
         <button class="btn small dark" type="button" id="projMarsad">Open MARSAD ↗</button>
       </div>
     </div>` : '';
-  const projBar = top.length > 1 || tracks.length ? `
-    <div class="card float proj-switch">
-      <div class="between" style="gap:8px;flex-wrap:wrap"><span class="label">Your projects · <span dir="rtl">مشاريعك</span></span><span class="muted" style="font-size:12px">Tap a project to switch</span></div>
-      <div class="proj-pills">${top.map((p) => `<button type="button" class="proj-pill${String(p.id) === activeTop ? ' on' : ''}" data-proj="${esc(p.id)}"><b>${esc(p.name)}</b>${kids(p.id).length ? ` <small>(${kids(p.id).length} tracks)</small>` : ''}</button>`).join('')}</div>
-      ${tracks.length ? `<div class="proj-pills sub">${tracks.map((t) => `<button type="button" class="proj-pill mini${String(t.id) === String(S.proj) ? ' on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>` : ''}
-    </div>` : '';
+  const projBar = '';
 
   const pStat = (t) => (t.status === 'done' || t.status === 'longer' ? 'done' : t.status === 'notdone' ? 'canceled' : 'open');
   const cntDone = tasks.filter((t) => pStat(t) === 'done').length;
@@ -175,7 +171,7 @@ function suggRows(s) {
 function openAddTask(pre = {}) {
   const d = S.data; const s = d.settings; const cap = s.hoursPerDay * s.workDays;
   const leafIds = () => { const ids = (d.managedProjectIds || []).map(String); const mine = d.projects.filter((p) => ids.includes(String(p.id))); return mine.filter((p) => !mine.some((k) => String(k.parent) === String(p.id))); };
-  const f = { mode: pre.mode || 'daily', priority: '', prioBy: '', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject || !(pre.projectId || S.proj), title: pre.title || '', size: pre.size || 'medium', hours: pre.hours || '', reason: '', assignee: pre.assignee || '', taskDate: todayYmd(), due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', open: { desc: !!pre.desc, att: false, sugg: false } };
+  const f = { mode: pre.mode || 'daily', priority: pre.priority || 'plan', prioBy: 'manual', proj: pre.projectId || S.proj || '', pick: !!pre.pickProject || !(pre.projectId || S.proj), title: pre.title || '', size: pre.size || 'medium', hours: pre.hours || '', reason: '', assignee: pre.assignee || '', taskDate: todayYmd(), due: '', desc: pre.desc || '', att: [], link: '', uploading: false, access: 'edit', open: { desc: !!pre.desc, att: false, sugg: false, hrs: !!pre.hours } };
   const loadOf = (email) => { const p = S.dash && S.dash.people.find((x) => x.email === email); return p ? p.weeks[p.weeks.length - 1].total : 0; };
   const people = () => d.users.filter((u) => u.roles.some((r) => /coordinator|pm/.test(r)));
   const whoSelect = () => `<label class="stack" style="gap:6px"><span class="label">Assign to</span><select class="field" id="fWho"><option value="">Choose…</option>${people().map((u) => { const pc = Math.round(loadOf(String(u.email).toLowerCase()) / cap * 100); return `<option value="${esc(String(u.email).toLowerCase())}" ${f.assignee === String(u.email).toLowerCase() ? 'selected' : ''}>${esc(u.name)} · ${pc}%${pc >= 85 ? ' · full' : pc < 60 ? ' · has room' : ''}</option>`; }).join('')}</select></label>`;
@@ -230,8 +226,9 @@ function openAddTask(pre = {}) {
         <label class="stack" style="gap:6px"><span class="label">Task date <span class="req">*</span> <span class="muted" style="font-weight:400">· تاريخ التاسك</span></span><input class="field" id="fTaskDate" type="date" value="${esc(f.taskDate)}" required></label>
         <label class="stack" style="gap:6px"><span class="label">Due date <span class="req">*</span> <span class="muted" style="font-weight:400">· آخر ميعاد للتسليم</span></span><input class="field" id="fDue" type="date" value="${esc(f.due)}" required></label>
       </div>
-      <label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· set your own time</span></span><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
-      ${f.hours ? `<label class="stack" style="gap:6px"><span class="label">Why a different time?</span><input class="field" id="fReason" value="${esc(f.reason)}"></label>` : ''}
+      <div class="fold${f.open.hrs ? ' open' : ''}"><button type="button" class="foldhead" data-fold="hrs"><span>Custom hours</span><small>${f.hours ? esc(f.hours) + ' h' : 'optional · default ' + esc(s.sizes[f.size]) + ' h'}</small><i aria-hidden="true"></i></button>
+        ${f.open.hrs ? `<div class="stack" style="gap:8px;padding-top:6px"><input class="field" id="fHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}" placeholder="Hours (e.g. 2.5)">
+          ${f.hours ? `<input class="field" id="fReason" value="${esc(f.reason)}" placeholder="Why a different time? (optional)">` : ''}</div>` : ''}</div>
       ${matrixField(f, 'fPrio')}
       ${whoSelect()}
       ${f.assignee ? `<div class="muted" style="font-size:12.5px">${esc(name)} · now ${Math.round(now / cap * 100)}% → <b style="color:${after > 100 ? 'var(--over-t)' : after >= 85 ? 'var(--work-t)' : 'inherit'}">${after}%</b> with this task</div>` : ''}
@@ -304,11 +301,12 @@ function renderDepartment() {
   }
   if (S.dashStale && !S.dashP) loadDash().then(() => { if (S.view === 'department') render(); });
 
-  const all = S.dash.people;
+  const canSeePMs = has('head') || has('superadmin');
+  const all = canSeePMs ? S.dash.people : S.dash.people.filter((p) => !p.roles.includes('pm') && p.roles.includes('coordinator'));
   const pms = all.filter((p) => p.roles.includes('pm'));
   const cos = all.filter((p) => !p.roles.includes('pm') && p.roles.includes('coordinator'));
   const both = pms.filter((p) => p.roles.includes('coordinator')).map((p) => p.name.split(' ')[0]);
-  const shown = S.dashGroup === 'pm' ? pms : S.dashGroup === 'co' ? cos : pms.concat(cos);
+  const shown = !canSeePMs ? cos : S.dashGroup === 'pm' ? pms : S.dashGroup === 'co' ? cos : pms.concat(cos);
   const wk = S.dashPeriod === 'week';
   const cap = S.data.settings.hoursPerDay * S.data.settings.workDays;
   const pctOf = (p) => { const w = p.weeks; return wk ? w[w.length - 1].pct : Math.round(w.reduce((a, x) => a + x.total, 0) / (cap * w.length) * 100); };

@@ -26,7 +26,7 @@ function renderReports() {
     <div class="stack" style="gap:18px">
     ${has('head') ? `<section class="card float stack" style="gap:10px"><div class="between"><span class="label">Weekly summary · to the head of PMO</span><span class="pill">Every Wednesday · 8 PM</span></div>
       <p style="margin:0;line-height:1.55;color:var(--ink-2)">One clear PDF: the whole team on one table, then each person — load (hours of hours available), projects and tasks, % done and a short summary. Every person also gets an email with their own week. It goes automatically; send it now if you need it earlier or want to try it.</p>
-      <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now to ${esc(((S.data.users || []).filter((u) => (u.roles || []).includes('head')).map((u) => cleanName(u.name).split(' ')[0]).join(' & ')) || 'Head of PMO')}</button></div></section>` : ''}
+      <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now to ${esc(((S.data.users || []).filter((u) => (u.roles || []).includes('head')).map((u) => /katatny/i.test(u.name) ? 'El Katatny' : cleanName(u.name)).join(' & ')) || 'El Katatny')}</button></div></section>` : ''}
     <section class="card float stack previewcard"><div class="between"><span class="label">Live preview</span><span class="row" style="gap:8px"><button class="btn small" type="button" id="rPreview">Refresh</button></span></div>
       ${R.preview ? `<div class="pvframe"><div class="pvwrap"><iframe title="Report preview" scrolling="no" srcdoc="${esc(R.preview)}"></iframe></div></div>`
         : `<div class="pvframe empty"><div class="pvghost"><i></i><i></i><i></i><i></i><i></i></div><p>${R.scope === 'person' && !R.targets.length ? 'Pick at least one person to see the report.' : 'Preparing the preview…'}</p></div>`}
@@ -197,16 +197,17 @@ function reportHTML(data) {
   const ecg = ecgPath(40, 26, 3, 266);
   const pw = person ? word(pcOf(person)) : word(used);
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Arial,sans-serif;color:#14201E;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:12px}
+    @page{size:A4;margin:10mm 0}@page:first{margin-top:0}*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Arial,sans-serif;color:#14201E;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:12px}
     .num{font-family:Bahnschrift,"Segoe UI",sans-serif}
-    .page{width:210mm;min-height:297mm;display:flex;flex-direction:column}
-    .top{background:#0E1817;color:#EEF1E9;padding:26px 40px 30px;position:relative;overflow:hidden}
+    .page{width:210mm;display:block}
+    .top{background:#0E1817;color:#EEF1E9;padding:24px 36px 26px;position:relative;overflow:hidden}
     .top:before{content:"";position:absolute;right:-120px;top:-140px;width:420px;height:320px;background:radial-gradient(closest-side,rgba(201,242,106,.18),transparent)}
     .top svg.e{position:absolute;left:0;bottom:4px;width:100%;height:44px;opacity:.35}
     .brand{display:flex;align-items:center;gap:9px;font:600 13px Bahnschrift,sans-serif;letter-spacing:.16em}
     .meta{font:11px Bahnschrift,sans-serif;letter-spacing:.12em;color:#93A19C}
-    h1{margin:20px 0 2px;font:600 30px Bahnschrift,sans-serif}.sub{color:#93A19C;font-size:12.5px}
-    .in{padding:20px 40px 10px;display:flex;flex-direction:column;gap:16px;flex:1}
+    h1{margin:16px 0 2px;font:600 28px Bahnschrift,sans-serif}.sub{color:#93A19C;font-size:12.5px}
+    .in{padding:16px 36px 8px;display:block}
+    .in>*{margin-bottom:14px}
     .lead{font:400 21px Bahnschrift,sans-serif;line-height:1.3}.lead b{font-weight:600}.lead small{display:block;font:12.5px "Segoe UI",sans-serif;color:#6E7874;margin-top:4px}
     .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
     .tile{border:1px solid #E5E3DB;border-radius:12px;padding:10px 12px}.tile span{display:block;font-size:10.5px;color:#6E7874;text-transform:uppercase;letter-spacing:.06em}
@@ -234,8 +235,9 @@ function reportHTML(data) {
     .exec ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;line-height:1.5}.exec li::marker{font-weight:700;color:#3F4B48}
     .track b.hb{position:absolute;top:0;bottom:0;left:${70 / 1.3}%;width:${20 / 1.3}%;background:rgba(58,155,120,.16);border-radius:2px}
     .notes>div.act:before{content:"Action → ";color:#21684F;font-weight:700}
-    .foot{padding:12px 40px;border-top:1px solid #E5E3DB;display:flex;justify-content:space-between;font-size:10.5px;color:#6E7874}
-    section{break-inside:avoid}
+    .foot{padding:10px 36px;border-top:1px solid #E5E3DB;display:flex;justify-content:space-between;font-size:10.5px;color:#6E7874;break-inside:avoid}
+    section,.two,.tiles,.notes,.howto{break-inside:avoid;page-break-inside:avoid}
+    tr{break-inside:avoid;page-break-inside:avoid}
   </style></head><body><div class="page">
     <div class="top">
       <div style="display:flex;justify-content:space-between;align-items:center;position:relative"><div class="brand"><svg width="22" height="22" viewBox="0 0 32 32"><rect x="10" y="2.5" width="12" height="27" rx="6" fill="none" stroke="#EEF1E9" stroke-width="1.6"/><path d="M10.8 19 H21.2 V23.5 a5.2 5.2 0 0 1 -10.4 0 Z" fill="#C9F26A"/><path d="M1 18 H10 L12.5 18 L14.5 7 L17.5 27 L19.5 15 L21.5 18 H31" fill="none" stroke="#EEF1E9" stroke-width="1.8"/></svg>GIE PULSE</div><div class="meta">WORKLOAD &amp; CAPACITY REPORT · INTERNAL</div></div>
@@ -263,15 +265,16 @@ function reportHTML(data) {
       <div class="two"><section><div class="h"><span>4 · Team utilization by week</span><span class="hs">% of available hours</span></div><div class="bars"><u class="ref"><em>100% · full week</em></u>${weekLoad.map((pc) => `<div>${pc}%<i style="height:${Math.min(pc / 120 * 100, 100)}%;background:${pc > 100 ? '#D9573F' : pc >= 90 ? '#D99A26' : '#14201E'}"></i></div>`).join('')}</div>
           <div style="display:flex;gap:10px;font-size:10px;color:#6E7874;margin-top:4px">${weeks.map((w) => `<span style="flex:1;text-align:center">${esc(fmtShort(w))}</span>`).join('')}</div></section>
         <section><div class="h"><span>Hours by project</span><span class="hs">finished tasks</span></div>${projList.length ? projList.map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${projH[k] / projMax * 100}%"></s></div><b class="n">${r1(projH[k])} h · ${r1(projIU[k])} IU</b></div>`).join('') : '<div style="color:#6E7874">No finished tasks in this period.</div>'}</section></div>`}
-      ${person && data.tasks.length <= 4 ? `<section><div class="h"><span>4 · Projects &amp; tasks</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">✓ done · ○ open · ! waiting · sensitivity &amp; Impact Units</span></div>${personTasksHtml(person)}</section>` : ''}
-      <div class="two"><section><div class="h"><span>Why some tasks took longer</span><span class="hs">share of overruns</span></div>${rsTop.length ? rsTop.slice(0, 4).map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${rs[k] / rs[rsTop[0]] * 100}%;background:#D99A26"></s></div><b class="n">${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('') : '<div style="color:#6E7874">Everything finished on plan.</div>'}</section>
-        <section class="howto"><div class="h"><span>How to read this report</span></div>
-          <div><b>Utilization</b> = hours worked ÷ hours available. Available = 8 h × working days (Sun–Thu), minus approved leave.</div>
-          <div><b>Hours worked</b> = agreed task sizes (easy 1 h · medium 3 h · hard 6 h · very large 10 h; actual hours if a task ran longer) + meetings from Google Calendar + logged unplanned work + business development time + event days.</div>
-          <div><b>Impact Units (IU)</b> = task difficulty (Easy 1 · Medium 3 · Hard 6 · Very large 10 · Grand day 16) × sensitivity (Critical 1.5× · High impact 1.25× · Operational 1.0× · Low 0.5×). We use Impact Units to reflect real value and criticality — so high-stakes tasks carry more weight than routine work, rather than counting hours alone.</div>
-          <div><b>Within planned hours</b> = delivered tasks that did not exceed their planned size.</div>
-          <div>No timers are used; people are listed by role and name, never ranked.</div></section></div>
+      ${person && data.tasks.length <= 4 ? `<section><div class="h"><span>4 · Projects &amp; tasks</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">✓ done · ○ open · ! canceled · sensitivity &amp; Impact Units</span></div>${personTasksHtml(person)}</section>` : ''}
+      ${rsTop.length ? `<section><div class="h"><span>Why some tasks took longer</span><span class="hs">share of overruns</span></div>${rsTop.slice(0, 4).map((k) => `<div class="pbar"><div><em>${esc(k)}</em><s style="width:${rs[k] / rs[rsTop[0]] * 100}%;background:#D99A26"></s></div><b class="n">${Math.round(rs[k] / longer.length * 100)}%</b></div>`).join('')}</section>` : ''}
       <section class="notes"><div class="h" style="margin:0 0 2px"><span>Observations &amp; recommended actions</span></div>${notes.slice(0, 3).map((x) => `<div>${x}</div>`).join('')}${actions.map((x) => `<div class="act">${x}</div>`).join('')}</section>
+      <section class="howto"><div class="h"><span>How to read this report</span></div>
+        <div class="two" style="gap:14px">
+          <div><div><b>Utilization</b> = hours worked ÷ hours available (8 h × working days Sun–Thu, minus approved leave).</div>
+          <div style="margin-top:4px"><b>Hours worked</b> = task hours (or actual hours completed) + Google Calendar meetings + unplanned work + BD + event days.</div></div>
+          <div><div><b>Impact Units (IU)</b> = task difficulty (1–16) × sensitivity (0.5×–1.5×), reflecting real value and criticality.</div>
+          <div style="margin-top:4px">No timers are used; people are listed by role and name, never ranked.</div></div>
+        </div></section>
       ${(R.note || '').trim() ? `<section style="border-left:3px solid #C9F26A;padding:6px 0 6px 14px"><div class="h" style="margin:0 0 4px"><span>Note</span></div><div dir="auto" style="font-size:12.5px;line-height:1.55;white-space:pre-wrap">${esc(R.note.trim())}</div></section>` : ''}
       ${person && data.tasks.length > 4 ? `<section style="page-break-before:always;padding-top:26px"><div class="h"><span>4 · Projects &amp; tasks</span><span style="letter-spacing:0;text-transform:none;font-family:'Segoe UI'">✓ done · ○ open · ! waiting · sensitivity &amp; Impact Units</span></div>${personTasksHtml(person)}</section>` : ''}
       ${!person ? `<section style="page-break-before:always;padding-top:26px"><div class="h"><span>5 · Projects &amp; tasks by person</span><span class="hs">✓ done · ○ open · ! waiting · sensitivity &amp; Impact Units</span></div>

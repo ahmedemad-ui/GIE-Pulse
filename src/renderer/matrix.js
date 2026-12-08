@@ -26,28 +26,27 @@ const PRIO_HELP = {
     ex: ['ترتيب فولدرات الدرايف القديمة', 'تحديث قالب عرض مش مستخدم دلوقتي', 'فكرة لتحسين شكل شيت داخلي']
   }
 };
-const MX_ORDER = ['do', 'plan', 'quick']; // 3 sleek priority levels (Critical, High impact, Quick win)
+const MX_ORDER = ['do', 'quick', 'plan']; // 3 sleek priority levels (Critical, Quick win, Important)
 
 /* ---------- the field inside the task forms ---------- */
 // f.priority = the box; f.prioBy = 'ai' | 'manual' | ''; f.prioWhy = Pulse's one-line reason
 function matrixField(f, id) {
-  const cur = PRIO[f.priority] && f.priority !== 'later' ? f.priority : '';
-  const ico = { do: '🔥', plan: '🎯', quick: '⚡' };
-  const cell = (k) => { const p = PRIO[k]; return `<button type="button" class="mxcell${cur === k ? ' on' : ''}" data-mx="${k}" style="--pc:${p.c};--pb:${p.bg}" aria-pressed="${cur === k}" title="${esc(PRIO_HELP[k].act)}">
+  const cur = PRIO[f.priority] && f.priority !== 'later' ? f.priority : 'plan';
+  const ico = { do: '🔥', quick: '⚡', plan: '🎯' };
+  const cell = (k) => { const p = PRIO[k]; return `<button type="button" class="mxcell${cur === k ? ' on' : ''}" data-mx="${k}" style="--pc:${p.c};--pb:${p.bg}" aria-pressed="${cur === k}" title="${esc(PRIO_HELP[k].what)}">
       <span class="mxico" aria-hidden="true">${ico[k] || '•'}</span><b dir="rtl">${esc(p.ar)}</b><small>${esc(p.en)}</small>${cur === k && f.prioBy === 'ai' ? '<i class="mxai" aria-label="Chosen by Pulse">✨</i>' : ''}</button>`; };
-  const state = f.prioBusy ? '<span class="mxstate busy">✨ Pulse is reading the task…</span>'
-    : f.prioBy === 'ai' ? '<span class="mxstate">✨ Pulse picked it · tap to change</span>'
-      : f.prioBy === 'manual' ? `<button type="button" class="mxstate link" data-mxask="1">✨ Ask Pulse</button>` : '<span class="mxstate">Write the task — Pulse places it</span>';
+  const state = f.prioBusy ? '<span class="mxstate busy">✨ Pulse is reading…</span>'
+    : f.prioBy === 'ai' ? '<span class="mxstate">✨ Pulse picked it</span>'
+      : `<button type="button" class="mxstate link" data-mxask="1">✨ Ask Pulse</button>`;
   return `<div class="mxf" id="${id}">
     <div class="between"><span class="label">Priority · <span dir="rtl">الأولوية</span></span>${state}</div>
     <div class="mxgrid3">${MX_ORDER.map(cell).join('')}</div>
-    <div class="mxhelp" dir="rtl">${mxHelpHtml(cur || 'plan', f.prioWhy && cur ? f.prioWhy : '')}</div>
+    <div class="mxhelp" dir="rtl">${mxHelpHtml(cur, f.prioWhy ? f.prioWhy : '')}</div>
   </div>`;
 }
 function mxHelpHtml(k, why) {
-  const h = PRIO_HELP[k]; const p = PRIO[k];
-  return `${why ? `<div class="mxwhy"><span>✨</span> ${esc(why)}</div>` : ''}<div><b style="color:${p.c}">${esc(p.ar)}</b> — ${esc(h.what)}</div>
-    <div class="mxex"><span>أمثلة:</span> ${h.ex.map(esc).join(' · ')}</div>`;
+  const h = PRIO_HELP[k] || PRIO_HELP.plan; const p = PRIO[k] || PRIO.plan;
+  return `${why ? `<div class="mxwhy"><span>✨</span> ${esc(why)}</div>` : ''}<div><b style="color:${p.c}">${esc(p.ar)}</b> — ${esc(h.what)}</div>`;
 }
 // Clicks, hover help and the automatic AI pick. read() gives { title, desc, project, due, hours } from the form.
 function bindMatrix(dlg, f, id, read) {
@@ -160,9 +159,9 @@ function mxReview(list) {
 function mxTabs(tasks) {
   const open = tasks.filter((t) => t.status === 'open' || t.status === 'notdone');
   const n = (k) => open.filter((t) => prioOf(t) === k).length;
-  const cur = S.mxTab || 'all';
-  return `<div class="mxtabs" role="tablist">${[['all', 'All', 'الكل', '', open.length]].concat(MX_ORDER.map((k) => [k, PRIO[k].en, PRIO[k].ar, PRIO[k].c, n(k)])).map(([k, en, ar, c, cnt]) =>
-    `<button type="button" role="tab" class="mxtab${cur === k ? ' on' : ''}" data-mxtab="${k}" style="--pc:${c || 'var(--ink)'}" aria-selected="${cur === k}" ${k !== 'all' ? `title="${esc(PRIO_HELP[k].what)}"` : ''}><span dir="rtl">${esc(ar)}</span><small>${esc(en)}</small><em>${cnt}</em></button>`).join('')}</div>`;
+  const cur = S.mxTab || '';
+  return `<div class="mxtabs" role="tablist">${MX_ORDER.map((k) => [k, PRIO[k].en, PRIO[k].ar, PRIO[k].c, n(k)]).map(([k, en, ar, c, cnt]) =>
+    `<button type="button" role="tab" class="mxtab${cur === k ? ' on' : ''}" data-mxtab="${k}" style="--pc:${c}" aria-selected="${cur === k}" title="${esc(PRIO_HELP[k].what)}"><span dir="rtl">${esc(ar)}</span><small>${esc(en)}</small><em>${cnt}</em></button>`).join('')}</div>`;
 }
 const mxFilter = (tasks) => (!S.mxTab || S.mxTab === 'all' ? tasks : tasks.filter((t) => prioOf(t) === S.mxTab));
-function bindMxTabs() { document.querySelectorAll('[data-mxtab]').forEach((b) => (b.onclick = () => { S.mxTab = b.dataset.mxtab; render(); })); }
+function bindMxTabs() { document.querySelectorAll('[data-mxtab]').forEach((b) => (b.onclick = () => { const k = b.dataset.mxtab; S.mxTab = S.mxTab === k ? '' : k; render(); })); }

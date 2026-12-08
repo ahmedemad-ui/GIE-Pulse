@@ -268,3 +268,74 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
   - All `v0.9.21` releases (`GIE-Pulse-mac.dmg`, `GIE-Pulse-Setup.exe`, `GIE-Pulse.apk`, Web/iPhone PWA) built and published.
   - `GIE Pulse Backend` is on **Version 20**; `MARSAD Backend` is on **Version 6**.
   - **Next chat focus:** Ahmed is opening a new chat specifically to troubleshoot **remaining issues on Web App & Android**.
+
+---
+
+## 0.9.22 – 0.9.27 (8 Dec 2026) — Launch Reset, Google Meet Links, Flexible Done Hours, Auto-Overtime (>8h/day), Team & MARSAD Scoping
+- **Production Launch Reset (`resetForLaunch` in `backend/Code.gs`):**
+  - Cleared all test `Tasks`, `TimeRequests`, `Leaves`, `ExtraHours`, `BusinessDev`, and `EventDays` while preserving `Users`, `Settings`, `Projects`, `MeetingsLog`, and `VoiceSamples`. **No longer in demo mode — app is live in production.**
+- **Google Calendar Meet Links (`src/google.js`):**
+  - Fixed room booking location picker and ensured every created Calendar meeting requests `conferenceDataVersion: 1` (`hangoutsMeet`) so a Google Meet link is always generated.
+- **Hours + IU Displayed Everywhere (`app.js`, `packs.js`):**
+  - Coordinators and managers both see hours alongside `IU` on task cards, weekly packs, and modals (stopped hiding hours for coordinators).
+- **Required `Task date` & `Due date` (`app.js`, `views.js`, `backend/Code.gs`):**
+  - Added `taskDate` column to `TABS.Tasks` (`backend/Code.gs`), allowing users to log missed tasks from today, yesterday, or earlier days, with required `Due date` (`آخر ميعاد للتسليم`).
+  - `+ Add my task` supports `alreadyDone` + `actualHours` directly.
+- **Automatic Daily >8h Overtime (`syncDailyOvertime_` in `backend/Code.gs`):**
+  - Any user whose completed (`Done`) task hours on a given `workDate` (`taskDate` / `doneAt` in `Africa/Cairo`) exceed `8 h/day` automatically gets the excess logged/updated in `ExtraHours` day-by-day.
+- **Team & Project Ownership Updates (`setupTeamFixes()` in `backend/Code.gs`, deployed as Version 23):**
+  - Added coordinator **Zaid Elkaraly** (`ziad.elkaraly@gie.xyz`, display name `Zaid Elkaraly`).
+  - Moved **Mohammad Essam** (`mohammad.essam@gie.xyz`) from `Deep Tech` to `IoT`.
+  - **PM project restriction (`views.js`):** PMs can only select their own `managedProjectIds` when assigning tasks.
+  - **Per-PM MARSAD filtering (`views.js` `marsadAllowed()`, `voice.js` `marsad_numbers`):**
+    - **Youssef Khater:** Fanny Mobtaker + UAE Hackathon only.
+    - **Mohammad Essam:** SeaPerch + IoT (Egypt & UAE) only.
+    - **Esraa Elmaghraby:** SeaPerch North Africa + Ground Robotics (Minesweepers/Metal Monsters) only.
+- **Pulse Voice (`voice.js`):**
+  - `add_my_task` asks whether the task is for today or yesterday (or which date) and whether it is already `Done` (and how many hours) or still open.
+  - `update_my_task` supports `done` (with `actual_hours`), `canceled`, and `reopen`.
+- **UI & Terminology:**
+  - Removed `"Eisenhower"` / `"أيزنهاور"` wording and removed `"لا عاجل ولا مهم"` (`later`) from priority pickers.
+  - Removed `Event final tasks` chip (`event`), kept `Grand day 🔥` (`grandDay`).
+  - Renamed `Not done` / `Waiting` -> `Canceled` in UI.
+  - Upgraded `Team task tracker` in `My project` with progress bar, status filters (`All`/`Open`/`Done`/`Canceled`), assignee filter, priority, due date, IU, and hours.
+- **Note on `v0.9.27` Web App:**
+  - `v0.9.27` Mac (`.dmg`), Windows (`.exe`), and Android (`.apk`) built and published on `GIE-Pulse-downloads/releases/tag/v0.9.27`, **but** GitHub Pages deploy step (`actions/deploy-pages@v4` in run `48108710333`) failed transiently, so `https://ahmedemad-ui.github.io/GIE-Pulse/` remained on `0.9.26` until next push (`0.9.28`).
+
+---
+
+## 0.9.28 (8 Dec 2026 — Local Edits Verified & Ready to Push/Deploy)
+All code edits below are **completed locally and verified** with `npm run check && node --check mobile/bridge.js && node web/build-web.js` (`0.9.28`), and **not yet pushed to `main` / deployed to Apps Script**:
+
+1. **No-Pressure Coordinator `Done` + `Cancel forever` (`src/renderer/app.js`, `backend/Code.gs`):**
+   - Removed **`Took longer`** and **`Send to PM`** button/flow from `taskCard()` so coordinators never feel watched or need PM approval to finish a task. Clicking **`Done`** opens quick hour chips + custom number input and closes the task immediately.
+   - Added **`Cancel forever · إلغاء نهائي (إخفاء من القائمة)`** checkbox in the `Canceled` panel (`app.js` `taskCard` / `taskAction`), sending `status: 'canceled_forever'` to `backend/Code.gs` (`setTaskStatus`). Permanently canceled tasks stay in Google Sheets `Tasks` for history and are filtered out of active `myTasks` & `managedTasks`.
+   - *(Note: `Done` tasks remain in Google Sheets forever and show in `Reports` for 2–4 weeks, rolling off `My tasks` / `My project` when a new week starts; `Open` and regular `Canceled` tasks never disappear across weeks until closed or canceled forever.)*
+
+2. **Priority Order, No `All الكل`, Unified Pack+Task Sorting & Default `مهم · غير عاجل` (`src/renderer/matrix.js`, `src/renderer/packs.js`, `src/renderer/app.js`, `src/renderer/views.js`):**
+   - Priority order updated everywhere (`MX_ORDER` & `PRIO.rank`):
+     1. **`عاجل ومهم`** (`do`, rank `0`)
+     2. **`عاجل · غير مهم`** (`quick`, rank `1`)
+     3. **`مهم · غير عاجل`** (`plan`, rank `2`)
+   - Removed **`All الكل`** tab from `mxTabs()`. Clicking an active priority tab again toggles back to showing all tasks.
+   - Merged **weekly packs and individual tasks** into one sorted list (`renderWork()` in `app.js`), sorted by highest priority first (`do` -> `quick` -> `plan`) and breaking ties by **nearest `due` date ascending** (fixing `Preparation` pack appearing above `عاجل ومهم` tasks).
+   - Default priority for all new tasks (`openAddTask` in `views.js`, `openMyTask` in `app.js`, `matrixField` in `matrix.js`) is now **`مهم · غير عاجل`** (`plan`).
+   - Decluttered `New task` form (`views.js`): placed `Custom hours` in a collapsible fold and shortened `.mxhelp` to a single clean line.
+
+3. **Project Header, Coordinator-Only Load for Managers, Liquid Glass Nav & Time Off Fix (`src/renderer/views.js`, `src/renderer/styles.css`):**
+   - Removed duplicate `Your projects · مشاريعك` card in `renderProject()` (the top header `.projnav` already switches projects cleanly without Arabic clutter).
+   - Filtered `Your team this week` (`renderProject`) and `Team load` (`renderDepartment`) so **managers only see coordinators' load** (not themselves or other managers); `head` and `superadmin` still see everyone.
+   - Removed the blurry yellow sun dot (`body.mode-leave .band:after`) that overlapped the `Time off` tab.
+   - Upgraded `.nav` bar to a full **Liquid Glass** pill (`backdrop-filter: blur(26px) saturate(200%)`, translucent gradient border, inner highlight).
+
+4. **Hide Past One-Time Meetings (`src/renderer/app.js`):**
+   - `meetingList()` now filters out non-recurring (`!e.recurring`) meetings that are done/past and whose date is before today (`ymd(new Date(e.end)) < todayYmd()`).
+
+5. **Reports Clarity & PDF Pagination Fix (`src/renderer/reports.js`):**
+   - Renamed **`Send now to Mohamed`** button to **`Send now to El Katatny`** (still sends to `mkatatny@gie.xyz` with `cc: SUPER_ADMIN` as Ahmed confirmed; note that this box is `has('head')`-gated so it only appears for Head/Admin, not when using `View As` on a PM/Coordinator).
+   - Fixed PDF CSS (`display: block` on `.page`/`.in` instead of `flex` which broke Chromium pagination, `break-inside: avoid` on `.two`/`.tiles`/`.notes`/`.howto`/`tr`, full-width 2-column `How to read this report` to eliminate left-side blank gaps, and renamed `waiting` -> `canceled`).
+
+### Exact Pending Steps for Next AI / Next Session (to ship `0.9.28`):
+1. `git add -A && git commit -m "0.9.28: ..." && git push origin main` (triggers Windows, Mac, Android, and Web App `pages.yml` builds).
+2. Deploy updated `backend/Code.gs` (with `canceled_forever` support) to Apps Script project `1z9tA0Js7vJ800loUd5ZhHppQIelH3KGR2-8ub0qCtRp6xcOQSlcslbn0` (**New version** -> Deploy, becoming **Version 24**).
+3. Verify `pages.yml` (`https://ahmedemad-ui.github.io/GIE-Pulse/config.js` shows `"version":"0.9.28"`) and `v0.9.28` release assets (`GIE-Pulse-mac.dmg`, `GIE-Pulse-Setup.exe`, `GIE-Pulse.apk`).

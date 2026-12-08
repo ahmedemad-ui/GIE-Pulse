@@ -404,9 +404,35 @@ function renderTasks() {
   const iuOpen = r1(tasks.filter((x) => x.status === 'open' || x.status === 'notdone').reduce((a, x) => a + impactUnits(x), 0));
   const iuTotal = r1(iuDone + iuOpen);
   const iuPct = iuTotal ? Math.round(iuDone / iuTotal * 100) : 0;
-  const mxOn = S.mxTab && S.mxTab !== 'all';
-  const base = mxOn ? mxFilter(tasks) : single; // a matrix tab shows every task in that box (package tasks too)
-  const shownTasks = !S.taskFilter ? base : base.filter((x) => (S.taskFilter === 'done' ? x.status === 'done' || x.status === 'longer' : x.status === S.taskFilter));
+  const mxOn = !!(S.mxTab && S.mxTab !== 'all');
+  const shown = tasks.filter((x) => {
+    if (mxOn && prioOf(x) !== S.mxTab) return false;
+    if (S.taskFilter) return S.taskFilter === 'done' ? (x.status === 'done' || x.status === 'longer') : x.status === S.taskFilter;
+    return true;
+  });
+  const packGroups = {};
+  shown.filter((x) => x.pack).forEach((t) => { const k = t.pack + '|' + t.packWeek + '|' + t.projectId; (packGroups[k] = packGroups[k] || []).push(t); });
+  const workItems = Object.values(packGroups).map((list) => ({
+    kind: 'pack', list,
+    rank: Math.min(...list.map((t) => PRIO[prioOf(t)].rank)),
+    due: list.map((t) => t.due || '9999-12-31').sort()[0]
+  })).concat(shown.filter((x) => !x.pack).map((t) => ({
+    kind: 'task', t,
+    rank: PRIO[prioOf(t)].rank,
+    due: t.due || '9999-12-31'
+  }))).sort((a, b) => a.rank - b.rank || String(a.due).localeCompare(String(b.due)));
+  const renderWork = () => {
+    if (!workItems.length) {
+      return mxOn ? '<div class="card empty">Nothing in this box right now. <span class="ar" dir="rtl">مفيش حاجة هنا دلوقتي</span></div>'
+        : S.taskFilter ? '<div class="card empty">Nothing here right now.</div>'
+          : `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`;
+    }
+    const out = []; let buf = [];
+    const flush = () => { if (buf.length) { out.push(`<div class="grid g2">${buf.map(taskCard).join('')}</div>`); buf = []; } };
+    workItems.forEach((it) => { if (it.kind === 'pack') { flush(); out.push(packCards(it.list)); } else buf.push(it.t); });
+    flush();
+    return out.join('');
+  };
   const m = S.meet;
 
   $('#view').innerHTML = `
@@ -444,11 +470,9 @@ function renderTasks() {
     </div>
     ${(d.myEvents || []).length ? `<div class="stack" style="gap:10px">${d.myEvents.map(eventCard).join('')}</div>` : ''}
     ${proposed.length ? `<div class="card" style="background:#FFFBF0;border:1.5px solid #E8B04B;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><b>📋 ${proposed.length} proposed task${proposed.length > 1 ? 's' : ''} from a meeting</b><div class="muted" style="font-size:12.5px" dir="rtl">راجعهم تحت: وافق على الكل أو تاسك تاسك، أو ارفض اللي مش تبعك.</div></div>${proposed.length > 1 ? '<button class="btn dark small" type="button" id="btnAccAll">✓ Accept all · موافقة على الكل</button>' : ''}</div>` : ''}
-    <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Canceled tasks' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
+    <div class="between" id="taskList"><h2 style="margin:8px 0 0;font-size:20px">${{ done: 'Done this week', open: 'Open tasks', notdone: 'Canceled tasks' }[S.taskFilter] || 'To do this week'}</h2>${S.taskFilter || mxOn ? '<button class="btn small" type="button" data-tfilter="">Show all</button>' : ''}</div>
     ${tasks.length ? mxTabs(tasks) : ''}
-    ${packed.length && !S.taskFilter && !mxOn ? `<div class="stack" style="gap:14px">${packCards(packed)}</div>` : ''}
-    ${shownTasks.length ? `<div class="grid g2">${shownTasks.map(taskCard).join('')}</div>` : mxOn ? '<div class="card empty">Nothing in this box right now. <span class="ar" dir="rtl">مفيش حاجة هنا دلوقتي</span></div>' : S.taskFilter || packed.length ? (S.taskFilter ? '<div class="card empty">Nothing here right now.</div>' : '') :
-      `<div class="card empty">No tasks yet. As soon as you start, your work shows up here.<span class="ar" dir="rtl">لسه مفيش تاسكات.. أول ما تبدأ هيبان شغلك هنا</span></div>`}`;
+    ${renderWork()}`;
 
   $('#btnSync').onclick = () => syncCalendar(false, true);
   $('#view').querySelectorAll('[data-mdone]').forEach((b) => (b.onclick = () => {
@@ -458,13 +482,14 @@ function renderTasks() {
   }));
   const accAll = $('#btnAccAll'); if (accAll) accAll.onclick = async () => { await call('respondMeetingTask', { ids: proposed.map((x) => x.id), decision: 'accept' }); toast('✓ Accepted all meeting tasks'); await refresh(); };
   bindMxTabs();
-  $('#view').querySelectorAll('[data-tfilter]').forEach((b) => (b.onclick = () => { const k = b.dataset.tfilter; S.taskFilter = S.taskFilter === k ? '' : k; render(); if (S.taskFilter) { const el = $('#taskList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
+  $('#view').querySelectorAll('[data-tfilter]').forEach((b) => (b.onclick = () => { const k = b.dataset.tfilter; if (!k) { S.taskFilter = ''; S.mxTab = ''; } else S.taskFilter = S.taskFilter === k ? '' : k; render(); if (S.taskFilter) { const el = $('#taskList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
   $('#view').querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => taskAction(b.dataset.id, b.dataset.act, b)));
   $('#view').querySelectorAll('.desc').forEach((p) => (p.onclick = () => p.classList.toggle('open')));
   $('#view').querySelectorAll('[data-evcancel]').forEach((b) => (b.onclick = async () => { await call('cancelLeave', { id: b.dataset.evcancel }); toast('Event days removed'); await refresh(); }));
   $('#view').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { S.panel.opt = Number(b.dataset.opt); render(); }));
   $('#view').querySelectorAll('[data-why]').forEach((b) => (b.onclick = () => { S.panel.why = b.dataset.why; render(); }));
   const ph = $('#panelHours'); if (ph) ph.oninput = () => { S.panel.opt = Number(ph.value) || 0; };
+  const pf = $('#panelForever'); if (pf) pf.onchange = () => { S.panel.forever = !!pf.checked; render(); };
   const note = $('#panelNote'); if (note) note.oninput = () => { S.panel.note = note.value; };
   bindPacks($('#view'));
 }
@@ -522,15 +547,15 @@ function taskCard(t) {
       <span class="label">${p.kind === 'done' ? 'How long did it take? · <span dir="rtl">خلصتها في قد إيه؟</span>' : p.kind === 'low' ? 'How many hours does it really need?' : p.kind === 'not' ? 'Why was it canceled?' : 'How much longer did it take?'}</span>
       ${opts.length ? `<div class="chips">${opts.map((v) => `<button type="button" class="${chip(Number(p.opt) === Number(v))}" data-opt="${v}">${fmt(v)}</button>`).join('')}</div>` : ''}
       ${p.kind === 'done' ? `<div class="row" style="gap:8px"><input class="field" id="panelHours" type="number" min="0.25" step="0.25" value="${esc(p.opt || t.hours)}" style="width:110px" aria-label="Actual hours"><span class="muted" style="font-size:12.5px">hours · تقدر تكتب أي وقت</span></div>` : ''}
-      ${p.kind === 'not' || p.kind === 'longer' ? `<span class="label">${p.kind === 'not' ? 'Reason' : 'Why?'}</span><div class="chips">${whys.map((w) => `<button type="button" class="${chip(p.why === w)}" data-why="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+      ${p.kind === 'not' ? `<span class="label">Reason</span><div class="chips">${whys.map((w) => `<button type="button" class="${chip(p.why === w)}" data-why="${esc(w)}">${esc(w)}</button>`).join('')}</div><label class="row" style="gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="panelForever" ${p.forever ? 'checked' : ''}><span>Cancel forever · <span dir="rtl">إلغاء نهائي (إخفاء من القائمة)</span></span></label>` : ''}
       <input class="field" id="panelNote" type="text" placeholder="Note (optional)" aria-label="Note" value="${esc(p.note || '')}">
-      <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-act="cancel" data-id="${t.id}">Cancel</button><button class="btn dark" type="button" data-act="submit" data-id="${t.id}">${p.kind === 'done' ? '✓ Confirm Done' : p.kind === 'not' ? 'Save' : 'Send to PM'}</button></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn link" type="button" data-act="cancel" data-id="${t.id}">Cancel</button><button class="btn dark" type="button" data-act="submit" data-id="${t.id}">${p.kind === 'done' ? '✓ Confirm Done' : p.kind === 'not' ? (p.forever ? 'Cancel forever' : 'Save') : 'Send to PM'}</button></div>
     </div>`;
   } else if (t.status === 'proposed') {
     foot = `<div class="note" style="background:#FFFBF0;color:#87570A;margin-bottom:6px">📋 Proposed from meeting · by ${esc(userBy(t.createdBy).name)}</div>
       <div class="actions"><button class="btn dark" type="button" data-act="accept" data-id="${t.id}">✓ Accept · موافق</button><button class="btn" type="button" data-act="decline" data-id="${t.id}" style="color:var(--over-t)">✕ Decline · رفض</button></div>`;
   } else if (t.status === 'open') {
-    foot = `<div class="actions"><button class="btn dark" type="button" data-act="done" data-id="${t.id}">Done</button><button class="btn" type="button" data-act="longer" data-id="${t.id}">Took longer</button><button class="btn" type="button" data-act="not" data-id="${t.id}">Canceled</button></div>`;
+    foot = `<div class="actions"><button class="btn dark" type="button" data-act="done" data-id="${t.id}">Done</button><button class="btn" type="button" data-act="not" data-id="${t.id}">Canceled</button></div>`;
   } else if (t.status === 'done') {
     foot = `<div class="note" style="background:var(--calm-bg);color:var(--calm-t)">✓ Done · ${r1(iu)} IU (${r1(t.actualHours || t.hours)} h) counted <button class="btn link" type="button" data-act="undo" data-id="${t.id}" style="margin-left:8px">Undo</button></div>`;
   } else if (t.status === 'longer') {
@@ -579,7 +604,12 @@ async function taskAction(id, act) {
   }
   if (act === 'undo' || act === 'reopen') { payload = ['setTaskStatus', { taskId: id, status: 'open' }]; local = { status: 'open', reason: '' }; }
   if (p && p.kind === 'longer') { payload = ['setTaskStatus', { taskId: id, status: 'longer', extraHours: p.opt, reason: p.why, note: p.note }]; local = { status: 'longer', actualHours: t.hours, reason: p.why }; float('+' + r1(t.hours) + ' h · +' + r1(impactUnits(t)) + ' IU'); }
-  if (p && p.kind === 'not') { payload = ['setTaskStatus', { taskId: id, status: 'notdone', reason: p.why, note: p.note }]; local = { status: 'notdone', reason: p.why }; }
+  if (p && p.kind === 'not') {
+    const st = p.forever ? 'canceled_forever' : 'notdone';
+    payload = ['setTaskStatus', { taskId: id, status: st, reason: p.why, note: p.note }];
+    if (p.forever) S.data.myTasks = S.data.myTasks.filter((x) => x.id !== id);
+    else local = { status: 'notdone', reason: p.why };
+  }
   if (p && p.kind === 'low') { payload = ['requestTimeChange', { taskId: id, toHours: p.opt, note: p.note }]; S.data.myRequests = (S.data.myRequests || []).concat([{ taskId: id, kind: 'low', toHours: p.opt }]); toast('Sent to your PM for approval'); }
   if (!payload) return render();
   const before = Object.assign({}, t);
@@ -686,8 +716,13 @@ function meetDoneMap() { try { return JSON.parse(localStorage.getItem(meetDoneKe
 function meetDoneSave(m) { try { localStorage.setItem(meetDoneKey(), JSON.stringify(m)); } catch (e) {} }
 function meetingList(events) {
   if (!events || !events.length) return '';
-  const now = Date.now(); const doneMap = meetDoneMap();
-  const list = events.slice().sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const now = Date.now(); const today = todayYmd(); const doneMap = meetDoneMap();
+  const list = events.filter((e) => {
+    const mk = (e.id || e.title || '') + '|' + (e.start || '');
+    const pastDay = e.end && ymd(new Date(e.end)) < today;
+    const isDone = Date.parse(e.end) < now || !!doneMap[mk];
+    return !(!e.recurring && isDone && pastDay);
+  }).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   const tm = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return `<div class="meetlist" role="list">${list.map((e) => {
@@ -707,7 +742,7 @@ function meetingList(events) {
 function openMyTask() {
   const d = S.data; const st = d.settings;
   const leaf = d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id)));
-  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', taskDate: todayYmd(), due: todayYmd(), alreadyDone: false, actualHours: '', note: '', priority: '', prioBy: '' };
+  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', taskDate: todayYmd(), due: todayYmd(), alreadyDone: false, actualHours: '', note: '', priority: 'plan', prioBy: 'manual' };
   const draw = (dlg, close) => {
     dlg.querySelector('#myBody').innerHTML = `
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="mTitle" value="${esc(f.title)}" placeholder="e.g. Prepare certificates"></label>

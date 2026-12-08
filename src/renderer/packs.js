@@ -4,8 +4,8 @@
 // Eisenhower matrix (the old Urgent / Important / Normal still read correctly: urgent → do, high/normal → plan)
 const PRIO = {
   do: { en: 'Do first', ar: 'عاجل ومهم', c: '#C2412D', bg: '#FCE6E1', rank: 0 },
-  plan: { en: 'Schedule', ar: 'مهم · غير عاجل', c: '#2E7D57', bg: '#E1F2E8', rank: 1 },
-  quick: { en: 'Quick win', ar: 'عاجل · غير مهم', c: '#B26A0C', bg: '#FBEFD9', rank: 2 },
+  quick: { en: 'Quick win', ar: 'عاجل · غير مهم', c: '#B26A0C', bg: '#FBEFD9', rank: 1 },
+  plan: { en: 'Schedule', ar: 'مهم · غير عاجل', c: '#2E7D57', bg: '#E1F2E8', rank: 2 },
   later: { en: 'Later', ar: 'لاحقاً', c: '#66706D', bg: '#ECEBE5', rank: 3 }
 };
 const PRIO_OLD = { urgent: 'do', high: 'plan', normal: 'plan' };

@@ -449,7 +449,7 @@ const ACTIONS = {
       me: { email: user.email, name: user.name, roles: user.roleList, title: titleOf_(user), photo: user.photo, bdShare: Number(user.bdShare) || 0, hashtagsOff: user.hashtagsOff === true || String(user.hashtagsOff).toUpperCase() === 'TRUE' },
       settings: s, week, projects, managedProjectIds: mine,
       users: ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE').map((u) => ({ email: u.email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo })),
-      myTasks, managedTasks: managed.filter((t) => t.status !== 'done' || t.week === week), pendingRequests: reqs, myRequests: myReqs,
+      myTasks, managedTasks: managed.filter((t) => t.status !== 'canceled_forever' && t.status !== 'dropped' && (t.status !== 'done' || t.week === week)), pendingRequests: reqs, myRequests: myReqs,
       mySummary: summary_(user.email, week, ctx),
       myHistory: lastWeeks_(4, s).map((w) => summary_(user.email, w, ctx).pct),
       newTasks,
@@ -572,8 +572,8 @@ const ACTIONS = {
       const to = Number(t.hours) + Number(p.extraHours || 0);
       update_('Tasks', t._row, { status: 'longer', actualHours: t.hours, reason: p.reason, note: p.note || '', doneAt: now.toISOString(), week: weekStart_(now, s) });
       append_('TimeRequests', { id: uid_(), taskId: t.id, requester: user.email, kind: 'longer', fromHours: t.hours, toHours: to, reason: p.reason, note: p.note || '', status: 'pending', createdAt: now.toISOString() });
-    } else if (p.status === 'notdone') {
-      update_('Tasks', t._row, { status: 'notdone', reason: p.reason, note: p.note || '' });
+    } else if (p.status === 'notdone' || p.status === 'canceled_forever') {
+      update_('Tasks', t._row, { status: p.status, reason: p.reason || '', note: p.note || '', doneAt: p.status === 'canceled_forever' ? now.toISOString() : '', week: '' });
       try { syncDailyOvertime_(String(t.assignee).toLowerCase(), workDay); } catch (e) {}
     } else if (p.status === 'open') {
       update_('Tasks', t._row, { status: 'open', reason: '', note: '', week: '', doneAt: '' });
