@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('pulse', {
   api: (action, payload) => ipcRenderer.invoke('api:call', action, payload),
   calendar: (fromIso, toIso) => ipcRenderer.invoke('calendar:events', fromIso, toIso),
   calendarDetails: (fromIso, toIso) => ipcRenderer.invoke('calendar:details', fromIso, toIso),
+  calendarCreate: (opts) => ipcRenderer.invoke('calendar:create', opts),
   sendReport: (msg) => ipcRenderer.invoke('gmail:sendReport', msg),
   driveUpload: (f) => ipcRenderer.invoke('drive:upload', f),
   driveCheck: (q) => ipcRenderer.invoke('drive:check', q),

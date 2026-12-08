@@ -604,6 +604,7 @@ GOOGLE CHAT
 
 MEETINGS
 - Any question about upcoming/calendar meetings ("اجتماعاتي"، "عندي إيه النهارده/بكرة"، "الاجتماع الجاي"، "الاجتماع ده عن إيه") → my_meetings right away. Say the time in words, the title, and what it is about. Never say you cannot see the details.
+- To schedule/create a new meeting ("اعملي ميتينج"، "احجز اجتماع"، "حدّد ميتينج مع…") → create_meeting (always confirm first). If they didn't say whether it's online (Google Meet) or in a room (e.g. DSQR Room), or who is attending or what time, ask briefly in one line. Once created, ALWAYS tell them the Google Meet link (or room) and that calendar invite + in-app notification + Gmail email were sent.
 - Any question about recorded meeting summaries, decisions, status updates, or action items agreed in past meetings ("ملخص آخر اجتماع"، "اتفقنا على إيه"، "إيه قرارات اجتماع كذا"، "الاجتماع اللي اتسجل طلع بإيه"، "مين عليه تاسكات من الاجتماع") → meeting_notes right away. Summarize in clear Egyptian Arabic: key summary, decisions, and who owns which action items/guest commitments.
 
 REMINDERS
@@ -1121,6 +1122,91 @@ const VTOOLS = {
       const r = nRemAdd(text, at); return { status: 'done', reminder: { text: r.text, when: nWhen(r.at) }, now_local };
     }
   },
+  create_meeting: {
+    ok: () => !!window.pulse.calendarCreate,
+    d: { description: 'Create a Google Calendar meeting (online with auto Google Meet link, OR in-room like DSQR Room), send in-app notification + push to PMO teammates, and send a Gmail email with the meeting link/details. Always asks for confirmation first.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, date: { type: 'STRING', description: 'YYYY-MM-DD (default today)' }, time: { type: 'STRING', description: 'HH:MM 24h local time' }, duration_minutes: { type: 'NUMBER', description: 'Default 60' }, mode: { type: 'STRING', enum: ['online', 'room'], description: 'online = Google Meet link; room = physical room e.g. DSQR Room' }, location: { type: 'STRING', description: 'Room name when mode is room, e.g. DSQR Room' }, attendees: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Names or emails of people to invite' }, description: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['attendees', 'time'] } },
+    viz: (r) => (r && r.status === 'created' ? { kind: 'meet', title: r.title, when: r.when, mode: r.mode, location: r.location, meet_link: r.meet_link, calendar_link: r.calendar_link } : null),
+    plan: async (a) => {
+      if (!a.mode) return { ask: 'عايز الميتينج أونلاين (Google Meet) ولا في روم (زي DSQR)؟' };
+      const tm = String(a.time || '').trim();
+      if (!/^\d{1,2}:\d{2}$/.test(tm)) return { ask: 'الميتينج الساعة كام؟', now_local: vNowLocal() };
+      const dt = vYmd(a.date) || todayYmd();
+      const [hh, mm] = tm.split(':').map(Number);
+      const startD = new Date(dt + 'T00:00:00'); startD.setHours(hh, mm, 0, 0);
+      if (isNaN(startD.getTime())) return { ask: 'تاريخ أو وقت الميتينج مش واضح، الساعة كام ويوم إيه؟', now_local: vNowLocal() };
+      const dur = Math.min(Math.max(Number(a.duration_minutes) || 60, 15), 480);
+      const endD = new Date(startD.getTime() + dur * 60000);
+      const isoLocal = (d) => {
+        const off = -d.getTimezoneOffset(); const sgn = off >= 0 ? '+' : '-';
+        const ah = String(Math.floor(Math.abs(off) / 60)).padStart(2, '0'); const am = String(Math.abs(off) % 60).padStart(2, '0');
+        const p = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:00${sgn}${ah}:${am}`;
+      };
+      const rawAtt = Array.isArray(a.attendees) ? a.attendees : [];
+      const resolved = []; const missing = [];
+      for (const item of rawAtt) {
+        const s = String(item || '').trim(); if (!s) continue;
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) { resolved.push({ name: s.split('@')[0], email: s.toLowerCase() }); continue; }
+        const em = vEmail(s);
+        if (em) { resolved.push({ name: cleanName(userBy(em).name || s), email: em }); continue; }
+        let found = null;
+        if (window.pulse.contacts) { try { const cs = await window.pulse.contacts(s); if (cs && cs.length) found = cs[0]; } catch (e) {} }
+        if (found && found.email) resolved.push({ name: found.name || s, email: found.email.toLowerCase() });
+        else missing.push(s);
+      }
+      if (missing.length) return { ask: 'ملقتش إيميل: ' + missing.join('، ') + '. تقصد مين أو إيه إيميلهم؟' };
+      const meEm = String((S.data && S.data.me && S.data.me.email) || '').toLowerCase();
+      const emails = [...new Set(resolved.map((x) => x.email).filter((e) => e && e !== meEm))];
+      if (!emails.length) return { ask: 'مين هيحضر معاك الميتينج؟' };
+      const title = String(a.title || 'Team meeting').trim();
+      const mode = a.mode === 'online' ? 'online' : 'room';
+      const location = mode === 'online' ? 'Google Meet' : String(a.location || 'DSQR Room').trim();
+      const whenText = `${fmtDate(dt)} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}–${String(endD.getHours()).padStart(2, '0')}:${String(endD.getMinutes()).padStart(2, '0')}`;
+      return {
+        key: [title, dt, tm, mode, location, emails.join(',')].join('#'),
+        card: {
+          title: '📅 ' + title,
+          rows: [
+            ['When', whenText],
+            ['Where', mode === 'online' ? '🌐 Online · Google Meet (هيتعمل لينك تلقائي)' : '🏢 ' + location],
+            ['With', resolved.filter((x) => emails.includes(x.email)).map((x) => x.name + ' <' + x.email + '>').join(', ')],
+            ['Action', 'Google Calendar + إشعار جوا الأبلكيشن + إيميل Gmail']
+          ]
+        },
+        facts: { title, when: whenText, mode, location, attendees: emails },
+        data: { title, startIso: isoLocal(startD), endIso: isoLocal(endD), whenText, mode, location, emails, description: String(a.description || '').trim() }
+      };
+    },
+    exec: async (p) => {
+      const goCal = () => window.pulse.calendarCreate({ title: p.title, startIso: p.startIso, endIso: p.endIso, location: p.location, online: p.mode === 'online', attendees: p.emails, description: p.description });
+      let ev;
+      try { ev = await goCal(); }
+      catch (e) {
+        if (/needs_calendar_write/.test(e.message || '')) { await window.pulse.auth.signIn(); ev = await goCal(); }
+        else throw e;
+      }
+      const paras = [
+        `You are invited to <b>${esc(p.title)}</b>.`,
+        `<b>When:</b> ${esc(p.whenText)} (Cairo time)`,
+        p.mode === 'online' && ev.meetLink
+          ? `<b>Join online (Google Meet):</b> <a href="${esc(ev.meetLink)}">${esc(ev.meetLink)}</a>`
+          : `<b>Location:</b> ${esc(p.location)}`,
+        ev.htmlLink ? `<a href="${esc(ev.htmlLink)}">Open in Google Calendar</a>` : ''
+      ].filter(Boolean);
+      let emailed = 0;
+      try {
+        await sendMail({ to: p.emails.join(','), subject: 'Meeting: ' + p.title + ' · ' + p.whenText, html: await vMailHtml(paras) });
+        emailed = p.emails.length;
+      } catch (e) { /* calendar invite already sent */ }
+      let notified = 0;
+      try {
+        const nr = await call('meetingNotify', { title: p.title, when: p.whenText, mode: p.mode, location: p.location, meetLink: ev.meetLink, htmlLink: ev.htmlLink, attendees: p.emails });
+        notified = (nr && nr.notified) || 0;
+      } catch (e) { /* optional */ }
+      if (typeof syncCalendar === 'function') syncCalendar(false, true).catch(() => {});
+      return { status: 'created', title: ev.title || p.title, when: p.whenText, mode: p.mode, location: p.location, meet_link: ev.meetLink || '', calendar_link: ev.htmlLink || '', emailed, notified };
+    }
+  },
   reply_email: {
     ok: () => !!window.pulse.gmailThread,
     d: { description: 'Reply to an email in the user\'s Gmail, INSIDE the same thread, to the people actually on it (reply all by default). ALWAYS use this — never send_email — when they say "رد على الإيميل ده"، "رد عليه"، "ابعتله رد", or ask to answer / welcome someone who emailed them. thread = the thread id from my_inbox results; if you do not have it, put the sender name or subject words in about. Write body in the language of the original mail, with a short greeting line.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, about: { type: 'STRING', description: 'Sender name / subject words to find the mail when there is no thread id' }, mode: { type: 'STRING', enum: ['all', 'sender'], description: 'all (default) = reply all; sender = only the person who wrote it' }, body: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['body'] } },
@@ -1306,6 +1392,13 @@ function vVizHtml(v) {
   if (v.kind === 'chat') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<div class="vmail"><span class="vmdot${m.mentions_you ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(String(m.text).slice(0, 140))}</span></div>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
   if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>Nothing waiting 🎉</em></div>'}</article>`;
   if (v.kind === 'me') return `<article class="vviz"><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vmini"><span>${r1(v.hours)} / ${v.cap} h</span><span>${v.done} done · ${v.open} open${v.waiting ? ' · ' + v.waiting + ' waiting' : ''}</span></div></div></article>`;
+  if (v.kind === 'meet') return `<article class="vviz">
+    <div class="vvt">📅 ${esc(v.title || 'Meeting')} <span>· ${esc(v.when || '')}</span></div>
+    <div class="vli"><span>${v.mode === 'online' ? '🌐' : '🏢'}</span><b>${esc(v.location || 'DSQR Room')}</b></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:4px">
+      ${v.meet_link ? `<a class="btn small light" href="${esc(v.meet_link)}" target="_blank" rel="noopener">🎥 Join Google Meet</a>` : ''}
+      ${v.calendar_link ? `<a class="btn small" href="${esc(v.calendar_link)}" target="_blank" rel="noopener" style="color:#14201E">📅 Calendar</a>` : ''}
+    </div></article>`;
   if (v.kind === 'day') return `<article class="vviz"><div class="vvt">Today · ${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }))}${v.pct != null ? ` <span style="color:${vTone(v.pct)}">${v.pct}%</span>` : ''}</div>
     ${v.meetings.length ? v.meetings.map((m) => `<div class="vli"><span class="vtm">${esc(m.time)}</span><b dir="auto">${esc(m.title || 'Meeting')}</b></div>`).join('') : '<div class="vli"><em>No meetings today</em></div>'}
     ${v.due.length ? `<div class="vsub">Due / urgent</div>${v.due.map((t) => `<div class="vli"><span>•</span><b dir="auto">${esc(t.title)}</b><em>${t.due ? fmtDate(t.due) : PRIO[t.priority] ? PRIO[t.priority].en : ''}</em></div>`).join('')}` : ''}

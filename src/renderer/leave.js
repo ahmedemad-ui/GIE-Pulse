@@ -343,7 +343,7 @@ async function decideExtra(id, decision, noteArg) {
 }
 
 /* ---------- notifications bell ---------- */
-const NKIND = { leave: ['🌴', 'nk-leave'], decision: ['✅', 'nk-leave'], event: ['🔥', 'nk-fire'], extra: ['⏱', 'nk-extra'], extraDecision: ['⏱', 'nk-extra'] };
+const NKIND = { leave: ['🌴', 'nk-leave'], decision: ['✅', 'nk-leave'], event: ['🔥', 'nk-fire'], extra: ['⏱', 'nk-extra'], extraDecision: ['⏱', 'nk-extra'], meeting: ['📅', ''] };
 function bell() {
   const box = $('#bell'); if (!box) return;
   const list = S.data.notifications || []; const unread = list.filter((n) => !n.read).length;

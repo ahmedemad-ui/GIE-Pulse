@@ -710,6 +710,22 @@ const ACTIONS = {
     return true;
   },
 
+  meetingNotify(user, p) {
+    const list = (p && Array.isArray(p.attendees) ? p.attendees : []).map((x) => String(x || '').toLowerCase()).filter(Boolean);
+    const users = read_('Users').map((u) => String(u.email || '').toLowerCase());
+    const title = String((p && p.title) || 'Team meeting');
+    const when = String((p && p.when) || '');
+    const where = (p && p.mode === 'online') ? 'Online · Google Meet' : String((p && p.location) || 'DSQR Room');
+    const ref = String((p && (p.meetLink || p.htmlLink)) || '');
+    let count = 0;
+    list.forEach((em) => {
+      if (em === user.email || /\.demo@/.test(em) || !users.includes(em)) return;
+      notify_(em, 'meeting', user.name + ' حدد ميتينج', title + ' · ' + when + ' · ' + where, ref);
+      count++;
+    });
+    return { notified: count };
+  },
+
   saveVoiceSample(user, p) {
     const b64 = String((p && p.audioBase64) || '');
     const rawMime = String((p && p.mimeType) || 'audio/webm').split(';')[0].trim().toLowerCase();

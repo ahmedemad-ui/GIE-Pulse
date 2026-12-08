@@ -123,6 +123,28 @@
     const merged = (l) => { const s = l.map((e) => [Date.parse(e.start), Date.parse(e.end)]).sort((a, b) => a[0] - b[0]); let m = 0, c = null; for (const x of s) { if (!c || x[0] > c[1]) { if (c) m += (c[1] - c[0]) / 60000; c = x.slice(); } else c[1] = Math.max(c[1], x[1]); } if (c) m += (c[1] - c[0]) / 60000; return Math.round(m / 6) / 10; };
     return { events: list, totalHours: merged(list), recurringHours: merged(list.filter((e) => e.recurring)) };
   }
+  async function calendarCreate({ title, startIso, endIso, location, online, attendees, description }) {
+    const body = {
+      summary: String(title || 'Team meeting').trim(),
+      description: String(description || '').trim(),
+      start: { dateTime: startIso, timeZone: 'Africa/Cairo' },
+      end: { dateTime: endIso, timeZone: 'Africa/Cairo' },
+      attendees: (attendees || []).filter(Boolean).map((email) => ({ email }))
+    };
+    if (online) {
+      body.conferenceData = { createRequest: { requestId: 'gp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+    } else if (location) {
+      body.location = String(location);
+    }
+    const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+      method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, await auth()), body: JSON.stringify(body)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 || r.status === 403) throw new Error('needs_calendar_write');
+    if (!r.ok) throw new Error((j.error && j.error.message) || 'calendar_create_error');
+    const meetLink = j.hangoutLink || (((j.conferenceData && j.conferenceData.entryPoints) || []).find((p) => p.entryPointType === 'video') || {}).uri || '';
+    return { id: j.id, title: j.summary, htmlLink: j.htmlLink || '', meetLink, start: (j.start && j.start.dateTime) || startIso, end: (j.end && j.end.dateTime) || endIso, location: j.location || '' };
+  }
   async function sendMail({ to, cc, subject, html, pdfBase64, pdfName, threadId, inReplyTo, references }) {
     const t = await fresh(); const bd = 'gp_' + Math.random().toString(36).slice(2);
     const lines = ['From: =?UTF-8?B?' + b64(t.name || t.email) + '?= <' + t.email + '>', 'To: ' + to, 'X-GIE-Pulse: 1'].concat(cc ? ['Cc: ' + cc] : []).concat(inReplyTo ? ['In-Reply-To: ' + inReplyTo, 'References: ' + (references ? references + ' ' : '') + inReplyTo] : []).concat(['Subject: =?UTF-8?B?' + b64(subject) + '?=', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + bd + '"', '', '--' + bd, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', b64(html)]);
@@ -298,7 +320,7 @@
     chatSend: async ({ space, text, thread }) => { const j = await chatFetch('https://chat.googleapis.com/v1/' + space + '/messages' + (thread ? '?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ text }, thread ? { thread: { name: thread } } : {})) }); return { name: j.name }; },
     chatSpaces: async () => { const j = await chatFetch('https://chat.googleapis.com/v1/spaces?pageSize=200'); return (j.spaces || []).map((x) => ({ name: x.name, title: x.displayName || '', type: x.spaceType || x.type || '', last: x.lastActiveTime || '' })); },
     chatList,
-    api: backend, calendar, calendarDetails, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contacts, reportPdf,
+    api: backend, calendar, calendarDetails, calendarCreate, sendReport: sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contacts, reportPdf,
     cache: { get: async () => { try { return JSON.parse(localStorage.getItem('gp_m_cache') || 'null'); } catch (e) { return null; } }, set: async (d) => { try { localStorage.setItem('gp_m_cache', JSON.stringify(d)); } catch (e) { /* full */ } return true; } },
     splashStatus: async (t) => { const s = document.getElementById('mSplashStatus'); if (s) s.textContent = t; },
     version: async () => CFG.version,

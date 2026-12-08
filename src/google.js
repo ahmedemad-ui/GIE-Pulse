@@ -11,7 +11,7 @@ try { cfg = require('./oauth.json'); } catch (e) { cfg = { client_id: '', client
 const ALLOWED_DOMAINS = ['gie.xyz', 'gie.ae', 'dsqr.xyz'];
 const SCOPES = [
   'openid', 'email', 'profile',
-  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/gmail.send',
   'https://www.googleapis.com/auth/gmail.readonly', // Pulse Voice: "إيه أهم الإيميلات؟" / who mentioned me in a Doc or Sheet
   'https://www.googleapis.com/auth/drive', // upload task files + check/fix who can edit a linked Doc/Sheet/Slides (internal app)
@@ -275,6 +275,32 @@ async function calendarDetails(fromIso, toIso) {
     });
 }
 
+async function calendarCreate({ title, startIso, endIso, location, online, attendees, description }) {
+  const t = await freshTokens();
+  const body = {
+    summary: String(title || 'Team meeting').trim(),
+    description: String(description || '').trim(),
+    start: { dateTime: startIso, timeZone: 'Africa/Cairo' },
+    end: { dateTime: endIso, timeZone: 'Africa/Cairo' },
+    attendees: (attendees || []).filter(Boolean).map((email) => ({ email }))
+  };
+  if (online) {
+    body.conferenceData = { createRequest: { requestId: 'gp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+  } else if (location) {
+    body.location = String(location);
+  }
+  const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const j = await res.json().catch(() => ({}));
+  if (res.status === 401 || res.status === 403) throw new Error('needs_calendar_write');
+  if (!res.ok) throw new Error((j.error && j.error.message) || 'calendar_create_error');
+  const meetLink = j.hangoutLink || (((j.conferenceData && j.conferenceData.entryPoints) || []).find((p) => p.entryPointType === 'video') || {}).uri || '';
+  return { id: j.id, title: j.summary, htmlLink: j.htmlLink || '', meetLink, start: (j.start && j.start.dateTime) || startIso, end: (j.end && j.end.dateTime) || endIso, location: j.location || '' };
+}
+
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 async function driveApi() {
   const t = await freshTokens();
@@ -489,4 +515,4 @@ async function chatList({ space, hours, max }) {
   }) };
 }
 
-module.exports = { signIn, signOut, status, callBackend, calendarEvents, calendarDetails, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contactsSearch, chatSend, chatSpaces, chatList, ALLOWED_DOMAINS };
+module.exports = { signIn, signOut, status, callBackend, calendarEvents, calendarDetails, calendarCreate, sendMail, driveUpload, driveCheck, driveGrant, driveRead, gmailList, gmailThread, gmailSignature, contactsSearch, chatSend, chatSpaces, chatList, ALLOWED_DOMAINS };
