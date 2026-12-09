@@ -325,9 +325,13 @@ function getUser_(email, who) {
   if (!u) {
     const parts = String(email || '').toLowerCase().split('@');
     if (parts.length === 2 && ALLOWED_DOMAINS.indexOf(parts[1]) >= 0) {
+      const whoName = String((who && who.name) || '').toLowerCase().replace(/\s+/g, ' ').trim();
       const matches = list.filter((r) => {
         const rp = String(r.email || '').toLowerCase().split('@');
-        return rp.length === 2 && rp[0] === parts[0] && ALLOWED_DOMAINS.indexOf(rp[1]) >= 0;
+        if (rp.length !== 2 || ALLOWED_DOMAINS.indexOf(rp[1]) < 0) return false;
+        if (rp[0] === parts[0]) return true;
+        const rn = String(r.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        return whoName && rn && rn === whoName;
       });
       if (matches.length) {
         u = matches.find((r) => /superadmin|head|pm/.test(String(r.roles))) || matches.find((r) => /@gie\.xyz$/.test(String(r.email).toLowerCase())) || matches[0];
@@ -1705,23 +1709,27 @@ function setupTeamFixes() {
 function cleanupDuplicateDomainUsers() {
   MEMO = {};
   const users = rows_('Users');
-  const byLocal = {};
+  const groups = [];
+  const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const seen = {};
   users.forEach((u) => {
     const em = String(u.email || '').toLowerCase().trim();
     const parts = em.split('@');
-    if (parts.length === 2 && ALLOWED_DOMAINS.indexOf(parts[1]) >= 0) {
-      (byLocal[parts[0]] = byLocal[parts[0]] || []).push(u);
-    }
+    if (parts.length !== 2 || ALLOWED_DOMAINS.indexOf(parts[1]) < 0) return;
+    const nm = norm(u.name);
+    let grp = groups.find((g) => g.some((x) => String(x.email).toLowerCase().split('@')[0] === parts[0] || (nm && norm(x.name) === nm)));
+    if (!grp) { grp = []; groups.push(grp); }
+    if (!seen[u._row]) { seen[u._row] = true; grp.push(u); }
   });
   const delRows = [];
   const merged = [];
-  Object.keys(byLocal).forEach((loc) => {
-    const grp = byLocal[loc];
+  groups.forEach((grp) => {
     if (grp.length < 2) return;
     const primary = grp.find((u) => /superadmin|head|pm/.test(String(u.roles))) || grp.find((u) => /@gie\.xyz$/.test(String(u.email).toLowerCase())) || grp[0];
     const pEmail = String(primary.email).toLowerCase().trim();
     grp.forEach((u) => {
       if (u._row === primary._row) return;
+      if (!primary.photo && u.photo) { update_('Users', primary._row, { photo: u.photo }); primary.photo = u.photo; }
       const dEmail = String(u.email).toLowerCase().trim();
       ['Tasks', 'Leaves', 'ExtraHours', 'BD', 'VoiceSamples', 'MeetingsLog', 'TimeRequests'].forEach((tab) => {
         if (!sheet_(tab)) return;
