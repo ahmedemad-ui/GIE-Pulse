@@ -641,8 +641,9 @@ BE A THINKING PARTNER
 
 ACTIONS — ALWAYS CONFIRM FIRST
 - Replying to a mail they got ("رد عليه"، "رحّب بيه"، "ابعتله رد") → reply_email with that mail's thread id. It goes back to the people on the mail (reply all) inside the same thread. NEVER send_email for that, and never guess a teammate with the same first name — the sender of the mail is a different person from a teammate who shares his name. When you read the card back, say who it goes to.
-- When a user logs a task for themselves (add_my_task), ALWAYS ask if it is for today or yesterday (or which date) and whether it is already done (and how many hours it took) or still open.
-- Tools that change something (assign_tasks, reply_email, reply_chat, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
+- When a user logs tasks for themselves (add_my_task): it supports 1 or multiple tasks (e.g. 5–6 tasks) in one call, and each task can have its own project, priority (do/quick/plan), due date, or hours. LISTEN CAREFULLY to what the user already said — NEVER re-ask for project, date, status, due date, or priority if they already mentioned it! Ask ONLY for what is missing: which project (if missing), whether it is for today/yesterday/another date (if missing), and whether they already finished it (plus hours) or are still working on it (if missing).
+- When a user asks to Check in or Check out ("اعمل تشيك ان" / "اعمل تشيك اوت"): use check_in_out (NOT reply_chat). It posts to PMO TEAM on Google Chat AND handles GIE HRM (auto-clocks on Mac/Windows, or opens employee.gie.xyz on Android/Web).
+- Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
@@ -913,24 +914,45 @@ const VTOOLS = {
   },
   add_my_task: {
     ok: vDoer,
-    d: { description: 'Add a task for the user themselves (today or an earlier day like yesterday if they forgot to log it, and optionally mark it already done with actual hours). Always ask if not specified: is it for today or yesterday, and is it already done or still open?', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, date: { type: 'STRING', description: 'YYYY-MM-DD when the task was assigned/worked (today or yesterday)' }, due: { type: 'STRING', description: 'YYYY-MM-DD due date' }, already_done: { type: 'BOOLEAN', description: 'True if the user already finished it' }, actual_hours: { type: 'NUMBER', description: 'How many hours it actually took when already_done is true' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'plan', 'quick'], description: 'do = urgent+important (عاجل ومهم), plan = important not urgent (مهم · غير عاجل), quick = urgent not important (عاجل · غير مهم)' }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['title', 'project'] } },
+    d: { description: 'Add 1 or multiple tasks (e.g. 1–6 tasks) for the user themselves (for today, yesterday, or another date; already done with actual hours, or still open). Listen carefully: do NOT re-ask for anything the user already stated! Only ask for missing info: project (if missing), date today/yesterday (if missing), and whether done or still open (if missing). Each task can have its own priority (do/quick/plan) and due date.', parameters: { type: 'OBJECT', properties: {
+      tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, date: { type: 'STRING', description: 'YYYY-MM-DD' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, already_done: { type: 'BOOLEAN' }, actual_hours: { type: 'NUMBER' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'] }, note: { type: 'STRING' } }, required: ['title'] } },
+      title: { type: 'STRING' }, project: { type: 'STRING' }, date: { type: 'STRING', description: 'Default YYYY-MM-DD for all tasks if not per-task' }, due: { type: 'STRING', description: 'Default YYYY-MM-DD due date' }, already_done: { type: 'BOOLEAN' }, actual_hours: { type: 'NUMBER' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'], description: 'do = عاجل ومهم, quick = عاجل · غير مهم, plan = مهم · غير عاجل' }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } } } },
     plan: async (a) => {
-      const pr = vProj(a.project); if (!pr) return { error: 'project_not_found' };
-      if (!vIsLeaf(pr)) return { ask: 'Which track?', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
-      if (!a.date) return { ask: 'التاسك دي بتاعت النهارده ولا إمبارح (أو يوم إيه)؟ وعايزني أسجلها إنها تمت ولا لسه مفتوحة؟', now_local: vNowLocal() };
-      if (a.already_done === undefined) return { ask: 'عايزني أسجلها إنها خلصت (Done) ولا لسه مفتوحة؟ ولو خلصت، أخدت كام ساعة؟' };
-      const z = S.data.settings.sizes; const custom = Number(a.hours) > 0; const hours = custom ? Math.round(Number(a.hours) * 4) / 4 : (z[a.size] || 3);
-      const taskDate = vYmd(a.date) || todayYmd();
-      const due = vYmd(a.due) || taskDate;
-      const actH = a.already_done ? (Number(a.actual_hours) > 0 ? Math.round(Number(a.actual_hours) * 4) / 4 : hours) : 0;
-      const t = { title: String(a.title || '').trim().slice(0, 200), hours, size: !custom && z[a.size] ? a.size : sizeFor(hours), taskDate, due, alreadyDone: !!a.already_done, actualHours: actH, priority: PRIO[a.priority] && a.priority !== 'later' ? a.priority : PRIO_OLD[a.priority] || '', desc: String(a.note || '').slice(0, 2000) };
-      if (!t.title) return { ask: 'What is the task called?' };
-      if (!t.priority) { const [r] = await mxClassify([{ title: t.title, desc: t.desc, due: t.due, hours: t.hours, project: projectLabel(pr.id) }]); t.priority = r.q; t.why = r.why; }
-      return { key: [pr.id, t.title, t.hours, t.taskDate, t.due, t.alreadyDone, t.actualHours, a.priority || ''].join('#'),
-        card: { title: t.alreadyDone ? '✓ Log finished task' : 'Add to my tasks', rows: [['Task', t.title], ['Project', projectLabel(pr.id)], ['Date', fmtDate(t.taskDate)], ['Due', fmtDate(t.due)], ['Time', r1(t.alreadyDone ? t.actualHours : t.hours) + ' h'], ['Status', t.alreadyDone ? '✓ Done' : 'Open'], ['Priority', PRIO[t.priority].ar + (t.why ? ' · ' + t.why : '')]].filter(Boolean) },
-        facts: { task: t.title, project: projectLabel(pr.id), date: t.taskDate, due: t.due, already_done: t.alreadyDone, hours: t.alreadyDone ? t.actualHours : t.hours, priority: PRIO[t.priority].ar, why: t.why || undefined }, data: { pr, t } };
+      const rawList = Array.isArray(a.tasks) && a.tasks.length ? a.tasks : (a.title ? [{ title: a.title, project: a.project, date: a.date, due: a.due, already_done: a.already_done, actual_hours: a.actual_hours, size: a.size, hours: a.hours, priority: a.priority, note: a.note }] : []);
+      if (!rawList.length) return { ask: 'إيه التاسكات اللي عايز تسجلها؟' };
+      const missingProj = rawList.some((x) => !(x.project || a.project));
+      if (missingProj) return { ask: 'التاسكات دي على مشروع إيه؟', projects: S.data.projects.map((p) => projectLabel(p.id)) };
+      const missingDate = rawList.some((x) => !(x.date || a.date));
+      if (missingDate) return { ask: 'التاسكات دي بتاعت النهارده ولا إمبارح (أو تاريخ إيه)؟', now_local: vNowLocal() };
+      const missingStatus = rawList.some((x) => x.already_done === undefined && a.already_done === undefined);
+      if (missingStatus) return { ask: 'التاسكات دي خلصت بالفعل (Done وبكام ساعة) ولا لسه هتشتغل عليها؟' };
+      const z = S.data.settings.sizes; const list = [];
+      for (const x of rawList) {
+        const pr = vProj(x.project || a.project); if (!pr) return { error: 'project_not_found', missing: x.project || a.project };
+        if (!vIsLeaf(pr)) return { ask: `أي تراك في ${pr.name}؟`, tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
+        const title = String(x.title || '').trim().slice(0, 200); if (!title) continue;
+        const hrsIn = Number(x.hours || a.hours); const szIn = x.size || a.size;
+        const hours = hrsIn > 0 ? Math.round(hrsIn * 4) / 4 : (z[szIn] || 3);
+        const taskDate = vYmd(x.date || a.date) || todayYmd();
+        const due = vYmd(x.due || a.due) || taskDate;
+        const doneFlag = x.already_done !== undefined ? !!x.already_done : !!a.already_done;
+        const ahIn = Number(x.actual_hours || a.actual_hours);
+        const actH = doneFlag ? (ahIn > 0 ? Math.round(ahIn * 4) / 4 : hours) : 0;
+        const pIn = x.priority || a.priority;
+        const priority = PRIO[pIn] && pIn !== 'later' ? pIn : PRIO_OLD[pIn] || 'plan';
+        list.push({ projectId: pr.id, projName: projectLabel(pr.id), title, hours, size: hrsIn <= 0 && z[szIn] ? szIn : sizeFor(hours), taskDate, due, alreadyDone: doneFlag, actualHours: actH, priority, desc: String(x.note || a.note || '').slice(0, 2000) });
+      }
+      if (!list.length) return { ask: 'إيه اسم التاسكات اللي عايز تسجلها؟' };
+      const rows = list.map((t, i) => [list.length > 1 ? `Task ${i + 1}` : 'Task', `${t.title} · ${t.projName} · ${PRIO[t.priority].ar} · ${r1(t.alreadyDone ? t.actualHours : t.hours)} h${t.alreadyDone ? ' ✓ Done' : ''} · Due ${fmtDate(t.due)}`]);
+      return { key: list.map((t) => [t.projectId, t.title, t.taskDate, t.due, t.alreadyDone, t.priority].join('#')).join('|'),
+        card: { title: `${list.length === 1 ? 'Add to my tasks' : `Add ${list.length} tasks`}`, rows },
+        facts: { count: list.length, tasks: list.map((t) => ({ title: t.title, project: t.projName, date: t.taskDate, due: t.due, done: t.alreadyDone, hours: t.alreadyDone ? t.actualHours : t.hours, priority: PRIO[t.priority].ar })) },
+        data: { list } };
     },
-    exec: async ({ pr, t }) => { await call('createTask', { projectId: pr.id, title: t.title, size: t.size, hours: t.hours, taskDate: t.taskDate, alreadyDone: t.alreadyDone, actualHours: t.actualHours || '', assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority }); render(); return { note: t.title + (t.alreadyDone ? ' (Done)' : '') }; }
+    exec: async ({ list }) => {
+      await call('createTasks', { list: list.map((t) => ({ projectId: t.projectId, title: t.title, size: t.size, hours: t.hours, taskDate: t.taskDate, alreadyDone: t.alreadyDone, actualHours: t.actualHours || '', assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority })) });
+      render(); return { note: `${list.length} task${list.length > 1 ? 's' : ''} added` };
+    }
   },
   update_my_task: {
     ok: vDoer,
@@ -1045,6 +1067,34 @@ const VTOOLS = {
       const title = (a.focus === 'mentions' ? 'Mentions · ' : 'Chat · ') + (spaces.length === 1 ? (spaces[0].title || 'Direct message') : 'all groups');
       return { title, count: msgs.length, hours,
         messages: msgs.slice(0, 30).map((m) => ({ space: m.space, from: m.mine ? 'You' : cleanName(m.from), when: new Date(m.time).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }), text: m.text, mentions_you: m.mentionsMe || undefined, thread: m.thread, space_id: m.spaceId })) };
+    }
+  },
+  check_in_out: {
+    ok: () => !!window.pulse.chatSend,
+    d: { description: 'Send daily Check in or Check out message to PMO TEAM on Google Chat AND clock in/out on GIE HRM (employee.gie.xyz automatically on Desktop, opens employee.gie.xyz on Android/Web).', parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['in', 'out'] }, message: { type: 'STRING', description: 'Optional custom message' }, confirmed: { type: 'BOOLEAN' } }, required: ['kind'] } },
+    plan: async (a) => {
+      const out = a.kind === 'out'; const word = out ? 'Check out' : 'Check in';
+      const st = ciState();
+      const text = String(a.message || '').trim() || (out && st.in ? String(st.in).replace(/^Check in:/i, 'Check out:') : ciMessage(word));
+      const hasHrm = !!(window.pulse && window.pulse.hrm);
+      return { key: [word, text.length].join('#'),
+        card: { title: (out ? '🌙 ' : '☀️ ') + word + ' · PMO TEAM', rows: [['Group', 'PMO TEAM (Google Chat)'], ['HRM', hasHrm ? 'Auto Clock ' + (out ? 'Out' : 'In') + ' on employee.gie.xyz' : 'Opens employee.gie.xyz to Clock ' + (out ? 'Out' : 'In')], ['Message', text.length > 350 ? text.slice(0, 350) + '…' : text]] },
+        facts: { action: word, group: 'PMO TEAM', hrm_auto: hasHrm },
+        data: { out, text, st, hasHrm } };
+    },
+    exec: async ({ out, text, st, hasHrm }) => {
+      const space = (S.data.settings && S.data.settings.chatSpace) || CHAT_SPACE;
+      await vWithChat(() => window.pulse.chatSend({ space, text }));
+      const now = new Date().toISOString();
+      ciSave(out ? Object.assign(st, { outAt: now, out: text }) : { in: text, inAt: now });
+      let hrm = hasHrm ? 'not_saved' : 'open_browser';
+      if (hasHrm) {
+        try { const hr = await window.pulse.hrm.clock(out ? 'out' : 'in'); if (hr && hr.ok) hrm = hr.already ? 'already' : 'clocked'; } catch (e) { hrm = 'failed'; }
+      } else {
+        try { window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener'); } catch (e) {}
+      }
+      render();
+      return { note: (out ? 'Checked out' : 'Checked in') + (hrm === 'clocked' ? ' + HRM clocked' : ''), hrm };
     }
   },
   reply_chat: {
@@ -1311,7 +1361,7 @@ async function vRun(name, args) {
   const plan = await T.plan(args || {});
   if (plan.error || plan.ask) return plan;
   const p = VO.pending;
-  if (args.confirmed === true && p && p.name === name && p.key === plan.key && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000) {
+  if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'check_in_out' || name === 'update_my_task')) {
     return vExec(p);
   }
   if (p && p.card.state === 'pending') p.card.state = 'replaced';

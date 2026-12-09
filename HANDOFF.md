@@ -356,3 +356,18 @@ All code edits below are **completed, verified** (`npm run check && node --check
   - Windows EXE: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.29/GIE-Pulse-Setup.exe`
   - Mac DMG: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.29/GIE-Pulse-mac.dmg`
   - Release page: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/tag/v0.9.29`
+
+---
+
+## 0.9.30 (9 Dec 2026 — Flexible Multi-Task Voice Logging & Voice Check-In/Out + HRM)
+- **Flexible Multi-Task `add_my_task` (`src/renderer/voice.js`):**
+  - Supports **1 or multiple tasks** (`tasks` array, e.g. 5–6 tasks) in a single voice command, where each task can have its own `project`, `priority` (`do`/`quick`/`plan`), `due` date, `date`, `already_done`, `actual_hours`, or `hours`.
+  - **Smart, non-repetitive questioning:** `vSystem()` and `add_my_task.plan` only ask for what is actually missing (project if missing, today/yesterday/date if missing, done vs still open if missing) and never re-ask for details already spoken.
+  - **Reliable confirmation (`vRun`):** `confirmed: true` executes the pending card reliably without failing on minor parameter differences, and all tasks are created in one `createTasks` batch.
+- **Voice `check_in_out` (`src/renderer/voice.js`):**
+  - Added dedicated `check_in_out` tool that posts the daily Check in / Check out message to **PMO TEAM** on Google Chat AND handles GIE HRM (`window.pulse.hrm.clock` automatically on Mac/Windows, and opens `https://employee.gie.xyz/app/dashboard` on Android/Web where mobile browsers block cross-origin background session control).
+- **Links (`v0.9.30`):**
+  - Web App / iPhone PWA: `https://ahmedemad-ui.github.io/GIE-Pulse/`
+  - Android APK: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.30/GIE-Pulse.apk`
+  - Windows EXE: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.30/GIE-Pulse-Setup.exe`
+  - Mac DMG: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.30/GIE-Pulse-mac.dmg`
