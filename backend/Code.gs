@@ -322,16 +322,29 @@ function settings_() {
 function getUser_(email, who) {
   const list = rows_('Users');
   let u = list.find((r) => String(r.email).toLowerCase() === email);
+  if (!u) {
+    const parts = String(email || '').toLowerCase().split('@');
+    if (parts.length === 2 && ALLOWED_DOMAINS.indexOf(parts[1]) >= 0) {
+      const matches = list.filter((r) => {
+        const rp = String(r.email || '').toLowerCase().split('@');
+        return rp.length === 2 && rp[0] === parts[0] && ALLOWED_DOMAINS.indexOf(rp[1]) >= 0;
+      });
+      if (matches.length) {
+        u = matches.find((r) => /superadmin|head|pm/.test(String(r.roles))) || matches.find((r) => /@gie\.xyz$/.test(String(r.email).toLowerCase())) || matches[0];
+      }
+    }
+  }
   if (!u) { // first sign-in: coordinator by default
     u = append_('Users', { email, name: who.name, roles: email === SUPER_ADMIN ? 'superadmin,pm,coordinator' : 'coordinator', bdShare: 0, photo: who.picture, lastSeen: '', hashtagsOff: false, active: true });
     u._row = sheet_('Users').getLastRow();
   } else if (who.picture && u.photo !== who.picture) {
     update_('Users', u._row, { photo: who.picture }); u.photo = who.picture;
   }
+  const canonEmail = String(u.email || email).toLowerCase();
   u.roleList = String(u.roles).split(',').map((s) => s.trim()).filter(String);
-  if (email === SUPER_ADMIN && u.roleList.indexOf('superadmin') < 0) u.roleList.push('superadmin');
+  if ((email === SUPER_ADMIN || canonEmail === SUPER_ADMIN) && u.roleList.indexOf('superadmin') < 0) u.roleList.push('superadmin');
   u.is = (r) => u.roleList.indexOf(r) >= 0 || (r !== 'superadmin' && u.roleList.indexOf('superadmin') >= 0);
-  u.email = email;
+  u.email = canonEmail;
   return u;
 }
 function myProjects_(user) {
@@ -1688,4 +1701,46 @@ function setupTeamFixes() {
   });
   Logger.log('setupTeamFixes completed');
   return 'ok';
+}
+function cleanupDuplicateDomainUsers() {
+  MEMO = {};
+  const users = rows_('Users');
+  const byLocal = {};
+  users.forEach((u) => {
+    const em = String(u.email || '').toLowerCase().trim();
+    const parts = em.split('@');
+    if (parts.length === 2 && ALLOWED_DOMAINS.indexOf(parts[1]) >= 0) {
+      (byLocal[parts[0]] = byLocal[parts[0]] || []).push(u);
+    }
+  });
+  const delRows = [];
+  const merged = [];
+  Object.keys(byLocal).forEach((loc) => {
+    const grp = byLocal[loc];
+    if (grp.length < 2) return;
+    const primary = grp.find((u) => /superadmin|head|pm/.test(String(u.roles))) || grp.find((u) => /@gie\.xyz$/.test(String(u.email).toLowerCase())) || grp[0];
+    const pEmail = String(primary.email).toLowerCase().trim();
+    grp.forEach((u) => {
+      if (u._row === primary._row) return;
+      const dEmail = String(u.email).toLowerCase().trim();
+      ['Tasks', 'Leaves', 'ExtraHours', 'BD', 'VoiceSamples', 'MeetingsLog', 'TimeRequests'].forEach((tab) => {
+        if (!sheet_(tab)) return;
+        rows_(tab).forEach((r) => {
+          const ch = {};
+          if (r.email && String(r.email).toLowerCase() === dEmail) ch.email = pEmail;
+          if (r.assignee && String(r.assignee).toLowerCase() === dEmail) ch.assignee = pEmail;
+          if (r.createdBy && String(r.createdBy).toLowerCase() === dEmail) ch.createdBy = pEmail;
+          if (Object.keys(ch).length) update_(tab, r._row, ch);
+        });
+      });
+      delRows.push(u._row);
+      merged.push(dEmail + ' -> ' + pEmail);
+    });
+  });
+  if (delRows.length) {
+    const sh = sheet_('Users');
+    delRows.sort((a, b) => b - a).forEach((row) => sh.deleteRow(row));
+  }
+  Logger.log('cleanupDuplicateDomainUsers: ' + (merged.length ? merged.join(', ') : 'none'));
+  return merged;
 }
