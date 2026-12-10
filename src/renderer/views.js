@@ -126,6 +126,7 @@ function renderProject() {
           <span class="mono" style="font-size:13px;font-weight:600">${r1(impactUnits(t))} IU · ${r1(t.actualHours || t.hours)} h</span>
           ${stPill(t)}
           ${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" title="Edit">✏️</button>` : ''}
+          ${canEdit(t) || has('admin') ? `<button type="button" class="btn link editbtn" data-del="${esc(t.id)}" title="Delete task · امسح التاسك">🗑️</button>` : ''}
         </div>
       </div>`).join('')}</div>` : '<p class="muted" style="margin:4px 0 0">No tasks in this view.</p>'}
     </section>
@@ -146,6 +147,7 @@ function renderProject() {
   $('#view').querySelectorAll('[data-ptf]').forEach((b) => (b.onclick = () => { S.ptFilter = b.dataset.ptf; render(); }));
   const ptw = $('#ptWho'); if (ptw) ptw.onchange = () => { S.ptWho = ptw.value; render(); };
   $('#view').querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => openEditTask(b.dataset.edit)));
+  $('#view').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => deleteTaskAsk(b.dataset.del)));
   wirePeople($('#view'));
   $('#view').querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => {
     if (b.dataset.dec === 'edit') {
@@ -567,4 +569,23 @@ function renderPerson() {
         ${list(done.slice().sort((a, b) => String(b.doneAt).localeCompare(String(a.doneAt))).slice(0, 12), (x) => trow(x, `<b class="mono">${r1(x.actualHours || x.hours)} h</b>`), 'No finished tasks in the last 4 weeks.')}
       </section>
     </div>`;
+}
+
+// Remove a task for good (the PM of its project, whoever made it, or the super admin). Asks once, then it leaves every list and the load.
+function deleteTaskAsk(id) {
+  const t = (S.data.managedTasks || []).concat(S.data.myTasks || []).find((x) => x.id === id); if (!t) return;
+  const who = cleanName((userBy(t.assignee) || {}).name || t.assignee);
+  modal(`<h2>Delete this task?</h2>
+    <p style="margin:6px 0 2px"><b dir="auto">${esc(t.title)}</b></p>
+    <p class="muted" style="margin:0 0 14px">${esc(who)} · ${esc(projectLabel(t.projectId))}${t.status === 'done' ? ' · its hours leave the load' : ''}</p>
+    <p class="muted" dir="rtl" style="margin:0 0 16px">التاسك هتختفي من القوايم ومن الـ load (بتفضل في الشيت كتاريخ).</p>
+    <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn" type="button" data-close>Keep it · لأ</button><button class="btn dark" type="button" id="delGo">Delete · امسح</button></div>`, (dlg, close) => {
+    dlg.querySelector('#delGo').onclick = async () => {
+      close();
+      const keep = { managed: S.data.managedTasks, my: S.data.myTasks };
+      S.data.managedTasks = (S.data.managedTasks || []).filter((x) => x.id !== id); S.data.myTasks = (S.data.myTasks || []).filter((x) => x.id !== id); render();
+      try { await api('setTaskStatus', { taskId: id, status: 'canceled_forever', reason: 'Deleted from the list' }); toast('Task deleted · اتمسحت'); S.dashStale = true; if (typeof loadDash === 'function') loadDash().catch(() => {}); }
+      catch (e) { S.data.managedTasks = keep.managed; S.data.myTasks = keep.my; render(); toast('Could not delete: ' + String((e && e.message) || e)); }
+    };
+  });
 }

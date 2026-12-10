@@ -436,3 +436,6 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 ## Voice: fixed clear questions + delete finds new tasks (10 Dec 2026, web)
 - Task questions come from the app as `say_exactly` (`V_ASK`), one at a time, same words every time: start (today, or an old task you forgot?) → finished + hours (old only) → deadline → hours (usual value offered) → priority with the 3 choices explained, the suggested one named. Same for assign (deadline → hours → priority).
 - `delete_task` now sees tasks made in this session (`VO.recent`, before lists refresh), matches by words ("إرسال إيميل للشركاء" finds "إيميل للشركاء عن المنتج الجديد"), "آخر تاسك" = the last one made, and offers candidates when nothing matches. Prompt: delete words never go to my_inbox; "سامعني؟" during a save gets an instant answer.
+
+## Delete team tasks from the list (10 Dec 2026)
+- My project task list: 🗑️ on each task for its PM, its creator, or the super admin → confirm modal → `setTaskStatus canceled_forever` (backend already allows managers/head/superadmin). Removed locally at once, rolls back on error. `deleteTaskAsk()` in views.js.
