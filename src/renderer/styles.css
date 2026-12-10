@@ -985,3 +985,33 @@ body.pj-fanni .pjlogo{height:66px;margin:-8px 0}
 @keyframes ciRing{0%{transform:scale(.96);opacity:1}100%{transform:scale(1.18);opacity:0}}
 @keyframes ciPop{from{opacity:0;transform:translateY(10px) scale(.96)}}
 @media (prefers-reduced-motion:reduce){.cihole::after,.citip,.cispot{animation:none}}
+
+
+/* ---------- 0.9.32 design fixes (see DESIGN.md) ---------- */
+/* room under the last card so the voice bar / Pulse bubble never sit on top of content */
+.content{padding-bottom:180px}
+/* cheers sit top-right under the header, away from the voice bar and the Pulse bubble (bottom-left) */
+.cheer{top:84px;bottom:auto}
+/* "Developed by" lives on the sign-in page and next to the version, not in the busy header corner */
+.who .dev{display:none}
+/* 8 tabs: scroll sideways instead of breaking the line on narrow windows */
+.nav{max-width:calc(100vw - 32px);overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
+.nav button{flex:none}
+/* the heartbeat line stays a background texture, never fighting the title */
+.band .ecg{opacity:.28}
+.access{background:#15170F}
+/* project themes: the scene keeps its drawn size even when the band is tall (web/PWA band is taller than desktop) */
+.pjscene svg{top:auto;bottom:0;height:min(100%,400px)}
+/* project switcher always readable over the scene */
+body.pj .projnav .seg{background:rgba(8,12,16,.42);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12)}
+body.pj .projnav .seg button{color:rgba(255,255,255,.82)}
+body.pj .projnav .seg button.on{background:var(--accent);color:var(--accent-ink)}
+body.pj-light .projnav .seg{background:rgba(255,255,255,.88);border-color:rgba(11,26,39,.12);box-shadow:0 8px 24px -14px rgba(11,26,39,.35)}
+body.pj-light .projnav .seg button{color:#33414F}
+body.pj-light .projnav .seg button.on{color:var(--accent-ink)}
+.seg .pjdot{box-shadow:0 0 0 1.5px rgba(255,255,255,.9)}
+/* light themes: header controls in dark ink */
+body.pj-light .va select{background:rgba(11,26,39,.05);color:#0B1A27;border-color:rgba(11,26,39,.18)}
+body.pj-light .bellbtn{background:rgba(11,26,39,.05);color:#0B1A27;border-color:rgba(11,26,39,.18)}
+body.pj-light .appver{color:#5B6773}
+body.pj-light #backBtn,body.pj-light .backbtn{color:#0B1A27;border-color:rgba(11,26,39,.2)}

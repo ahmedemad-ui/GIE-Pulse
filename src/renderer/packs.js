@@ -215,7 +215,7 @@ function startCheers() {
   let pos = Number(localStorage.getItem('gp_cheer_pos') || 0) % CHEERS.length;
   const show = () => {
     // busy (a popup is open or the window is hidden)? try again in 15 s instead of skipping a whole round
-    if (document.hidden || String($('#modalRoot').innerHTML).trim() || document.querySelector('.guard')) { clearTimeout(S.cheerRetry); S.cheerRetry = setTimeout(show, 15000); return; }
+    if (document.hidden || String($('#modalRoot').innerHTML).trim() || document.querySelector('.guard, #vNudge, .cispot')) { clearTimeout(S.cheerRetry); S.cheerRetry = setTimeout(show, 15000); return; }
     const [en, ar] = CHEERS[order[pos]]; pos = (pos + 1) % CHEERS.length;
     if (pos === 0) order = order.sort(() => Math.random() - 0.5);
     try { localStorage.setItem('gp_cheer_order', JSON.stringify(order)); localStorage.setItem('gp_cheer_pos', String(pos)); } catch (e) { /* ignore */ }
@@ -299,7 +299,13 @@ function ciMessage(word) {
     .map((e) => new Date(e.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' – ' + (e.title || 'Meeting'));
   const parts = [word + ':'];
   Object.keys(groups).forEach((k) => parts.push(k + ':\n\n' + groups[k].map((x) => '* ' + x).join('\n')));
-  ciRecentProjects(7).filter((k) => !groups[k]).forEach((k) => parts.push(k + ':'));
+  let recent = ciRecentProjects(7);
+  // nothing in the last 7 days (e.g. a PM who only assigns): use the projects they manage, so the check in still names their work
+  if (!recent.length && !Object.keys(groups).length) {
+    const mine = (S.data.managedProjectIds || []).map(String); const all = S.data.projects || [];
+    recent = all.filter((p) => mine.includes(String(p.id)) && !all.some((c) => String(c.parent) === String(p.id))).map((p) => projectLabel(p.id));
+  }
+  recent.filter((k) => !groups[k]).forEach((k) => parts.push(k + ':'));
   if (meets.length) parts.push('Meetings:\n\n' + meets.map((x) => '* ' + x).join('\n'));
   if (parts.length === 1) parts.push('* ');
   return parts[0] + '\n' + parts.slice(1).join('\n\n');
