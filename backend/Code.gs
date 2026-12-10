@@ -609,7 +609,7 @@ const ACTIONS = {
       update_('Tasks', t._row, { status: 'longer', actualHours: t.hours, reason: p.reason, note: p.note || '', doneAt: now.toISOString(), week: weekStart_(now, s) });
       append_('TimeRequests', { id: uid_(), taskId: t.id, requester: user.email, kind: 'longer', fromHours: t.hours, toHours: to, reason: p.reason, note: p.note || '', status: 'pending', createdAt: now.toISOString() });
     } else if (p.status === 'notdone' || p.status === 'canceled_forever') {
-      update_('Tasks', t._row, { status: p.status, reason: p.reason || '', note: p.note || '', doneAt: p.status === 'canceled_forever' ? now.toISOString() : '', week: '' });
+      update_('Tasks', t._row, { status: p.status, reason: p.reason || '', note: p.note || '', doneAt: (p.status === 'canceled_forever' || p.status === 'notdone') ? now.toISOString() : '', week: '' });
       try { syncDailyOvertime_(String(t.assignee).toLowerCase(), workDay); } catch (e) {}
     } else if (p.status === 'open') {
       update_('Tasks', t._row, { status: 'open', reason: '', note: '', week: '', doneAt: '' });

@@ -444,3 +444,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Root fix for empty project names in the group: the Check in / out dialog is no longer a free textarea. Each project is a block (tasks + typed lines with checkboxes, "+ add" field, "+ Another project"); `ciModel()` builds the blocks (today's tasks, recent or managed projects as empty blocks, meetings), `ciBuild()` writes the message from checked lines only — an empty project never goes out, same format for everyone. Live preview under it. Send is disabled until there is at least one line.
 - Check out = morning text parsed back (`ciParse`) + new/done tasks. "✎ Edit as text" still allows free text (cleaned with `ciDropEmpty` on send). Voice check_in_out uses the same builder and asks «بتشتغل على إيه النهارده؟» when nothing is written.
 - Also on My project: 🗑️ delete team tasks (PM / creator / super admin).
+
+## Check in back to the simple text box + clear rules (10 Dec 2026 · backend Version 29)
+- Ahmed rejected the block composer: the dialog is the old editable text again.
+- Rules (`ciGroups`/`ciMessage`): **open** tasks appear every day until closed; **done** and **canceled** appear only on the day they were closed (canceled now stamps `doneAt` in `setTaskStatus` + locally). Only projects with tasks are written — no recent/managed project names any more.
+- No tasks at all → `Check in:\nReady and available` (`CI_FREE`), and the dialog shows a notice with "+ Add my task". Check out same rule; morning "Ready and available" is replaced if tasks were added later.
+- On send `ciDropEmpty()` removes any project name with nothing under it. Voice check_in_out uses the same text and says it will go as Ready and available.

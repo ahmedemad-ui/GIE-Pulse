@@ -1361,13 +1361,12 @@ const VTOOLS = {
     plan: async (a) => {
       const out = a.kind === 'out'; const word = out ? 'Check out' : 'Check in';
       const st = ciState();
-      // built the same way as the button: only projects with something written go out
-      const text = String(a.message || '').trim() ? ciDropEmpty(String(a.message).trim()) : ciBuild(ciModel(word, out && st.in ? st.in : ''));
-      if (!text || text.split('\n').filter((l) => l.trim()).length < 2) return { say_exactly: 'قولّي بتشتغل على إيه النهارده، وعلى أنهي مشروع؟', then: 'Call check_in_out again with message = "' + word + ':\nProject:\n\n* item" lines built from what they said.' };
+      const text = ciDropEmpty(String(a.message || '').trim() || (out && st.in ? String(st.in).replace(/^Check in:/i, 'Check out:') : ciMessage(word)));
+      const free = text.trim().endsWith(CI_FREE) && ciNoTasks();
       const hasHrm = !!(window.pulse && window.pulse.hrm);
       return { key: [word, text.length].join('#'),
         card: { title: (out ? '🌙 ' : '☀️ ') + word + ' · PMO TEAM', rows: [['Group', 'PMO TEAM (Google Chat)'], ['HRM', hasHrm ? 'Auto Clock ' + (out ? 'Out' : 'In') + ' on employee.gie.xyz' : 'Opens employee.gie.xyz to Clock ' + (out ? 'Out' : 'In')], ['Message', text.length > 350 ? text.slice(0, 350) + '…' : text]] },
-        facts: { action: word, group: 'PMO TEAM', hrm_auto: hasHrm },
+        facts: { action: word, group: 'PMO TEAM', hrm_auto: hasHrm, no_tasks: free || undefined }, say: free ? 'قول: «مفيش تاسكات متسجلة ليك النهارده، فالرسالة هتتبعت Ready and available. أبعتها كده؟»' : undefined,
         data: { out, text, st, hasHrm } };
     },
     exec: async ({ out, text, st, hasHrm }) => {

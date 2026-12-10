@@ -619,7 +619,7 @@ async function taskAction(id, act) {
     // what a task adds to this week's load: done → the hours it took, open → its planned hours, canceled → nothing
     const counts = (x) => (x.status === 'done' || x.status === 'longer' ? Number(x.actualHours || x.hours) || 0 : x.status === 'open' ? Number(x.hours) || 0 : 0);
     const prevH = counts(t);
-    Object.assign(t, local);
+    Object.assign(t, local); if (local.status === 'notdone' && !t.doneAt) t.doneAt = new Date().toISOString();
     const sum = S.data.mySummary; const dh = counts(t) - prevH;
     if (dh && sum) { sum.total = r1(sum.total + dh); sum.pct = sum.capacity ? Math.round(sum.total / sum.capacity * 100) : 0; }
   }
