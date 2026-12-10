@@ -396,9 +396,12 @@ function summary_(email, week, ctx) {
   const event = eventDays * (Number(s.eventHoursPerDay) || 10);
   const byProject = {};
   let tasks = 0; let planned = 0;
-  // open tasks count too (Dec 2026): a task on someone's plate is load the moment it exists, in the week it is due
-  // (no due date → the week it was set for / created; overdue and still open → this week). Done hours replace it when ticked.
+  // open tasks count too (Dec 2026): an open task is spread over the work days from today (or its start date) to its due date,
+  // so a task due next Monday weighs on this week and next week. Overdue / no due date → all of it this week.
+  // Done hours replace it when ticked.
   const curWeek = ctx._curWeek || (ctx._curWeek = weekStart_(new Date(), s));
+  const today = ctx._today || (ctx._today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd'));
+  const isYmd = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
   ctx.tasks.forEach((t) => {
     if (String(t.assignee).toLowerCase() !== email) return;
     if (t.status === 'done' || t.status === 'longer') {
@@ -406,11 +409,15 @@ function summary_(email, week, ctx) {
       const h = Number(t.actualHours || t.hours) || 0; tasks += h;
       byProject[t.projectId] = (byProject[t.projectId] || 0) + h;
     } else if (t.status === 'open') {
-      const d = /^\d{4}-\d{2}-\d{2}$/.test(String(t.due || '')) ? String(t.due) : /^\d{4}-\d{2}-\d{2}$/.test(String(t.taskDate || '')) ? String(t.taskDate) : String(t.createdAt || '').slice(0, 10);
-      let w = /^\d{4}-\d{2}-\d{2}$/.test(d) ? weekStart_(new Date(d + 'T12:00:00'), s) : curWeek;
-      if (w < curWeek) w = curWeek;
-      if (w !== week) return;
-      const h = Number(t.hours) || 0; planned += h;
+      const full = Number(t.hours) || 0; if (!full) return;
+      const start = isYmd(t.taskDate) && String(t.taskDate) > today ? String(t.taskDate) : today;
+      const end = isYmd(t.due) && String(t.due) > start ? String(t.due) : start;
+      const n = countWorkDays_(start, end);
+      let h;
+      if (!n) h = weekStart_(new Date(end + 'T12:00:00'), s) === week ? full : 0; // only weekend days: it sits in the due week
+      else h = full * workDaysIn_(start, end, week) / n;
+      if (!h) return;
+      planned += h;
       byProject[t.projectId] = (byProject[t.projectId] || 0) + h;
     }
   });

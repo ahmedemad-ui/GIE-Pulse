@@ -429,3 +429,6 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Echo detection only hides the line now (the old system note made Pulse talk again → repeats).
 - Prompt: never say the same thing twice; fillers only for slow lookups; next-step offers only when useful.
 - Tasks (assign + add_my_task): box is never asked blank — `vSuggestPrio()` (usual box for this task, else due today/tomorrow → عاجل ومهم, else مهم مش عاجل) goes on the card and Pulse says it with the 3 choices. Usual hours fill in from history. add_my_task: no date → today, not said done → open. Only due date (or unknown hours) is asked, in one question → card comes 2–3 turns sooner.
+
+## Open tasks spread to their due date (10 Dec 2026 · backend Version 28)
+- Ahmed: a task due next Monday must weigh on this week AND next week. `summary_()` now spreads an open task's hours evenly over the work days (Sun–Thu) from today (or its later start date) to its due date; each week gets its share. Overdue / no due → all today (this week). Done replaces it with actual hours in its work week.
