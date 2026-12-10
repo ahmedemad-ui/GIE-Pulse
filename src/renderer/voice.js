@@ -654,7 +654,7 @@ BE SMART WITH TASKS
 - When details are missing the app may return "usual" values for that kind of task: propose them in one question («عادةً بتاخد تلات ساعات ومهم مش عاجل، أمشيها كده؟ وميعادها إمتى؟»). One question, not three.
 - Remember this conversation: "زيها بالظبط بس لعلي"، "نفس التاسك اللي فاتت بس يوم الأحد"، "وكمان لزياد" → reuse the details from the last task you handled and change only what they said.
 - After a save the result tells you the real load: say it ("اتسجلت، وحجاج بقى ٢١٪ الأسبوع ده") and warn if anyone is over 100%. Then offer one next step, e.g. «أفكّرك بيها قبل ميعادها بيوم؟» → set_reminder at the day before the due date, 9:00 Cairo, text = the task.
-- "الغي آخر حاجة"، "رجّع اللي عملته"، "امسح التاسك دي" (right after creating it) → undo_last.
+- "الغي آخر حاجة"، "رجّع اللي عملته" (right after creating it) → undo_last. "امسح / شيل تاسك كذا" (any older task, theirs or on a project they manage) → delete_task with the title (and the person if they said it).
 - "إيه اللي متأخر؟"، "مين مخلصش حاجة من يومين؟"، "إيه اللي واقف في سي بيرش؟" → overdue_tasks (project optional). "مين فاضي؟" → who_has_room. Answer in 2–3 short lines: the worst first, then offer to move or follow up.
 
 OPENERS AND SUMMARIES
@@ -860,6 +860,29 @@ const VTOOLS = {
       for (const id of u.ids) await call('setTaskStatus', { taskId: id, status: 'canceled_forever', reason: 'Undone by voice' });
       VO.undo = null; S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
       return { note: `${u.ids.length} removed`, removed: u.titles };
+    }
+  },
+  delete_task: {
+    ok: vDoer,
+    d: { description: 'Remove a task for good from the app ("امسح تاسك متابعة الرعاة بتاعة حجاج"، "شيل التاسك دي"): the user\'s own task, or any task on a project they manage. It disappears from lists and load (kept in the sheet as history). Shows a card first.', parameters: { type: 'OBJECT', properties: {
+      task: { type: 'STRING', description: 'Task title or part of it' }, person: { type: 'STRING', description: 'Whose task, if it helps find it' }, project: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['task'] } },
+    plan: async (a) => {
+      const me = S.data.me.email; const mine = (S.data.managedProjectIds || []).map(String);
+      const pool = (S.data.myTasks || []).concat(S.data.managedTasks || []).filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i && t.status !== 'canceled_forever' && t.status !== 'dropped')
+        .filter((t) => String(t.assignee).toLowerCase() === me || String(t.createdBy).toLowerCase() === me || mine.includes(String(t.projectId)));
+      const who = a.person ? vEmail(a.person) : ''; const pr = a.project ? vProj(a.project) : null; const q = vNorm(a.task);
+      let hits = pool.filter((t) => (!who || String(t.assignee).toLowerCase() === who) && (!pr || String(t.projectId) === String(pr.id)));
+      const exact = hits.filter((t) => vNorm(t.title) === q); hits = exact.length ? exact : hits.filter((t) => vNorm(t.title).includes(q) || q.includes(vNorm(t.title)));
+      if (!hits.length) return { error: 'task_not_found', say: 'مش لاقي تاسك بالاسم ده في تاسكاتك أو مشاريعك.' };
+      if (hits.length > 1) return { ask: 'More than one task matches — ask which one (person / project / due).', matches: hits.slice(0, 6).map((t) => ({ task: t.title, person: cleanName(userBy(t.assignee).name), project: projectLabel(t.projectId), due: t.due || null, status: t.status })) };
+      const t = hits[0]; const person = cleanName(userBy(t.assignee).name);
+      return { key: 'del#' + t.id, card: { title: 'Remove task', warn: t.status === 'done' ? 'التاسك دي متعلّم عليها Done — ساعاتها هتتشال من الـ load.' : '', rows: [['Task', t.title], ['Person', person], ['Project', projectLabel(t.projectId)], t.due ? ['Due', fmtDate(t.due)] : null].filter(Boolean) },
+        facts: { task: t.title, person, project: projectLabel(t.projectId), status: t.status }, data: { t } };
+    },
+    exec: async ({ t }) => {
+      await call('setTaskStatus', { taskId: t.id, status: 'canceled_forever', reason: 'Removed by voice' });
+      S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
+      return { note: 'removed', removed: t.title };
     }
   },
   overdue_tasks: {
@@ -1543,7 +1566,7 @@ function vDecls() {
 }
 
 // Things that write to the sheet are saved only when the person presses Confirm on the card (they can fix fields there first).
-const VBUTTON_ONLY = /* cards that run exactly as shown (with edits) on a spoken yes */ ['undo_last', 'assign_tasks', 'add_my_task', 'update_my_task', 'request_leave', 'log_extra_hours', 'decide_request'];
+const VBUTTON_ONLY = /* cards that run exactly as shown (with edits) on a spoken yes */ ['undo_last', 'delete_task', 'assign_tasks', 'add_my_task', 'update_my_task', 'request_leave', 'log_extra_hours', 'decide_request'];
 async function vRun(name, args) {
   const T = VTOOLS[name];
   if (!T || !T.ok()) return { error: 'not_available_for_this_user' };

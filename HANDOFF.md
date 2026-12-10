@@ -410,3 +410,4 @@ All code edits below are **completed, verified** (`npm run check && node --check
 - **undo_last**: takes back the tasks Pulse just created (`VO.undo` via `vRemember`, status `canceled_forever`), card + spoken yes.
 - **overdue_tasks**: late open tasks on my projects (days late) + people with open work and nothing finished for N days; list viz.
 - Prompt section "BE SMART WITH TASKS": session memory ("زيها بس لعلي"), one question with usual values, say the result after save, offer a reminder the day before the due (set_reminder).
+- **delete_task** (same day): "امسح تاسك كذا بتاعة فلان" removes any task the user owns/created or that sits on a project they manage (`setTaskStatus` → `canceled_forever`, kept in the sheet). Finds by title (+ person/project), asks when several match, warns when the task is Done (its hours leave the load). Card + spoken yes.
