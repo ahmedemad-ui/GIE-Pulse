@@ -1018,3 +1018,23 @@ body.pj-light #backBtn,body.pj-light .backbtn{color:#0B1A27;border-color:rgba(11
 /* spotlight arrow follows the side the tip opens on; cheers never sit over a form */
 .citip.start::before{inset-inline-end:auto;inset-inline-start:28px}
 body:has(#modalRoot > *) .cheer,body:has(.cispot) .cheer{display:none}
+
+/* ---------- Pulse Voice 0.9.32: capsule mic, editable task cards ---------- */
+.vpmic .vpbeat{stroke-dasharray:60;stroke-dashoffset:0}
+.vbtn.live .vpmic .vpbeat,.vdock[data-state=listening] #vMic .vpbeat{animation:vpBeat 1.1s linear infinite}
+.vdock[data-state=speaking] #vMic .vpbeat{animation:vpBeat .7s linear infinite;color:#F5C85F}
+@keyframes vpBeat{from{stroke-dashoffset:60}to{stroke-dashoffset:0}}
+.vbtn-ic .vpmic{display:block}
+.vedit{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;padding:10px 0 4px;border-top:1px solid #E4E1D8;margin-top:6px}
+.vedit:first-of-type{border-top:0}
+.vedit .vet{grid-column:1/-1;font-weight:600;font-size:14px;border:1px solid #DAD7CE;border-radius:9px;padding:7px 9px;background:#fff;color:#14201E}
+.vedit label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:#6E7874;font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.vedit label input{font:500 13px var(--num);border:1px solid #DAD7CE;border-radius:9px;padding:6px 8px;background:#fff;color:#14201E;min-width:0}
+.vedit label input.need{border-color:#E0533D;background:#FFF4F1}
+.vedit .vprio{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.vedit .vprio button{flex:1;border:1px solid #DAD7CE;background:#fff;border-radius:999px;padding:6px 8px;font-size:12.5px;color:#3F4B48;font-family:var(--ar)}
+.vedit .vprio button.on{border-color:var(--pc);color:var(--pc);background:#fff;box-shadow:inset 0 0 0 1px var(--pc);font-weight:700}
+.vedit input,.vedit button{box-sizing:border-box;width:100%;max-width:100%}
+.vedit .vprio button{width:auto}
+.vbtn-ic .vpmic{width:26px;height:26px}
+.vedit .vproj{grid-column:1/-1;font-size:12px;color:#6E7874;margin-top:-2px}

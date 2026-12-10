@@ -13,7 +13,7 @@ const VSTATE = {
   connecting: ['Connecting', 'ثانية واحدة…'],
   listening: ['Listening', 'سامعك، اتكلم براحتك'],
   thinking: ['Thinking', 'بشوف الأرقام…'],
-  speaking: ['Speaking', 'بتكلم — قاطعني عادي'],
+  speaking: ['Speaking', 'بتكلم — دوس المايك لو عايز تقاطعني'],
   ended: ['Paused', 'وقفت عشان الهدوء — دوس المايك وكمّل'],
   error: ['Not connected', '']
 };
@@ -31,7 +31,7 @@ function voiceButton() {
   b.id = 'vBtn'; b.className = 'vbtn'; b.type = 'button';
   b.setAttribute('aria-label', 'Pulse Voice — talk to GIE Pulse');
   b.title = 'Pulse Voice · Ctrl/⌘ + Shift + Space';
-  b.innerHTML = `<b class="vbtn-ic">${vMicIcon(19)}</b><span class="vbtn-t"><span>Talk to Pulse</span><i class="vbtn-ar" dir="rtl">كلّمني</i></span>`;
+  b.innerHTML = `<b class="vbtn-ic">${vPulseMic(24)}</b><span class="vbtn-t"><span>Talk to Pulse</span><i class="vbtn-ar" dir="rtl">كلّمني</i></span>`;
   b.onclick = () => (VO.open ? vClose() : vOpen());
   b.onmouseenter = b.onfocus = b.ontouchstart = vPrefetch;
   const dock = pulseDockEl();
@@ -40,6 +40,8 @@ function voiceButton() {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'Space') { e.preventDefault(); if (VO.open) vClose(); else vOpen(); }
   });
 }
+// The Pulse capsule: the app's own mark as the mic — a capsule with a heartbeat running through it (animated while live).
+const vPulseMic = (s) => `<svg class="vpmic" width="${s}" height="${s}" viewBox="0 0 32 32" aria-hidden="true"><rect x="11" y="2.5" width="10" height="19" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path class="vpfill" d="M11 15 H21 V16.5 a5 5 0 0 1 -10 0 Z" fill="currentColor"/><path class="vpbeat" d="M1.5 12 H9 L11 12 L12.6 6.5 L15 17.5 L17 9.5 L18.4 12 H30.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 21.5 V26.5 M11.5 28.5 H20.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 const vMicIcon = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const vMuteIcon = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M4 3l16 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 
@@ -76,6 +78,7 @@ function vOpen(intent) {
     $('#vX').onclick = vClose;
     $('#vMic').onclick = () => {
       if (!VO.ready && VO.state !== 'connecting') return vStart();
+      if (VO.sources.length) { vStopOut(); VO.muted = false; vState('listening'); return; } // tap while Pulse talks = interrupt and talk
       VO.muted = !VO.muted; vMicBtn(); vState(VO.state);
     };
     $('#vAtt').onclick = () => $('#vFile').click();
@@ -170,7 +173,7 @@ function vState(st, note) {
 function vMicBtn() {
   const b = $('#vMic'); if (!b) return;
   const live = VO.ready;
-  b.innerHTML = live && VO.muted ? vMuteIcon(20) : vMicIcon(20);
+  b.innerHTML = live && VO.muted ? vMuteIcon(20) : vPulseMic(24);
   b.classList.toggle('hot', live && !VO.muted);
   b.classList.toggle('muted', live && VO.muted);
   b.setAttribute('aria-label', !live ? 'Start talking' : VO.muted ? 'Unmute microphone' : 'Mute microphone');
@@ -212,12 +215,15 @@ function vHints() {
 }
 function vRenderNow() {
   const el = $('#vLog'); if (!el) return;
+  // someone is typing in a card field: don't redraw under their cursor; draw again when they leave it
+  const fx = document.activeElement; if (fx && el.contains(fx) && fx.matches('.vedit input')) { fx.onblur = () => vRender(); return; }
   const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   el.innerHTML = VO.lines.length ? VO.lines.map(vLineHtml).join('') : vHints();
   el.querySelectorAll('[data-vq]').forEach((b) => (b.onclick = () => vTyped(b.dataset.vq)));
   el.querySelectorAll('[data-vok]').forEach((b) => (b.onclick = () => vCardClick(b.dataset.vok, true)));
   el.querySelectorAll('[data-vno]').forEach((b) => (b.onclick = () => vCardClick(b.dataset.vno, false)));
   el.querySelectorAll('[data-valt]').forEach((b) => (b.onclick = () => vTyped('خليها لـ' + b.dataset.valt + ' بدل كده')));
+  vEditBind(el);
   if (near || VO.lines.length < 3) el.scrollTop = el.scrollHeight;
 }
 function vLineHtml(l) {
@@ -232,11 +238,35 @@ function vLineHtml(l) {
   if (l.who === 'me' && (VFOREIGN.test(t) || !/[\u0600-\u06FF]/.test(t))) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
   return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>`;
 }
+// Task cards are small forms: the voice fills them, the person fixes anything by tap, then presses تمام.
+function vEditHtml(c) {
+  const head = (c.rows || []).filter((r) => /^(Project|Voice note|Load)$/.test(r[0]));
+  return `${head.length ? `<dl>${head.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join('')}</dl>` : ''}
+    ${c.edit.map((t, i) => `<div class="vedit" data-vc="${c.id}">
+      <input class="vet" data-vf="${i}|title" value="${esc(t.title)}" dir="auto" aria-label="Task">
+      ${t.projName ? `<span class="vproj">${esc(t.projName)}${t.alreadyDone ? ' · ✓ Done' : ''}</span>` : ''}
+      ${c.editKind === 'mine' ? `<label><span>Date</span><input type="date" data-vf="${i}|taskDate" value="${esc(t.taskDate || '')}"></label>` : ''}
+      <label><span>Due</span><input type="date" data-vf="${i}|due" value="${esc(t.due || '')}" class="${t.due ? '' : 'need'}"></label>
+      <label><span>${c.editKind === 'mine' && t.alreadyDone ? 'Took' : 'Hours'}</span><input type="number" min="0.25" step="0.25" data-vf="${i}|${c.editKind === 'mine' && t.alreadyDone ? 'actualHours' : 'hours'}" value="${esc(c.editKind === 'mine' && t.alreadyDone ? t.actualHours : t.hours)}"></label>
+      <div class="vprio">${['do', 'quick', 'plan'].map((k) => `<button type="button" data-vp="${i}|${k}" class="${t.priority === k ? 'on' : ''}" style="--pc:${PRIO[k].c}" dir="rtl">${esc(PRIO[k].ar)}</button>`).join('')}</div>
+    </div>`).join('')}`;
+}
+function vEditBind(root) {
+  root.querySelectorAll('.vedit').forEach((box) => {
+    const p = VO.pending; if (!p || p.card.id !== box.dataset.vc || !p.card.edit) return;
+    box.querySelectorAll('[data-vf]').forEach((inp) => { inp.onchange = inp.oninput = () => {
+      const [i, f] = inp.dataset.vf.split('|'); const t = p.card.edit[Number(i)]; if (!t) return;
+      if (f === 'hours' || f === 'actualHours') { const h = Math.max(0.25, Math.round(Number(inp.value) * 4) / 4 || 0.25); t[f] = h; if (f === 'hours') t.size = sizeFor(h); }
+      else t[f] = inp.value; inp.classList.toggle('need', f === 'due' && !inp.value);
+    }; });
+    box.querySelectorAll('[data-vp]').forEach((b) => { b.onclick = () => { const [i, k] = b.dataset.vp.split('|'); p.card.edit[Number(i)].priority = k; box.querySelectorAll('[data-vp]').forEach((x) => x.classList.toggle('on', x === b)); }; });
+  });
+}
 function vCardHtml(c) {
   const st = { pending: '', working: '<span class="vcst">Working… · بنفّذ</span>', done: `<span class="vcst ok">✓ Done · اتعمل${c.result ? ' — ' + esc(c.result) : ''}</span>`, failed: `<span class="vcst bad">Didn't go through · ما اتعملش — ${esc(c.result || '')}</span>`, cancelled: '<span class="vcst">Cancelled · اتلغى</span>', replaced: '<span class="vcst">Changed below · اتعدّل تحت</span>' }[c.state] || '';
   return `<article class="vcard ${c.warn ? (c.over ? 'over' : 'near') : ''} ${c.state}" aria-label="${esc(c.title)}">
     <div class="vctitle">${esc(c.title)}</div>
-    ${(c.rows || []).length ? `<dl>${c.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join('')}</dl>` : ''}
+    ${c.edit && c.state === 'pending' ? vEditHtml(c) : (c.rows || []).length ? `<dl>${c.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${c.warn ? `<div class="vwarn" dir="rtl">${esc(c.warn)}</div>` : ''}
     ${c.alt && c.alt.length && c.state === 'pending' ? `<div class="valt"><span>Has room · فاضيين</span>${c.alt.map((a) => `<button type="button" data-valt="${esc(a.first)}">${esc(a.name)} <b>${a.now}% → ${a.after}%</b></button>`).join('')}</div>` : ''}
     ${c.state === 'pending' ? `<div class="vcbtns"><button type="button" class="vno" data-vno="${c.id}">Cancel · لأ</button><button type="button" class="vok" data-vok="${c.id}">Confirm · تمام</button></div>` : st}
@@ -287,6 +317,7 @@ function vMicOn() {
       carry = x.slice(Math.floor(n * ratio));
       if (!n || VO.muted) { ring.length = 0; gateOpen = false; return; }
       const speaking = VO.sources.length > 0;
+      const pulseOn = speaking || Date.now() < (VO.quietUntil || 0);
       // the floor falls fast and rises slowly, and only towards steady sound near it (a fan, a murmuring hall) —
       // real speech is far above it and never drags it up
       if (lvl < VO.floor) VO.floor = VO.floor * 0.85 + lvl * 0.15;
@@ -294,6 +325,9 @@ function vMicOn() {
       VO.floor = Math.min(Math.max(VO.floor, 0.0015), 0.03);
       const bar = speaking ? Math.max(0.06, VO.floor * 8) : Math.max(0.01, VO.floor * 3.5);
       const now = Date.now();
+      // half-duplex (default): while Pulse is talking the mic sends silence, so its own voice from the speaker never reaches Gemini.
+      // Tap the mic to interrupt. Hands-free full duplex stays available with localStorage gp_v_full = 1.
+      if (pulseOn && localStorage.getItem('gp_v_full') !== '1') { hot = 0; ring.length = 0; gateOpen = false; vMicOut(new Int16Array(n)); return; }
       if (lvl > bar) { hot++; lastLoud = now; } else { hot = 0; if (gateOpen && lvl > bar * 0.7) lastLoud = now; }
       if (!gateOpen && hot >= 3) { gateOpen = true; ring.forEach((c) => vMicOut(c)); ring.length = 0; }
       if (gateOpen && now - lastLoud > 550) gateOpen = false;
@@ -368,6 +402,7 @@ function vPlay(data, mime) {
   VO.sources.push(s);
   s.onended = () => {
     VO.sources = VO.sources.filter((x) => x !== s);
+    if (!VO.sources.length) VO.quietUntil = Date.now() + 450; // room echo dies down before the mic opens again
     if (!VO.sources.length && VO.state === 'speaking') { VO.lastAct = Date.now(); vState('listening'); }
   };
   VO.lastAct = Date.now();
@@ -375,7 +410,7 @@ function vPlay(data, mime) {
 }
 function vStopOut() {
   VO.sources.forEach((s) => { try { s.onended = null; s.stop(); } catch (e) { /* done */ } });
-  VO.sources = []; VO.playAt = 0;
+  VO.sources = []; VO.playAt = 0; VO.quietUntil = 0;
 }
 
 /* ---------- Gemini Live session ---------- */
@@ -587,7 +622,8 @@ TASK MATCHING WHEN ASSIGNING BY VOICE
   1. Check if the task matches a standard task above. If it's a close match (by name or meaning), ask first: "قصدك تاسك «اسم التاسك الموجود» اللي عندنا، ولا تقصد «اللي قلته بالظبط»؟"
   2. If they pick the existing task, use its exact title and standard difficulty.
   3. If they say "اللي قلته بالظبط" or there is no close match, ask what difficulty/load they want and mention our levels: "بسيطة، متوسطة، صعبة، كبيرة جداً، أو يوم إيفنت".
-  4. Then show the confirmation card (confirmed=false) and ask "موافق، أنفّذ؟" — only execute on confirmed=true after they say yes.
+  4. Ask for anything missing: due date, hours/size and priority (do / quick / plan). Never invent them.
+  5. Then show the card (confirmed=false) and ask clearly «أنفّذها خلاص؟». Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
 
@@ -659,7 +695,7 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - Your own voice can leak back through the laptop speaker. If you "hear" a sentence you just said yourself, it is an echo: ignore it, never answer it, never repeat your last sentence because of it.
 - NEVER tell the user something is done, saved, sent or added unless the tool returned status "done". If it returned needs_confirmation / not_done_yet / failed, say so honestly.
 - Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
-- Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
+- After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change a field on an open task card use update_card (don't rebuild it); for other cards call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
 
@@ -735,6 +771,26 @@ const vTask = (t) => ({ id: t.id, title: t.title, project: projectLabel(t.projec
 
 const VTOOL_SAY = { my_meetings: 'بفتح الكالندر…', meeting_notes: 'براجع محضر الاجتماع…', read_chat: 'بقرا الشات…', my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
 const VTOOLS = {
+  update_card: {
+    ok: () => true, read: true,
+    d: { description: 'Change fields on the task card that is open on screen (before it is saved), when the user asks by voice: title, due date, work date, hours, priority. Use this instead of rebuilding the card.', parameters: { type: 'OBJECT', properties: {
+      task: { type: 'STRING', description: 'Which task on the card: its number (1, 2, …) or part of its title. Omit if there is only one.' },
+      title: { type: 'STRING' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, date: { type: 'STRING', description: 'Work date YYYY-MM-DD (own tasks)' },
+      hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'] } } } },
+    run: (a) => {
+      const p = VO.pending; if (!p || p.card.state !== 'pending' || !p.card.edit) return { error: 'no_open_task_card' };
+      const L = p.card.edit; let t = L.length === 1 ? L[0] : null;
+      if (!t && a.task) { const n = Number(a.task); t = n >= 1 && n <= L.length ? L[n - 1] : L.find((x) => String(x.title).toLowerCase().includes(String(a.task).toLowerCase())); }
+      if (!t) return { ask: 'Which task on the card?', tasks: L.map((x, i) => (i + 1) + '. ' + x.title) };
+      if (a.title && String(a.title).trim()) t.title = String(a.title).trim().slice(0, 200);
+      if (vYmd(a.due)) t.due = vYmd(a.due);
+      if (vYmd(a.date)) t.taskDate = vYmd(a.date);
+      if (Number(a.hours) > 0) { const h = Math.round(Number(a.hours) * 4) / 4; if (p.card.editKind === 'mine' && t.alreadyDone) t.actualHours = h; else { t.hours = h; t.size = sizeFor(h); } }
+      if (PRIO[a.priority] && a.priority !== 'later') t.priority = a.priority;
+      vRender();
+      return { status: 'card_updated', card: L.map((x) => ({ title: x.title, due: x.due, date: x.taskDate, hours: x.alreadyDone ? x.actualHours : x.hours, priority: PRIO[x.priority] ? PRIO[x.priority].ar : '' })), note: 'Say the change in a few words and ask again clearly: أنفّذها كده؟' };
+    }
+  },
   my_week: {
     ok: vDoer, read: true,
     d: { description: "The user's own week: load %, hours, breakdown (tasks, meetings, outside work, business development, event days), last weeks, and their tasks with ids and status." },
@@ -896,8 +952,11 @@ const VTOOLS = {
         return { title: String(t.title).trim().slice(0, 200), hours, size: !custom && z[t.size] ? t.size : sizeFor(hours), due: vYmd(t.due), priority: PRIO[t.priority] ? t.priority : PRIO_OLD[t.priority] || '', asked: PRIO[t.priority] ? t.priority : '', desc: String(t.description || '').slice(0, 2000) };
       });
       if (!list.length) return { ask: 'Which tasks? I need at least a title for each.' };
-      const need = list.filter((t) => !t.priority);
-      if (need.length) { const r = await mxClassify(need.map((t) => ({ title: t.title, desc: t.desc, due: t.due, hours: t.hours, project: projectLabel(pr.id) }))); need.forEach((t, i) => { t.priority = r[i].q; t.why = r[i].why; }); }
+      // never guess the important parts: ask (in Egyptian Arabic) for anything missing; the card still lets them fix it by tap
+      const raw = a.tasks || [];
+      const noDue = list.filter((t) => !t.due).map((t) => t.title); const noHrs = list.filter((t, i) => !(Number((raw[i] || {}).hours) > 0) && !(raw[i] || {}).size).map((t) => t.title);
+      const noPrio = list.filter((t) => !t.priority).map((t) => t.title);
+      if (noDue.length || noHrs.length || noPrio.length) return { ask: 'Ask ONLY for what is missing, in one short Egyptian Arabic question', missing: { due_date: noDue, hours_or_size: noHrs, priority: noPrio }, priority_choices: 'عاجل ومهم (do) · عاجل مش مهم (quick) · مهم مش عاجل (plan)', size_choices: 'بسيطة ١ س · متوسطة ٣ س · صعبة ٦ س · كبيرة جداً ١٠ س · يوم إيفنت ١٦ س أو عدد ساعات', now_local: vNowLocal() };
       await vDash();
       const total = list.reduce((s, t) => s + t.hours, 0); const L = vLoadOf(email);
       const after = L.cap ? Math.round((L.total + total) / L.cap * 100) : 999;
@@ -907,7 +966,7 @@ const VTOOLS = {
       const voiceSnap = (VO.recBuf && VO.recBuf.length > 8) ? VO.recBuf.slice() : null;
       return {
         key: [email, pr.id, list.map((t) => t.title + ':' + t.hours + ':' + t.due + ':' + t.asked).join('|')].join('#'),
-        card: { title: `Assign ${list.length} task${list.length > 1 ? 's' : ''} · ${name}`, warn, over: after > 100, alt,
+        card: { title: `Assign ${list.length} task${list.length > 1 ? 's' : ''} · ${name}`, warn, over: after > 100, alt, edit: list, editKind: 'assign',
           rows: [['Project', projectLabel(pr.id)], ...list.map((t) => [t.title, r1(t.hours) + ' h · ' + PRIO[t.priority].ar + (t.due ? ' · due ' + fmtDate(t.due) : '')]), voiceSnap ? ['Voice note', '🎙️ Attached from your voice'] : null, ['Load', `${L.pct}% → ${after}%`]].filter(Boolean) },
         facts: { assignee: name, project: projectLabel(pr.id), tasks: list.length, eisenhower: list.map((t) => ({ task: t.title, box: PRIO[t.priority].ar, why: t.why || undefined })), total_hours: total, load_now_pct: L.pct, load_after_pct: after, warning: warn || null, people_with_room: alt.map((x) => ({ name: x.name, now_pct: x.now, after_pct: x.after })) },
         data: { email, pr, list, after, voiceSnap }
@@ -941,6 +1000,10 @@ const VTOOLS = {
       if (missingDate) return { ask: 'التاسكات دي بتاعت النهارده ولا إمبارح (أو تاريخ إيه)؟', now_local: vNowLocal() };
       const missingStatus = rawList.some((x) => x.already_done === undefined && a.already_done === undefined);
       if (missingStatus) return { ask: 'التاسكات دي خلصت بالفعل (Done وبكام ساعة) ولا لسه هتشتغل عليها؟' };
+      const noHrs = rawList.filter((x) => !(Number(x.hours || a.hours) > 0) && !(x.size || a.size) && !(Number(x.actual_hours || a.actual_hours) > 0)).map((x) => x.title);
+      const noPrio = rawList.filter((x) => !PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]).map((x) => x.title);
+      const noDue = rawList.filter((x) => !(x.already_done ?? a.already_done) && !(x.due || a.due)).map((x) => x.title);
+      if (noHrs.length || noPrio.length || noDue.length) return { ask: 'Ask ONLY for what is missing, in one short Egyptian Arabic question', missing: { hours_or_size: noHrs, priority: noPrio, due_date: noDue }, priority_choices: 'عاجل ومهم (do) · عاجل مش مهم (quick) · مهم مش عاجل (plan)', now_local: vNowLocal() };
       const z = S.data.settings.sizes; const list = [];
       for (const x of rawList) {
         const pr = vProj(x.project || a.project); if (!pr) return { error: 'project_not_found', missing: x.project || a.project };
@@ -960,7 +1023,7 @@ const VTOOLS = {
       if (!list.length) return { ask: 'إيه اسم التاسكات اللي عايز تسجلها؟' };
       const rows = list.map((t, i) => [list.length > 1 ? `Task ${i + 1}` : 'Task', `${t.title} · ${t.projName} · ${PRIO[t.priority].ar} · ${r1(t.alreadyDone ? t.actualHours : t.hours)} h${t.alreadyDone ? ' ✓ Done' : ''} · Due ${fmtDate(t.due)}`]);
       return { key: list.map((t) => [t.projectId, t.title, t.taskDate, t.due, t.alreadyDone, t.priority].join('#')).join('|'),
-        card: { title: `${list.length === 1 ? 'Add to my tasks' : `Add ${list.length} tasks`}`, rows },
+        card: { title: `${list.length === 1 ? 'Add to my tasks' : `Add ${list.length} tasks`}`, rows, edit: list, editKind: 'mine' },
         facts: { count: list.length, tasks: list.map((t) => ({ title: t.title, project: t.projName, date: t.taskDate, due: t.due, done: t.alreadyDone, hours: t.alreadyDone ? t.actualHours : t.hours, priority: PRIO[t.priority].ar })) },
         data: { list } };
     },
@@ -1369,13 +1432,23 @@ function vDecls() {
   return Object.keys(VTOOLS).filter((k) => VTOOLS[k].ok()).map((k) => Object.assign({ name: k }, VTOOLS[k].d));
 }
 
+// Things that write to the sheet are saved only when the person presses Confirm on the card (they can fix fields there first).
+const VBUTTON_ONLY = /* cards that run exactly as shown (with edits) on a spoken yes */ ['assign_tasks', 'add_my_task', 'update_my_task', 'request_leave', 'log_extra_hours', 'decide_request'];
 async function vRun(name, args) {
   const T = VTOOLS[name];
   if (!T || !T.ok()) return { error: 'not_available_for_this_user' };
   if (T.read) return T.run(args || {});
-  const plan = await T.plan(args || {});
-  if (plan.error || plan.ask) return plan;
+  args = args || {};
   const p = VO.pending;
+  // a yes to an open card runs that card as it is on screen (with voice / tap edits) — before re-reading the arguments,
+  // so a field fixed with update_card is never asked for again
+  if (VBUTTON_ONLY.includes(name) && args.confirmed === true && p && p.name === name && p.card.state === 'pending') {
+    // the user said yes to what is on screen (including anything they changed by voice or by tap): do exactly that card
+    if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { ask: 'The due date is still empty on the card. Ask for it (then use update_card), nothing saved yet.' };
+    return vExec(p);
+  }
+  const plan = await T.plan(args);
+  if (plan.error || plan.ask) return plan;
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
     return vExec(p); // the user confirmed what is on screen: do exactly that card
   }
@@ -1386,6 +1459,7 @@ async function vRun(name, args) {
   VO.pending = { name, key: plan.key, plan, card, at: Date.now() };
   vRender();
   if (wasYes) return { status: 'not_done_yet', summary: plan.facts, note: 'NOTHING WAS SAVED. The details changed, so a NEW confirmation card is on screen. Do NOT say it is done. Read the new card in one short Egyptian Arabic sentence and ask "أنفّذ؟" again.' };
+  if (VBUTTON_ONLY.includes(name)) return { status: 'needs_confirmation', summary: plan.facts, note: 'A card is on screen. Read it back in one short Egyptian Arabic sentence (mention any warning) and ask clearly: «أنفّذها خلاص؟». Any agreement (تمام، أيوه، ماشي، اوكي، نفّذ، ودّي، يلا، توكل على الله…) → call the same tool with confirmed=true right away. A change → update_card. Never say it is done until a call returns status done.' };
   return { status: 'needs_confirmation', summary: plan.facts, note: 'A confirmation card is on screen. Read the summary in one short Egyptian Arabic sentence (mention any warning) and ask "أنفّذ؟". Call again with confirmed=true only after a clear yes.' };
 }
 async function vExec(p) {
@@ -1408,6 +1482,7 @@ async function vCardClick(id, yes) {
     if (VO.ready) vSendText('[On screen: the user pressed Cancel. It was not done.]');
     return;
   }
+  if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) { toast('حط ميعاد التسليم الأول · Add a due date'); const f = document.querySelector('.vedit input.need'); if (f) f.focus(); return; }
   const r = await vExec(p);
   if (VO.ready) vSendText('[On screen: the user pressed Confirm. Result: ' + JSON.stringify(r) + ']');
 }
