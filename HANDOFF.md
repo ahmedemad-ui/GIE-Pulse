@@ -402,3 +402,11 @@ All code edits below are **completed, verified** (`npm run check && node --check
 - **Spoken yes runs it**: for `VBUTTON_ONLY` tools (assign/add/update task, leave, extra hours, decide) a `confirmed=true` runs the on-screen card (with edits) before the arguments are re-planned; blocked only if a due date is empty. Pulse asks «أنفّذها خلاص؟»; any agreement word executes. Confirm button still works.
 - **New mic mark** `vPulseMic`: the Pulse capsule with a heartbeat (animated while live; gold and faster while speaking).
 - **Interrupt hint** (same day): chip under the voice header (`#vBarge`) says how to interrupt — "دوس على المايك" (default) or "بتقاطعه بالكلام · مع سماعة" (`gp_v_full=1`); tap to switch. The first 4 sessions show a gold bubble at the mic the first time Pulse speaks (`vBargeHint`, counter `gp_v_hint`). Same on every platform (shared renderer).
+
+## Pulse Voice — smarter (10 Dec 2026, web first; desktop/Android in 0.9.32)
+- **Pronunciation**: Zaid Elkaraly = "زياد القرعلي" (ق, never الكرعلي) in `V_WORDS` (zaid, elkaraly) + prompt; two Ziads → Pulse asks which. Project names and everyday Egyptian words (دلوقتي، عايز، تلات…) spelled out in HOW TO SAY THINGS; due dates spoken as day + date.
+- **assign_tasks rewritten**: many tasks for many people in one call (`person` per task), project optional (`vGuessProject`: my only project, or the one this person works on with me), missing due/hours/priority → `ask` with `usual` values from similar past tasks (`vHistory`), multi-person load + warnings, after save returns each person's real load (`load_after_save`).
+- **add_my_task**: project inferred from my recent tasks; `usual` suggestions; returns my load after save.
+- **undo_last**: takes back the tasks Pulse just created (`VO.undo` via `vRemember`, status `canceled_forever`), card + spoken yes.
+- **overdue_tasks**: late open tasks on my projects (days late) + people with open work and nothing finished for N days; list viz.
+- Prompt section "BE SMART WITH TASKS": session memory ("زيها بس لعلي"), one question with usual values, say the result after save, offer a reminder the day before the due (set_reminder).
