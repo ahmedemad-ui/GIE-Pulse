@@ -177,6 +177,17 @@ function vMicBtn() {
   b.title = !live ? 'Start talking · ابدأ' : VO.muted ? 'Unmute' : 'Mute';
 }
 const VFOREIGN = /[\u0900-\u0DFF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\u0400-\u04FF\u0590-\u05FF]/;
+// Echo guard: on laptop speakers the mic can pick up Pulse's own voice; Google then transcribes it as if the user said it.
+// A "user" line that is just Pulse's last sentences again is hidden and flagged to the model (prompt/UI only — audio settings untouched).
+const vNorm = (t) => String(t || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[^\u0600-\u06FFa-zA-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+function vIsEcho(text) {
+  const a = vNorm(text); if (a.length < 8) return false;
+  const recent = VO.lines.filter((l) => l.who === 'ai').slice(-4).map((l) => vNorm(l.text)).join(' ');
+  if (!recent) return false;
+  if (recent.includes(a)) return true;
+  const w = a.split(' '); const rs = new Set(recent.split(' '));
+  return w.length >= 3 && w.filter((x) => rs.has(x)).length / w.length >= 0.8;
+}
 function vLine(who, text) {
   if (!text) return;
   let l = VO.cur[who];
@@ -210,6 +221,7 @@ function vRenderNow() {
   if (near || VO.lines.length < 3) el.scrollTop = el.scrollHeight;
 }
 function vLineHtml(l) {
+  if (l.echo) return '';
   if (l.who === 'card') return vCardHtml(l);
   if (l.who === 'viz') return vVizHtml(l);
   if (l.who === 'tool') return `<div class="vtool${l.done ? ' done' : ''}" dir="rtl"><i></i>${esc(l.text)}</div>`;
@@ -467,7 +479,8 @@ function vMsg(m) {
   const sc = m.serverContent;
   if (sc) {
     if (sc.interrupted) vStopOut();
-    if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text); }
+    if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text);
+      const ml = VO.cur.me; if (ml && !ml.echo && vIsEcho(ml.text)) { ml.echo = true; vRender(); vSend({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[System: the last "user" words were YOUR OWN voice leaking from the speaker (echo), not the user. Ignore them, do not answer them, do not repeat yourself. Wait for the user.]' }] }], turnComplete: false } }); } }
     if (sc.modelTurn) (sc.modelTurn.parts || []).forEach((p) => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) vPlay(p.inlineData.data, p.inlineData.mimeType); });
     if (sc.outputTranscription && sc.outputTranscription.text) vLine('ai', sc.outputTranscription.text);
     if (sc.turnComplete) { VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); }
@@ -643,6 +656,7 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - Replying to a mail they got ("رد عليه"، "رحّب بيه"، "ابعتله رد") → reply_email with that mail's thread id. It goes back to the people on the mail (reply all) inside the same thread. NEVER send_email for that, and never guess a teammate with the same first name — the sender of the mail is a different person from a teammate who shares his name. When you read the card back, say who it goes to.
 - When a user logs tasks for themselves (add_my_task): it supports 1 or multiple tasks (e.g. 5–6 tasks) in one call, and each task can have its own project, priority (do/quick/plan), due date, or hours. LISTEN CAREFULLY to what the user already said — NEVER re-ask for project, date, status, due date, or priority if they already mentioned it! Ask ONLY for what is missing: which project (if missing), whether it is for today/yesterday/another date (if missing), and whether they already finished it (plus hours) or are still working on it (if missing).
 - When a user asks to Check in or Check out ("اعمل تشيك ان" / "اعمل تشيك اوت"): use check_in_out (NOT reply_chat). It posts to PMO TEAM on Google Chat AND handles GIE HRM (auto-clocks on Mac/Windows, or opens employee.gie.xyz on Android/Web).
+- Your own voice can leak back through the laptop speaker. If you "hear" a sentence you just said yourself, it is an echo: ignore it, never answer it, never repeat your last sentence because of it.
 - NEVER tell the user something is done, saved, sent or added unless the tool returned status "done". If it returned needs_confirmation / not_done_yet / failed, say so honestly.
 - Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - Only after a clear yes (تمام، أيوه، ماشي، اعمل، ابعت، okay, yes) call the SAME tool again with the same arguments and confirmed=true. If the user changes anything, call again with confirmed=false.
