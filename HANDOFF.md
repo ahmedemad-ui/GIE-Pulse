@@ -411,3 +411,6 @@ All code edits below are **completed, verified** (`npm run check && node --check
 - **overdue_tasks**: late open tasks on my projects (days late) + people with open work and nothing finished for N days; list viz.
 - Prompt section "BE SMART WITH TASKS": session memory ("زيها بس لعلي"), one question with usual values, say the result after save, offer a reminder the day before the due (set_reminder).
 - **delete_task** (same day): "امسح تاسك كذا بتاعة فلان" removes any task the user owns/created or that sits on a project they manage (`setTaskStatus` → `canceled_forever`, kept in the sheet). Finds by title (+ person/project), asks when several match, warns when the task is Done (its hours leave the load). Card + spoken yes.
+
+## 0.9.32 released (10 Dec 2026)
+Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, check-in fallback to managed projects, voice: half-duplex, interrupt chip/hint, editable task card + update_card, spoken yes runs the card, asks for missing details with usual values, multi-person assign, undo_last, delete_task, overdue_tasks, Zaid القرعلي pronunciation, Pulse capsule mic). Theme/project renames + UAE AI & IoT + NASA Space Apps are still pending (see project doc pending-changes).
