@@ -616,7 +616,7 @@ HOW THE APP COUNTS
 - Impact Units (IU) = task difficulty (easy ${z.easy}, medium ${z.medium}, hard ${z.hard}, very large ${z.veryLarge}, grand day ${z.grandDay}) × sensitivity from Eisenhower matrix (عاجل ومهم/Critical 1.5×, مهم/High impact 1.25×, عاجل مش مهم/Operational 1.0×, لا عاجل ولا مهم/Low 0.5×).
 - ${r === 'coordinator'
     ? 'COORDINATOR RULE: You are talking to a coordinator. Speak in Impact Units (وحدات الأثر) and difficulty ONLY — NEVER mention hours or load % to them.'
-    : `Load = done task hours + work outside tasks + meetings (Google Calendar) + business development + event final days, against capacity ${s.hoursPerDay || 8} h × ${s.workDays || 5} days = ${(s.hoursPerDay || 8) * (s.workDays || 5)} h a week (less on approved days off). Under 70% calm, 70–100% busy, over 100% over capacity. Managers see both Impact Units and hours/load %.`}
+    : `Load = hours of done tasks + planned hours of open tasks (in the week they are due; overdue ones count this week) + work outside tasks + meetings (Google Calendar) + business development + event final days, against capacity ${s.hoursPerDay || 8} h × ${s.workDays || 5} days = ${(s.hoursPerDay || 8) * (s.workDays || 5)} h a week (less on approved days off). Under 70% calm, 70–100% busy, over 100% over capacity. Managers see both Impact Units and hours/load %.`}
 - Every task sits in an Eisenhower box: عاجل ومهم (do first), مهم - غير عاجل (schedule it), عاجل - غير مهم (quick win / get help), لا عاجل ولا مهم (later). The app picks the box with AI when a task is added; say the box in Arabic when it matters, and the user can change it.
 
 MARSAD COMPETITIONS & NUMBERS

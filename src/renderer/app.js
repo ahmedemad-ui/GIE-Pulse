@@ -457,7 +457,7 @@ function renderTasks() {
         <div class="row counters" style="gap:10px;align-items:stretch">
           ${[['done', doneN, 'done', ''], ['open', open, 'open', ''], ['notdone', blocked, 'canceled', 'color:var(--over-t)']].map(([k, n, l, c]) => `<button type="button" class="counter${S.taskFilter === k ? ' on' : ''}" data-tfilter="${k}" title="Show ${l} tasks"><span class="big" style="${c}">${n}</span><span class="muted" style="font-size:13px">${l} ›</span></button>`).join('')}
         </div>
-        <div style="font-size:12px;color:var(--ink-2)">Tasks ${r1(sum.tasks)} h · <b>${iuDone} IU</b> · outside ${r1(sum.extra)} h${sum.bd ? ` · BD ${r1(sum.bd)} h` : ''}</div>
+        <div style="font-size:12px;color:var(--ink-2)">Tasks ${r1(sum.tasks)} h done${sum.planned ? ` · ${r1(sum.planned)} h open` : ''} · <b>${iuDone} IU</b> · outside ${r1(sum.extra)} h${sum.bd ? ` · BD ${r1(sum.bd)} h` : ''}</div>
       </div>
       <div class="card float stack">
         <div class="between"><span class="label">Meetings · Google Calendar</span>
@@ -616,11 +616,12 @@ async function taskAction(id, act) {
   if (!payload) return render();
   const before = Object.assign({}, t);
   if (local) {
-    const was = t.status === 'done' || t.status === 'longer'; const prevH = Number(t.actualHours || t.hours) || 0;
+    // what a task adds to this week's load: done → the hours it took, open → its planned hours, canceled → nothing
+    const counts = (x) => (x.status === 'done' || x.status === 'longer' ? Number(x.actualHours || x.hours) || 0 : x.status === 'open' ? Number(x.hours) || 0 : 0);
+    const prevH = counts(t);
     Object.assign(t, local);
-    const now = t.status === 'done' || t.status === 'longer'; const nextH = Number(t.actualHours || t.hours) || 0;
-    const sum = S.data.mySummary; const dh = (now ? nextH : 0) - (was ? prevH : 0);
-    if (dh && sum) { sum.tasks = r1(sum.tasks + dh); sum.total = r1(sum.total + dh); sum.pct = sum.capacity ? Math.round(sum.total / sum.capacity * 100) : 0; }
+    const sum = S.data.mySummary; const dh = counts(t) - prevH;
+    if (dh && sum) { sum.total = r1(sum.total + dh); sum.pct = sum.capacity ? Math.round(sum.total / sum.capacity * 100) : 0; }
   }
   render();
   S.qn = (S.qn || 0) + 1;

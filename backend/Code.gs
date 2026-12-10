@@ -395,12 +395,24 @@ function summary_(email, week, ctx) {
   const cap = Math.max(s.hoursPerDay * (s.workDays - leaveDays), 0);
   const event = eventDays * (Number(s.eventHoursPerDay) || 10);
   const byProject = {};
-  let tasks = 0;
+  let tasks = 0; let planned = 0;
+  // open tasks count too (Dec 2026): a task on someone's plate is load the moment it exists, in the week it is due
+  // (no due date → the week it was set for / created; overdue and still open → this week). Done hours replace it when ticked.
+  const curWeek = ctx._curWeek || (ctx._curWeek = weekStart_(new Date(), s));
   ctx.tasks.forEach((t) => {
-    if (String(t.assignee).toLowerCase() !== email || t.week !== week) return;
-    if (t.status !== 'done' && t.status !== 'longer') return;
-    const h = Number(t.actualHours || t.hours) || 0; tasks += h;
-    byProject[t.projectId] = (byProject[t.projectId] || 0) + h;
+    if (String(t.assignee).toLowerCase() !== email) return;
+    if (t.status === 'done' || t.status === 'longer') {
+      if (t.week !== week) return;
+      const h = Number(t.actualHours || t.hours) || 0; tasks += h;
+      byProject[t.projectId] = (byProject[t.projectId] || 0) + h;
+    } else if (t.status === 'open') {
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(String(t.due || '')) ? String(t.due) : /^\d{4}-\d{2}-\d{2}$/.test(String(t.taskDate || '')) ? String(t.taskDate) : String(t.createdAt || '').slice(0, 10);
+      let w = /^\d{4}-\d{2}-\d{2}$/.test(d) ? weekStart_(new Date(d + 'T12:00:00'), s) : curWeek;
+      if (w < curWeek) w = curWeek;
+      if (w !== week) return;
+      const h = Number(t.hours) || 0; planned += h;
+      byProject[t.projectId] = (byProject[t.projectId] || 0) + h;
+    }
   });
   let extra = 0;
   ctx.extra.forEach((x) => { if (String(x.email).toLowerCase() === email && x.week === week) { extra += Number(x.hours) || 0; if (x.projectId) byProject[x.projectId] = (byProject[x.projectId] || 0) + (Number(x.hours) || 0); } });
@@ -409,8 +421,8 @@ function summary_(email, week, ctx) {
   const u = ctx.users.find((r) => String(r.email).toLowerCase() === email) || {};
   const bd = (Number(u.bdShare) || 0) * s.hoursPerDay * s.workDays;
   const bdH = cap ? bd * cap / (s.hoursPerDay * s.workDays) : 0; // no BD time on days off
-  const total = Math.round((tasks + extra + meetings + bdH + event) * 10) / 10;
-  return { week, capacity: cap, tasks, extra, meetings, bd: Math.round(bdH * 10) / 10, event, leaveDays, eventDays, total, pct: cap ? Math.round(total / cap * 100) : 0, byProject };
+  const total = Math.round((tasks + planned + extra + meetings + bdH + event) * 10) / 10;
+  return { week, capacity: cap, tasks, planned: Math.round(planned * 10) / 10, extra, meetings, bd: Math.round(bdH * 10) / 10, event, leaveDays, eventDays, total, pct: cap ? Math.round(total / cap * 100) : 0, byProject };
 }
 function context_() {
   return { settings: settings_(), tasks: rows_('Tasks'), extra: rows_('ExtraWork'), meetings: rows_('Meetings'), users: rows_('Users'), leaves: rows_('Leaves') };
@@ -1424,7 +1436,7 @@ function weeklyPerson_(u, week, prevWeek, ctx, pname) {
   const open = mine.filter((t) => t.status === 'open');
   const stuck = mine.filter((t) => t.status === 'notdone');
   const plannedLeft = r1(open.concat(stuck).reduce((a, t) => a + (Number(t.hours) || 0), 0));
-  const weekHours = r1(sum.total + plannedLeft);
+  const weekHours = r1(sum.total); // open tasks are already counted in the week they are due
   const weekPct = sum.capacity ? Math.round(weekHours / sum.capacity * 100) : 0;
   const assigned = done.length + open.length + stuck.length;
   const donePct = assigned ? Math.round(done.length / assigned * 100) : 0;

@@ -418,3 +418,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 ## After 0.9.32 — voice save honesty + speed (10 Dec 2026, web first)
 - Ahmed's test: Pulse claimed "متسجلين" before any card, then after "نفّذ" said "اتسجلوا خلاص" while the card still showed Working (the save did land at 10:04:30Z). Fixes: prompt rule "YOU CANNOT SAVE ANYTHING BY TALKING" + only a «ثانية بسجّل…» filler while a save runs; card state text "Saving… · بسجّل".
 - Speed: assign_tasks / add_my_task no longer wait for the whole team dashboard (`loadDash`) after saving — the load after is computed from the card's numbers and the dashboard refreshes in the background.
+
+## Load counts open tasks (10 Dec 2026 · backend Version 27)
+- Ahmed's decision: a task adds to load as soon as it exists. `summary_()` now adds `planned` = hours of **open** tasks in the week they are due (no due → taskDate / createdAt week; overdue and still open → current week). Done tasks keep counting their actual hours in their work week. Canceled (`notdone`), proposed, dropped and canceled_forever don't count.
+- `total`/`pct` include `planned` → My tasks, Department, person pages, voice, weekly summary, management PDF all follow. Weekly report `weekHours` = `sum.total` (no double count).
+- Client: My tasks card shows "Tasks X h done · Y h open"; the instant local update counts open → done as (actual − planned).
