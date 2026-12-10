@@ -283,7 +283,7 @@ function vEditBind(root) {
   });
 }
 function vCardHtml(c) {
-  const st = { pending: '', working: '<span class="vcst">Working… · بنفّذ</span>', done: `<span class="vcst ok">✓ Done · اتعمل${c.result ? ' — ' + esc(c.result) : ''}</span>`, failed: `<span class="vcst bad">Didn't go through · ما اتعملش — ${esc(c.result || '')}</span>`, cancelled: '<span class="vcst">Cancelled · اتلغى</span>', replaced: '<span class="vcst">Changed below · اتعدّل تحت</span>' }[c.state] || '';
+  const st = { pending: '', working: '<span class="vcst">Saving… · بسجّل</span>', done: `<span class="vcst ok">✓ Done · اتعمل${c.result ? ' — ' + esc(c.result) : ''}</span>`, failed: `<span class="vcst bad">Didn't go through · ما اتعملش — ${esc(c.result || '')}</span>`, cancelled: '<span class="vcst">Cancelled · اتلغى</span>', replaced: '<span class="vcst">Changed below · اتعدّل تحت</span>' }[c.state] || '';
   return `<article class="vcard ${c.warn ? (c.over ? 'over' : 'near') : ''} ${c.state}" aria-label="${esc(c.title)}">
     <div class="vctitle">${esc(c.title)}</div>
     ${c.edit && c.state === 'pending' ? vEditHtml(c) : (c.rows || []).length ? `<dl>${c.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join('')}</dl>` : ''}
@@ -723,6 +723,8 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - When a user logs tasks for themselves (add_my_task): it supports 1 or multiple tasks (e.g. 5–6 tasks) in one call, and each task can have its own project, priority (do/quick/plan), due date, or hours. LISTEN CAREFULLY to what the user already said — NEVER re-ask for project, date, status, due date, or priority if they already mentioned it! Ask ONLY for what is missing: which project (if missing), whether it is for today/yesterday/another date (if missing), and whether they already finished it (plus hours) or are still working on it (if missing).
 - When a user asks to Check in or Check out ("اعمل تشيك ان" / "اعمل تشيك اوت"): use check_in_out (NOT reply_chat). It posts to PMO TEAM on Google Chat AND handles GIE HRM (auto-clocks on Mac/Windows, or opens employee.gie.xyz on Android/Web).
 - Your own voice can leak back through the laptop speaker. If you "hear" a sentence you just said yourself, it is an echo: ignore it, never answer it, never repeat your last sentence because of it.
+- YOU CANNOT SAVE ANYTHING BY TALKING. A task, leave or request exists ONLY after its tool returned status "done" in this conversation. If no card was shown and confirmed, nothing is saved — never say "اتسجل / متسجلين / خلاص اتعمل" from memory or to calm the user. If they ask "ليه مسجلتهمش؟", show the card again with the tool.
+- While a save is running (after you sent confirmed=true and before the result comes back), say only a short filler like «ثانية بسجّل…». Say «اتسجلوا» only after the result says done.
 - NEVER tell the user something is done, saved, sent or added unless the tool returned status "done". If it returned needs_confirmation / not_done_yet / failed, say so honestly.
 - Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change a field on an open task card use update_card (don't rebuild it); for other cards call again with confirmed=false.
@@ -1102,9 +1104,9 @@ const VTOOLS = {
       VO.recBuf = []; VO.recLen = 0;
       const made = await call('createTasks', { list: list.map((t) => ({ projectId: t.projectId, title: t.title, size: t.size || sizeFor(t.hours), hours: t.hours, assignee: t.email, due: t.due, desc: t.desc, attachments: atts, priority: t.priority })) });
       vRemember(made, list.map((t) => t.title));
-      S.dashStale = true; try { await loadDash(); } catch (e) { /* numbers refresh later */ } render();
-      // say the real result: each person's load now that it is saved
-      const after = emails.map((e) => { const L = vLoadOf(e); return { name: cleanName(userBy(e).name), load_now_pct: L.pct, over: L.pct > 100 || undefined }; });
+      S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
+      // the load after saving is what the card already worked out (the team numbers refresh quietly behind)
+      const after = emails.map((e) => { const L = vLoadOf(e); const add = list.filter((t) => t.email === e).reduce((s2, t) => s2 + Number(t.hours || 0), 0); const pct = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; return { name: cleanName(userBy(e).name), load_now_pct: pct, over: pct > 100 || undefined }; });
       return { note: `${list.length} task${list.length > 1 ? 's' : ''} saved` + (atts.length ? ' (🎙️ voice note)' : ''), saved: list.map((t) => ({ task: t.title, person: t.person, due: t.due })), load_after_save: after, say: 'Confirm it is saved in a few words and give each person\'s load now; warn if anyone is over 100%. Offer one next step (e.g. a reminder before the due date).' };
     }
   },
@@ -1161,7 +1163,7 @@ const VTOOLS = {
       const made = await call('createTasks', { list: list.map((t) => ({ projectId: t.projectId, title: t.title, size: t.size, hours: t.hours, taskDate: t.taskDate, alreadyDone: t.alreadyDone, actualHours: t.actualHours || '', assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority })) });
       vRemember(made, list.map((t) => t.title));
       render();
-      let mine = null; if (vMgr()) { S.dashStale = true; try { await loadDash(); mine = vLoadOf(S.data.me.email).pct; } catch (e) { /* later */ } }
+      let mine = null; if (vMgr() && S.dash) { const L = vLoadOf(S.data.me.email); const add = list.reduce((s2, t) => s2 + Number(t.alreadyDone ? t.actualHours : 0), 0); mine = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; S.dashStale = true; loadDash().catch(() => {}); }
       return { note: `${list.length} task${list.length > 1 ? 's' : ''} added`, saved: list.map((t) => ({ task: t.title, project: t.projName, done: t.alreadyDone })), my_load_now_pct: role() === 'coordinator' ? undefined : mine, say: 'Confirm in a few words what was saved (and the load now if given). Offer one next step.' };
     }
   },

@@ -414,3 +414,7 @@ All code edits below are **completed, verified** (`npm run check && node --check
 
 ## 0.9.32 released (10 Dec 2026)
 Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, check-in fallback to managed projects, voice: half-duplex, interrupt chip/hint, editable task card + update_card, spoken yes runs the card, asks for missing details with usual values, multi-person assign, undo_last, delete_task, overdue_tasks, Zaid القرعلي pronunciation, Pulse capsule mic). Theme/project renames + UAE AI & IoT + NASA Space Apps are still pending (see project doc pending-changes).
+
+## After 0.9.32 — voice save honesty + speed (10 Dec 2026, web first)
+- Ahmed's test: Pulse claimed "متسجلين" before any card, then after "نفّذ" said "اتسجلوا خلاص" while the card still showed Working (the save did land at 10:04:30Z). Fixes: prompt rule "YOU CANNOT SAVE ANYTHING BY TALKING" + only a «ثانية بسجّل…» filler while a save runs; card state text "Saving… · بسجّل".
+- Speed: assign_tasks / add_my_task no longer wait for the whole team dashboard (`loadDash`) after saving — the load after is computed from the card's numbers and the dashboard refreshes in the background.
