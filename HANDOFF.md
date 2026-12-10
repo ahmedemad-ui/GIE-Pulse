@@ -423,3 +423,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Ahmed's decision: a task adds to load as soon as it exists. `summary_()` now adds `planned` = hours of **open** tasks in the week they are due (no due → taskDate / createdAt week; overdue and still open → current week). Done tasks keep counting their actual hours in their work week. Canceled (`notdone`), proposed, dropped and canceled_forever don't count.
 - `total`/`pct` include `planned` → My tasks, Department, person pages, voice, weekly summary, management PDF all follow. Weekly report `weekHours` = `sum.total` (no double count).
 - Client: My tasks card shows "Tasks X h done · Y h open"; the instant local update counts open → done as (actual − planned).
+
+## Voice: names, no repeats, suggested box, fewer questions (10 Dec 2026, web first)
+- Tool results reach Gemini through `vSpokenObj()`: project/brand words become their spoken Arabic (SeaPerch → سي بيرش …, `V_PROJ_SAY`); ids/emails/links untouched. `vProj()` maps the Arabic forms back. Fixes "fc perch".
+- Echo detection only hides the line now (the old system note made Pulse talk again → repeats).
+- Prompt: never say the same thing twice; fillers only for slow lookups; next-step offers only when useful.
+- Tasks (assign + add_my_task): box is never asked blank — `vSuggestPrio()` (usual box for this task, else due today/tomorrow → عاجل ومهم, else مهم مش عاجل) goes on the card and Pulse says it with the 3 choices. Usual hours fill in from history. add_my_task: no date → today, not said done → open. Only due date (or unknown hours) is asked, in one question → card comes 2–3 turns sooner.
