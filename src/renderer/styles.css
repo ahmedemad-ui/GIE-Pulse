@@ -1017,4 +1017,4 @@ body.pj-light .appver{color:#5B6773}
 body.pj-light #backBtn,body.pj-light .backbtn{color:#0B1A27;border-color:rgba(11,26,39,.2)}
 /* spotlight arrow follows the side the tip opens on; cheers never sit over a form */
 .citip.start::before{inset-inline-end:auto;inset-inline-start:28px}
-body:has(#modalRoot:not(:empty)) .cheer,body:has(.cispot) .cheer{display:none}
+body:has(#modalRoot > *) .cheer,body:has(.cispot) .cheer{display:none}
