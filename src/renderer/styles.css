@@ -1061,3 +1061,4 @@ body:has(#modalRoot > *) .cheer,body:has(.cispot) .cheer{display:none}
 .ciit:focus{outline:none;border-bottom-color:var(--line-2)}
 .ciadd{min-height:34px;font-size:13px}
 .cipv{margin:0;white-space:pre-wrap;font:12.5px/1.55 "Segoe UI",system-ui,sans-serif;background:var(--paper);border-radius:12px;padding:10px 12px;max-height:180px;overflow:auto}
+#ciSend:disabled{opacity:.4;cursor:not-allowed}
