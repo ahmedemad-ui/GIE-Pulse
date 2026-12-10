@@ -327,7 +327,7 @@ function ciSpotlight() {
       const r = btn.getBoundingClientRect(); const pad = 8;
       const sp = document.createElement('div'); sp.className = 'cispot';
       sp.innerHTML = `<div class="cihole" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>
-        <div class="citip" style="top:${r.bottom + 18}px;${r.left + r.width / 2 > innerWidth / 2 ? 'right:' + Math.max(12, innerWidth - r.right) + 'px' : 'left:' + Math.max(12, r.left) + 'px'}" role="dialog" aria-label="Check in">
+        <div class="citip${r.left + r.width / 2 > innerWidth / 2 ? '' : ' start'}" style="top:${r.bottom + 18}px;${r.left + r.width / 2 > innerWidth / 2 ? 'right:' + Math.max(12, innerWidth - r.right) + 'px' : 'left:' + Math.max(12, r.left) + 'px'}" role="dialog" aria-label="Check in">
           <b>Start your day here ☀️</b><span dir="rtl">ابدأ يومك.. اعمل Check in من هنا</span>
           <div class="row" style="gap:8px;margin-top:10px"><button type="button" class="btn small dark" data-cigo>Check in now</button><button type="button" class="btn small" data-cibye>Later</button></div></div>`;
       document.body.appendChild(sp);
