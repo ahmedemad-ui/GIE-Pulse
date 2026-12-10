@@ -388,3 +388,7 @@ All code edits below are **completed, verified** (`npm run check && node --check
 - Header: "Developed by" hidden in the corner, shown as `v0.9.x · by Ahmed Emad` next to the version. Nav scrolls sideways on narrow widths. Band heartbeat opacity .28. Sign-in access card is solid.
 - Project themes on the web: scene capped at 400px high (tall band no longer blows it up); project switcher on a frosted panel (dark) / white panel (light themes); light themes recolour View-as select, bell, version, back; brand dots get a white ring.
 - Check in: if a person has no tasks in the last 7 days and nothing open, the projects they manage are listed by name (Ahmed's empty check in).
+
+## Voice fix — tasks said "تمام" but were never saved (10 Dec 2026, web live; desktop/Android with next version)
+- Cause: `assign_tasks` only ran when the confirmed call's `key` matched the card exactly (titles/hours/due/priority). If Gemini re-sent slightly different args with `confirmed=true`, a new card replaced the old one and nothing was saved, but the model still said "تمام". Youssef Khater had 0 rows in Tasks.
+- Fix (`vRun` in voice.js): `assign_tasks` joins `add_my_task` / `check_in_out` / `update_my_task` — a yes runs the card that is on screen. Any other confirmed call that doesn't match returns `status: not_done_yet` ("NOTHING WAS SAVED"). Prompt rule: never say done unless the tool returned `done`. Voice settings untouched.
