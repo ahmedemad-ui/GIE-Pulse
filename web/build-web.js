@@ -12,7 +12,7 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 for (const f of fs.readdirSync(src)) {
-  if (f !== 'splash.html') fs.copyFileSync(path.join(src, f), path.join(out, f));
+  if (f !== 'splash.html') fs.cpSync(path.join(src, f), path.join(out, f), { recursive: true }); // fonts/ is a folder
 }
 fs.copyFileSync(path.join(mob, 'bridge.js'), path.join(out, 'bridge.js'));
 fs.copyFileSync(path.join(mob, 'mobile.css'), path.join(out, 'mobile.css'));

@@ -30,7 +30,7 @@ Security rule: Claude never types passwords, tokens or secrets; Ahmed pastes tho
 ## People & roles
 - Super admin: Ahmed Emad (ahmed.emad@gie.xyz) — also PM (SeaPerch with Essam, Arab FinTech) and coordinator.
 - Head of PMO: Mohamed El Katatny (mkatatny@gie.xyz).
-- PMs: Mohammad Essam (SeaPerch, Deep Tech, Ground Robotics) · Youssef Khater (UAE Hackathon, Fanny Mobtaker) · Ahmad Abd El-Kader a.kader@gie.ae (IoT) · Mohamed Fahmy (Safe AI Cup) · Esraa Elmaghraby (Ground Robotics with Essam; also coordinator).
+- PMs: Mohammad Essam (SeaPerch, Deep Tech, Ground Robotics) · Youssef Khater (UAE Hackathon, Fanni Mobtaker) · Ahmad Abd El-Kader a.kader@gie.ae (IoT) · Mohamed Fahmy (Safe AI Cup) · Esraa Elmaghraby (Ground Robotics with Essam; also coordinator).
 - Coordinators: Ali Hamed, Mohamed Hagag, Ziad Aboelsaoud, Mohamed Sobhi (+ Esraa, Ahmed). Coordinators are not tied to one project.
 - Ground Robotics has two tracks: **Minesweeper** and **Metal Monster** (rows in Projects with `parent` = Ground Robotics id `71789433`). In "My project" the tracks show directly in the project list.
 - Allowed sign-in domains: gie.xyz, gie.ae, dsqr.xyz.
@@ -288,7 +288,7 @@ Forecast load for the next 2 weeks · approval reminders after 48 h · weekly lo
   - Moved **Mohammad Essam** (`mohammad.essam@gie.xyz`) from `Deep Tech` to `IoT`.
   - **PM project restriction (`views.js`):** PMs can only select their own `managedProjectIds` when assigning tasks.
   - **Per-PM MARSAD filtering (`views.js` `marsadAllowed()`, `voice.js` `marsad_numbers`):**
-    - **Youssef Khater:** Fanny Mobtaker + UAE Hackathon only.
+    - **Youssef Khater:** Fanni Mobtaker + UAE Hackathon only.
     - **Mohammad Essam:** SeaPerch + IoT (Egypt & UAE) only.
     - **Esraa Elmaghraby:** SeaPerch North Africa + Ground Robotics (Minesweepers/Metal Monsters) only.
 - **Pulse Voice (`voice.js`):**
@@ -373,3 +373,11 @@ All code edits below are **completed, verified** (`npm run check && node --check
   - Windows EXE: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.30/GIE-Pulse-Setup.exe`
   - Mac DMG: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/download/v0.9.30/GIE-Pulse-mac.dmg`
   - Release page: `https://github.com/ahmedemad-ui/GIE-Pulse-downloads/releases/tag/v0.9.30`
+
+
+## 0.9.31 (10 Dec 2026)
+- **Check in / Check out (`src/renderer/packs.js`):** `ciGroups()` = open + canceled (`notdone`) + done **today** (work date = `taskDate`, else `doneAt`). `ciRecentProjects(7)`: projects touched in the last 7 days show by name even with no tasks, so a check in is never empty. Check out = the morning check in text + `ciMerge(text, tidy)` adds tasks added/finished since, under their project; tidy drops project names still empty and the lone `* `. `ciState()` returns the merged `in` (voice `check_in_out` gets the same); `ciButton` uses `ciRaw()`.
+- **Check in spotlight:** `ciSpotlight()` runs after every render; first open of the day with no check in (Sun–Thu, once per session/day via sessionStorage) dims the page, rings `#btnCheck`, bubble "ابدأ يومك.. اعمل Check in من هنا"; closes after 9 s.
+- **Project themes (`src/renderer/themes.js` + styles.css `body.pj-<key>`):** My project takes the look of the competition: sea, fanni, mine, metal, iot, safeai, deep, hack, fin (key from project/parent name, `pjKeyOf`). Colours/motifs from each site (seaperchnorthafrica.org, fannimobtaker.com, landminefree.org, metal-monsters.com, egypt.arabiotai.org, safeaicup.com, egypt.deeptechmea.org, fintechallenge.org). Animated SVG scene in the band, official logo (`src/renderer/logos/`), tag line, competition font (`src/renderer/fonts/`, SIL OFL: Saira, Changa, Jost, Montserrat, Sora, Chakra Petch). Fanni + Safe AI use a light band (`pj-light`). Cleared when leaving My project. `pjDot(projectId)` = brand colour dot next to project names (task cards, pack cards, project switcher).
+- `web/build-web.js` and `mobile/build-www.js` now copy renderer sub-folders (`fs.cpSync` recursive) — needed for fonts/ and logos/.
+- Project renamed **Fanni Mobtaker** (sheet Projects!B8 + seed in Code.gs + voice prompt). Backend not redeployed (no runtime change).

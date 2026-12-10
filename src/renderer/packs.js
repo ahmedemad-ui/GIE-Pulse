@@ -128,7 +128,7 @@ function packCards(tasks) {
     const old = t0.packWeek && t0.packWeek < S.data.week && done.length < list.length;
     const pr = list.reduce((a, t) => (PRIO[prioOf(t)].rank < PRIO[a].rank ? prioOf(t) : a), 'later');
     return `<article class="card lift packcard" style="--pk:${p.color}">
-      <div class="pkband"><div><span class="pkdot"></span><b>${esc(p.name)}</b> <span dir="rtl" class="ar">· ${esc(p.ar)}</span></div><span class="pill">${esc(projectLabel(t0.projectId))}</span></div>
+      <div class="pkband"><div><span class="pkdot"></span><b>${esc(p.name)}</b> <span dir="rtl" class="ar">· ${esc(p.ar)}</span></div><span class="pill">${typeof pjDot === 'function' ? pjDot(t0.projectId) : ''}${esc(projectLabel(t0.projectId))}</span></div>
       <div class="between" style="margin:10px 0 6px"><span class="muted" style="font-size:12.5px">Week of ${esc(fmtDate(t0.packWeek))} · ${done.length} of ${list.length} done</span>${prioChip({ priority: pr })}</div>
       <div class="pkprog"><i style="width:${pct}%"></i></div>
       <div class="pkitems">${list.sort((a, b) => order(a) - order(b) || PRIO[prioOf(a)].rank - PRIO[prioOf(b)].rank || String(a.due || '9999-12-31').localeCompare(String(b.due || '9999-12-31'))).map((t) => { const ok = t.status === 'done' || t.status === 'longer'; const iu = impactUnits(t); return `<div class="pkitem${ok ? ' ok' : ''}${t.status === 'notdone' ? ' stuck' : ''}">
@@ -233,24 +233,110 @@ function startCheers() {
 /* ---------- daily Check in / Check out to the PMO TEAM space on Google Chat ---------- */
 const CHAT_SPACE = 'spaces/AAAAzIYr9vI'; // PMO TEAM
 const ciKey = () => 'gp_ci_' + (S.data.me.email || '') + '_' + todayYmd();
-const ciState = () => { try { return JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { return {}; } };
+const ciRaw = () => { try { return JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { return {}; } };
+// Before check out, st.in comes back as the morning's check in + any task added or finished since then,
+// so Check out (button or voice) = the same check in text plus what's new today.
+const ciState = () => { const st = ciRaw(); if (st.in && !st.outAt) st.in = ciMerge(st.in, true); return st; };
 const ciSave = (st) => { try { localStorage.setItem(ciKey(), JSON.stringify(st)); } catch (e) { /* ignore */ } };
-// Same shape the team already writes: "Check in:", then each project with its open tasks, then today's meetings.
-function ciMessage(word) {
+// My tasks for check in / out, by project: still open, canceled, and the ones done today.
+function ciGroups() {
+  const today = todayYmd();
+  // the day the work was done: task date if set, else the day it was marked done (a task logged today for yesterday stays out)
+  const doneToday = (t) => (t.status === 'done' || t.status === 'longer') && (String(t.taskDate || '').slice(0, 10) || (t.doneAt ? ymd(new Date(t.doneAt)) : '')) === today;
   const groups = {};
-  (S.data.myTasks || []).filter((t) => t.status === 'open' || t.status === 'notdone').forEach((t) => { const k = projectLabel(t.projectId) || 'Other'; (groups[k] = groups[k] || []).push(t.title); });
+  (S.data.myTasks || []).filter((t) => t.status === 'open' || t.status === 'notdone' || doneToday(t)).forEach((t) => { const k = projectLabel(t.projectId) || 'Other'; (groups[k] = groups[k] || []).push(String(t.title).trim()); });
+  return groups;
+}
+// Projects the person touched in the last few days (any task status), newest first — so a check in is never empty.
+function ciRecentProjects(days) {
+  const since = ymd(new Date(Date.now() - days * 864e5)); const seen = [];
+  (S.data.myTasks || []).slice().sort((x, y) => String(y.taskDate || y.createdAt || '').localeCompare(String(x.taskDate || x.createdAt || '')))
+    .forEach((t) => { const d = String(t.taskDate || t.createdAt || t.doneAt || '').slice(0, 10); const k = projectLabel(t.projectId) || 'Other'; if (d && d >= since && !seen.includes(k)) seen.push(k); });
+  return seen;
+}
+// Adds to a check in text every task it doesn't have yet, under its project (new project → new block before Meetings).
+// tidy (check out): drop project names that still have no tasks, and the empty "* ".
+function ciMerge(inText, tidy) {
+  let L = String(inText || '').split('\n');
+  const isItem = (l) => /^\s*\*\s*\S/.test(l || '');
+  const groups = ciGroups();
+  Object.keys(groups).forEach((k) => {
+    const have = new Set(L.map((l) => l.trim()));
+    const add = groups[k].filter((x) => x && !have.has('* ' + x)).map((x) => '* ' + x);
+    if (!add.length) return;
+    const i = L.findIndex((l, n) => n > 0 && l.trim() === k + ':');
+    if (i >= 0) {
+      let j = i + 1;
+      while (j < L.length && (isItem(L[j]) || (!L[j].trim() && j === i + 1 && isItem(L[j + 1])))) j++;
+      if (j === i + 1) L.splice(i + 1, 0, '', ...add); else L.splice(j, 0, ...add);
+      return;
+    }
+    const block = [k + ':', '', ...add];
+    const m = L.findIndex((l, n) => n > 0 && l.trim() === 'Meetings:');
+    if (m >= 0) L.splice(m, 0, ...(m > 1 && L[m - 1].trim() ? [''] : []), ...block, '');
+    else { while (L.length > 1 && !L[L.length - 1].trim()) L.pop(); L.push(...(L.length > 1 ? [''] : []), ...block); }
+  });
+  if (L.some(isItem)) L = L.filter((l) => l.trim() !== '*');
+  if (tidy) {
+    const names = new Set((S.data.projects || []).map((p) => projectLabel(p.id)).concat(['Other']));
+    for (let i = L.length - 1; i > 0; i--) {
+      const t = L[i].trim(); if (!t.endsWith(':') || !names.has(t.slice(0, -1))) continue;
+      let j = i + 1; while (j < L.length && !L[j].trim()) j++;
+      if (!isItem(L[j])) L.splice(i, j - i);
+    }
+    L = L.filter((l, n) => l.trim() || (n > 1 && L[n - 1].trim()));
+    while (L.length > 1 && !L[L.length - 1].trim()) L.pop();
+    if (L.length === 1) L.push('* ');
+  }
+  return L.join('\n');
+}
+// Same shape the team already writes: "Check in:", then each project with its tasks, then today's meetings.
+// Projects worked on in the last 7 days with nothing open today still show by name.
+function ciMessage(word) {
+  const groups = ciGroups();
   const today = todayYmd();
   const meets = ((S.meet && S.meet.events) || []).filter((e) => ymd(new Date(e.start)) === today).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .map((e) => new Date(e.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' – ' + (e.title || 'Meeting'));
   const parts = [word + ':'];
   Object.keys(groups).forEach((k) => parts.push(k + ':\n\n' + groups[k].map((x) => '* ' + x).join('\n')));
+  ciRecentProjects(7).filter((k) => !groups[k]).forEach((k) => parts.push(k + ':'));
   if (meets.length) parts.push('Meetings:\n\n' + meets.map((x) => '* ' + x).join('\n'));
   if (parts.length === 1) parts.push('* ');
   return parts[0] + '\n' + parts.slice(1).join('\n\n');
 }
+// First open of the day without a check in: dim the page, ring the Check in button, point at it, then get out of the way.
+function ciSpotlight() {
+  if (S.ciSpot || S.viewAs) return;
+  const b = document.getElementById('btnCheck'); if (!b) return;
+  const st = ciRaw(); const dow = new Date().getDay();
+  if (st.inAt || dow === 5 || dow === 6) return;
+  try { if (sessionStorage.getItem('gp_cispot') === todayYmd()) return; } catch (e) { /* ignore */ }
+  S.ciSpot = true;
+  setTimeout(() => {
+    const btn = document.getElementById('btnCheck');
+    if (!btn || document.hidden || String($('#modalRoot').innerHTML).trim()) { S.ciSpot = false; return; }
+    try { sessionStorage.setItem('gp_cispot', todayYmd()); } catch (e) { /* ignore */ }
+    btn.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => {
+      const r = btn.getBoundingClientRect(); const pad = 8;
+      const sp = document.createElement('div'); sp.className = 'cispot';
+      sp.innerHTML = `<div class="cihole" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>
+        <div class="citip" style="top:${r.bottom + 18}px;${r.left + r.width / 2 > innerWidth / 2 ? 'right:' + Math.max(12, innerWidth - r.right) + 'px' : 'left:' + Math.max(12, r.left) + 'px'}" role="dialog" aria-label="Check in">
+          <b>Start your day here ☀️</b><span dir="rtl">ابدأ يومك.. اعمل Check in من هنا</span>
+          <div class="row" style="gap:8px;margin-top:10px"><button type="button" class="btn small dark" data-cigo>Check in now</button><button type="button" class="btn small" data-cibye>Later</button></div></div>`;
+      document.body.appendChild(sp);
+      const bye = () => { if (!sp.isConnected) return; sp.classList.add('out'); setTimeout(() => sp.remove(), 350); removeEventListener('resize', bye); };
+      sp.querySelector('[data-cigo]').onclick = () => { bye(); openCheck(); };
+      sp.querySelector('[data-cibye]').onclick = bye;
+      sp.querySelector('.cihole').onclick = () => { bye(); openCheck(); };
+      sp.addEventListener('click', (e) => { if (e.target === sp) bye(); });
+      addEventListener('resize', bye); setTimeout(bye, 9000);
+    }, 350);
+  }, 1200);
+}
 function ciButton() {
   if (role() === 'head' && !has('pm') && !has('coordinator')) return '';
-  const st = ciState();
+  const st = ciRaw();
   if (st.outAt) return `<button class="btn ghostlight cibtn" type="button" id="btnCheck" title="Checked out at ${esc(new Date(st.outAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))} — tap to check in again">✓ Checked out · ☀️ Check in</button>`;
   return st.inAt ? '<button class="btn ghostlight cibtn out" type="button" id="btnCheck">🌙 Check out</button>' : '<button class="btn ghostlight cibtn" type="button" id="btnCheck">☀️ Check in</button>';
 }

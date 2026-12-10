@@ -819,3 +819,169 @@ body:has(.modal) .vnudge,body:has(.guard) .vnudge,body:has(.modal) .pulse-dock,b
 /* Subtle premium polish */
 .card.float{transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s ease}
 .ring svg circle.v{filter:drop-shadow(0 0 6px rgba(58,155,120,.25))}
+
+/* ---------- My project: every project is its own world (themes.js) ----------
+   Palettes taken from each competition's site. */
+.pjscene{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.pjscene svg{position:absolute;inset:0;width:100%;height:100%}
+body.pj .band>.topbar,body.pj .band>.navrow,body.pj .band>.titlebar{z-index:1}
+body.pj .band{background-size:100% 100%}
+body.pj,body.pj .card,body.pj .trk-row{transition:background-color .5s ease,border-color .5s ease,box-shadow .3s ease,transform .2s ease}
+.pjtag{display:inline-block;font:600 11px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;padding:6px 10px 5px;margin-bottom:12px;border:1px solid currentColor;color:var(--pj-line);border-radius:2px}
+body.pj .nav button.on{background:var(--accent);color:var(--accent-ink);box-shadow:0 6px 18px -6px var(--accent)}
+body.pj .subseg{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18)}
+body.pj .pkprog i{background:var(--pj-bar,var(--accent))!important}
+body.pj .btn.dark{background:var(--pj-ink);border-color:var(--pj-ink);color:var(--pj-ink-t,#fff)}
+body.pj .trk-row{background:var(--pj-row,#FAF9F5)}
+body.pj .trk-row:hover{border-color:var(--pj-bar,var(--accent));background:#fff}
+body.pj .titlebar h1{color:var(--pj-h1,inherit)}
+.pjscene .spin{animation:pjSpin 6s linear infinite}.pjscene .spin.slow{animation-duration:14s}.pjscene .spin.slower{animation-duration:40s}
+@keyframes pjSpin{to{transform:rotate(360deg)}}
+@keyframes pjIn{from{opacity:0;transform:scale(1.04) translateY(10px)}to{opacity:1;transform:none}}
+@keyframes pjUp{from{opacity:.25;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes pjBlink{0%,100%{opacity:.25}50%{opacity:1}}
+body.pj-enter .pjscene{animation:pjIn .9s cubic-bezier(.16,1,.3,1)}
+body.pj-enter .content{animation:pjUp .6s cubic-bezier(.16,1,.3,1)}
+
+/* light band (Fanni Mobtaker, Safe AI Cup): dark text on a light top */
+body.pj-light .band{color:#0B1A27}
+body.pj-light .topbar{border-bottom-color:rgba(11,26,39,.1)}
+body.pj-light .brand svg rect{stroke:#0B1A27}
+body.pj-light .me .who div:last-child,body.pj-light .me .link,body.pj-light .titlebar p{color:#5B6773}
+body.pj-light .nav{background:rgba(255,255,255,.7);border-color:rgba(11,26,39,.12);box-shadow:0 6px 24px -12px rgba(11,26,39,.25)}
+body.pj-light .nav button{color:#33414F}
+body.pj-light .nav button:hover{color:#0B1A27;background:rgba(11,26,39,.06)}
+body.pj-light .btn.ghostlight{color:#0B1A27;border-color:rgba(11,26,39,.25)}
+body.pj-light .subseg{background:rgba(11,26,39,.05);border-color:rgba(11,26,39,.12)}
+body.pj-light .subseg button,body.pj-light .subhead{color:#5B6773}
+body.pj-light .band .ecg{opacity:.35}
+
+/* SeaPerch North Africa — navy #105388, green #62BB46, cyan swoosh */
+body.pj-sea{--paper:#EAF2F7;--line:#D2E1EA;--line-2:#B5CCDA;--accent:#62BB46;--accent-ink:#06260A;--pj-line:#8FE07A;--pj-ink:#105388;--pj-bar:#62BB46;--pj-row:#F4F8FB;
+  background-image:radial-gradient(1100px 420px at 85% 0,rgba(17,181,214,.14),transparent 62%)}
+body.pj-sea .band{background-image:linear-gradient(180deg,#1666A3 0%,#105388 45%,#0A3A60 100%)}
+body.pj-sea .card{border-radius:20px;box-shadow:0 18px 40px -26px rgba(16,83,136,.5)}
+body.pj-sea .titlebar h1{font-weight:700;letter-spacing:-.01em;font-size:40px}
+.pjscene .rays{animation:pjSway 9s ease-in-out infinite alternate;transform-origin:50% 0}
+.pjscene .rov{animation:pjBob 5s ease-in-out infinite}
+.pjscene .bubbles circle{animation:pjRise 6s linear infinite}.pjscene .bubbles circle:nth-child(2n){animation-duration:8s;animation-delay:-3s}.pjscene .bubbles circle:nth-child(3n){animation-delay:-5s}
+.pjscene .swoosh{animation:pjWave 8s ease-in-out infinite alternate}.pjscene .swoosh.s2{animation-duration:6s;animation-direction:alternate-reverse}
+@keyframes pjSway{from{transform:skewX(-3deg)}to{transform:skewX(3deg)}}
+@keyframes pjBob{0%,100%{transform:translate(1040px,120px)}50%{transform:translate(1032px,110px) rotate(-1.5deg)}}
+@keyframes pjRise{from{transform:translateY(0);opacity:0}15%{opacity:.9}to{transform:translateY(-260px);opacity:0}}
+@keyframes pjWave{to{transform:translateX(-40px)}}
+
+/* Fanni Mobtaker — cream page, paint-splash blue #0A6FB3, yellow #F9C21C, coral #EE495E, green #5EBC6B */
+body.pj-fanni{--paper:#FFF9EF;--line:#F0E3CC;--line-2:#E3D0AE;--accent:#EE495E;--accent-ink:#fff;--pj-line:#EE495E;--pj-ink:#0A6FB3;--pj-bar:#0A6FB3;--pj-row:#FFFDF8;--pj-h1:#0A6FB3}
+body.pj-fanni .band{background-image:radial-gradient(500px 240px at 10% 0,rgba(249,194,28,.22),transparent 70%),linear-gradient(180deg,#FFF6E6 0%,#FFF1DA 100%)}
+body.pj-fanni .card{border-radius:22px;border-width:2px;box-shadow:6px 6px 0 rgba(10,111,179,.12)}
+body.pj-fanni .card:nth-child(3n+1){box-shadow:6px 6px 0 rgba(238,73,94,.16)}body.pj-fanni .card:nth-child(3n+2){box-shadow:6px 6px 0 rgba(249,194,28,.3)}
+body.pj-fanni .titlebar h1{font-weight:900;font-size:44px;letter-spacing:-.02em}
+body.pj-fanni .content h2,body.pj-fanni .card h3{color:#0A6FB3}
+body.pj-fanni .btn,body.pj-fanni .btn.light{border-radius:999px}
+body.pj-fanni .btn.light{box-shadow:0 6px 0 #B92F42}
+
+/* Minesweepers — teal #12909C/#4AC1C1, desert ground, gold title */
+body.pj-mine{--paper:#ECEEEA;--line:#D2DADA;--line-2:#B5C4C4;--accent:#4AC1C1;--accent-ink:#06292A;--pj-line:#4AC1C1;--pj-ink:#0C706F;--pj-bar:#12909C;--pj-row:#F5F7F6;--pj-h1:#E9C27A;
+  background-image:radial-gradient(rgba(12,112,111,.12) 1px,transparent 1.3px);background-size:18px 18px}
+body.pj-mine .band{background-image:radial-gradient(520px 300px at 82% 45%,rgba(74,193,193,.16),transparent 70%),linear-gradient(170deg,#173434 0%,#14292A 55%,#2A2118 100%)}
+body.pj-mine .card{border-radius:8px;border-top:3px solid #12909C;box-shadow:none}
+body.pj-mine .titlebar h1{font-family:"Arial Narrow","Archivo",sans-serif;font-stretch:75%;text-transform:uppercase;letter-spacing:.06em;font-weight:900;font-size:44px;text-shadow:0 2px 0 #7A5A2A,0 3px 12px rgba(0,0,0,.5)}
+body.pj-mine .content h2,body.pj-mine .card h3{text-transform:uppercase;letter-spacing:.08em;font-stretch:80%;color:#0C706F}
+body.pj-mine .btn.light{box-shadow:0 0 18px rgba(74,193,193,.45)}
+.pjscene .mines g{animation:pjBlink 2.4s ease-in-out infinite}.pjscene .mines g:nth-child(2){animation-delay:-1.1s}
+
+/* Metal Monsters — black and red #C62121, steel, blade, hard shadows */
+body.pj-metal{--paper:#E6E5E3;--line:#141415;--line-2:#141415;--accent:#C62121;--accent-ink:#fff;--pj-line:#E0453F;--pj-ink:#C62121;--pj-bar:#C62121;--pj-row:#fff;
+  background-image:repeating-linear-gradient(-45deg,rgba(20,20,21,.035) 0 2px,transparent 2px 12px)}
+body.pj-metal .band{background-image:linear-gradient(170deg,#141416 0%,#0B0B0C 70%,#1A0707 100%)}
+body.pj-metal .hazard{position:absolute;left:0;right:0;bottom:0;height:10px;background:repeating-linear-gradient(-45deg,#C62121 0 14px,#0B0B0C 14px 28px)}
+body.pj-metal .card{border-radius:4px;border:2px solid #141415;box-shadow:6px 6px 0 #141415}
+body.pj-metal .card:hover{transform:translate(-2px,-2px);box-shadow:8px 8px 0 #C62121}
+body.pj-metal .trk-row{border-radius:3px;border:1.5px solid #141415}
+body.pj-metal .titlebar h1{font-family:"Arial Black","Archivo Black",Impact,sans-serif;font-weight:900;text-transform:uppercase;letter-spacing:.01em;font-size:46px}
+body.pj-metal .content h2,body.pj-metal .card h3{font-family:"Arial Black","Archivo Black",Impact,sans-serif;font-weight:900;text-transform:uppercase;letter-spacing:.02em}
+.pjscene .sparks{animation:pjSpark .9s steps(2) infinite}
+@keyframes pjSpark{50%{opacity:.15}}
+
+/* Egypt AI & IoT — royal blue gradient #0B2A8F→#0A6FD0, ice #BFE9FF, ripples */
+body.pj-iot{--paper:#EEF3FC;--line:#D3DEF3;--line-2:#B6C7EA;--accent:#FFFFFF;--accent-ink:#0B2A8F;--pj-line:#BFE9FF;--pj-ink:#0B2A8F;--pj-bar:#0A6FD0;--pj-row:#F6F9FE}
+body.pj-iot .band{background-image:linear-gradient(120deg,#0A208E 0%,#0B2A8F 35%,#0A6FD0 100%)}
+body.pj-iot .card{border-radius:16px;box-shadow:0 14px 34px -24px rgba(11,42,143,.55)}
+body.pj-iot .titlebar h1{font-weight:700;text-shadow:0 0 24px rgba(191,233,255,.45)}
+.pjscene .ripples circle{animation:pjPulse 4s ease-out infinite;transform-box:fill-box;transform-origin:center}
+.pjscene .ripples circle:nth-child(2){animation-delay:-.7s}.pjscene .ripples circle:nth-child(3){animation-delay:-1.4s}.pjscene .ripples circle:nth-child(4){animation-delay:-2.1s}.pjscene .ripples circle:nth-child(5){animation-delay:-2.8s}
+.pjscene .nodes circle{animation:pjBlink 1.8s ease-in-out infinite}.pjscene .nodes circle:nth-child(2n){animation-delay:-.9s}
+@keyframes pjPulse{0%{opacity:.05}40%{opacity:.6}100%{opacity:.05}}
+
+/* Safe AI Cup — light, Islamic star lattice, blue #0A65A9, cyan #0CBCED */
+body.pj-safeai{--paper:#F7F8F6;--line:#E3E7E8;--line-2:#CDD5D9;--accent:#0A65A9;--accent-ink:#fff;--pj-line:#0A65A9;--pj-ink:#0A65A9;--pj-bar:#0CBCED;--pj-row:#FBFCFB;--pj-h1:#0A65A9}
+body.pj-safeai .band{background-image:linear-gradient(180deg,#FFFFFF 0%,#F2F5F5 100%)}
+body.pj-safeai .card{border-radius:18px;border-color:#E3E7E8}
+body.pj-safeai .titlebar h1{font-weight:500;letter-spacing:-.02em;font-size:42px}
+body.pj-safeai .btn.light{background:linear-gradient(90deg,#0A65A9,#0CBCED);color:#fff}
+
+/* Deep Tech Geeks — black with violet #8400FF / lilac #BC7DFF */
+body.pj-deep{--paper:#F1EEF6;--line:#DFD8EA;--line-2:#C9BDDD;--accent:#8400FF;--accent-ink:#fff;--pj-line:#BC7DFF;--pj-ink:#8400FF;--pj-bar:#8400FF;--pj-row:#F8F6FB}
+body.pj-deep .band{background-image:linear-gradient(180deg,#120A22 0%,#0D0718 100%)}
+body.pj-deep .card{border-radius:14px}
+body.pj-deep .titlebar h1{font-weight:800;letter-spacing:-.02em;font-size:42px}
+body.pj-deep .content h2,body.pj-deep .card h3{color:#4B1696}
+
+/* UAE Hackathon — terminal */
+body.pj-hack{--paper:#ECEDE9;--line:#CFD2CB;--accent:#4BF08A;--accent-ink:#03200F;--pj-line:#4BF08A;--pj-ink:#0B0C0B;--pj-ink-t:#4BF08A;--pj-bar:#1FBF62;--pj-row:#F6F7F4}
+body.pj-hack .band{background-image:linear-gradient(180deg,#101210 0%,#0A0B0A 100%)}
+body.pj-hack .card{border-radius:6px}
+body.pj-hack .titlebar h1,body.pj-hack .content h2{font-family:var(--mono);letter-spacing:-.03em}
+body.pj-hack .titlebar h1::after{content:"_";color:#4BF08A;animation:pjCaret 1s steps(1) infinite}
+.pjscene .caret{animation:pjCaret 1s steps(1) infinite}
+@keyframes pjCaret{50%{opacity:0}}
+
+/* Arab FinTech Challenge — deep teal, mint #51F5C3, green #28C990, dot-wave */
+body.pj-fin{--paper:#EEF4F2;--line:#D4E2DD;--line-2:#B7CEC6;--accent:#28C990;--accent-ink:#04261A;--pj-line:#51F5C3;--pj-ink:#009E5F;--pj-bar:#28C990;--pj-row:#F6FAF8}
+body.pj-fin .band{background-image:radial-gradient(520px 280px at 82% 50%,rgba(81,245,195,.12),transparent 70%),linear-gradient(170deg,#0A3438 0%,#052628 100%)}
+body.pj-fin .card{border-radius:12px}
+body.pj-fin .titlebar h1{font-family:var(--mono);font-weight:700;letter-spacing:-.03em}
+.pjscene .trend{stroke-dasharray:700;animation:pjDraw 2.4s cubic-bezier(.16,1,.3,1) both}
+.pjscene .dots{animation:pjWave 10s ease-in-out infinite alternate}
+@keyframes pjDraw{from{stroke-dashoffset:700}to{stroke-dashoffset:0}}
+
+/* competition fonts, bundled (SIL OFL, licences in fonts/), loaded only when a project theme uses them */
+@font-face{font-family:"PJ Saira";src:url(fonts/Saira.woff) format("woff");font-weight:100 900;font-stretch:50% 125%;font-display:swap}
+@font-face{font-family:"PJ Changa";src:url(fonts/Changa.woff) format("woff");font-weight:200 800;font-display:swap}
+@font-face{font-family:"PJ Jost";src:url(fonts/Jost.woff) format("woff");font-weight:100 900;font-display:swap}
+@font-face{font-family:"PJ Montserrat";src:url(fonts/Montserrat.woff) format("woff");font-weight:100 900;font-display:swap}
+@font-face{font-family:"PJ Sora";src:url(fonts/Sora.woff) format("woff");font-weight:100 800;font-display:swap}
+@font-face{font-family:"PJ Chakra";src:url(fonts/ChakraPetch-Bold.woff) format("woff");font-weight:700;font-display:swap}
+body.pj-sea .titlebar h1,body.pj-sea .content h2,body.pj-sea .card h3{font-family:"PJ Saira",var(--sans)}
+body.pj-fanni .titlebar h1,body.pj-fanni .content h2,body.pj-fanni .card h3,body.pj-fanni .pjtag{font-family:"PJ Changa",var(--ar)}
+body.pj-mine .titlebar h1,body.pj-mine .content h2,body.pj-mine .card h3{font-family:"PJ Saira",var(--sans);font-stretch:62.5%}
+body.pj-metal .titlebar h1,body.pj-metal .content h2,body.pj-metal .card h3{font-family:"PJ Jost",var(--sans);font-weight:800}
+body.pj-deep .titlebar h1,body.pj-deep .content h2,body.pj-deep .card h3{font-family:"PJ Montserrat",var(--sans)}
+body.pj-safeai .titlebar h1,body.pj-safeai .content h2,body.pj-safeai .card h3{font-family:"PJ Sora",var(--sans)}
+body.pj-fin .titlebar h1{font-family:"PJ Chakra",var(--mono)}
+/* the competition's own logo above the project name (logos/ from each site) */
+.pjhead{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.pjhead .pjtag{margin-bottom:0}
+.pjlogo{height:46px;width:auto;display:block;animation:pjUp .6s cubic-bezier(.16,1,.3,1)}
+body.pj-sea .pjlogo{background:#fff;border-radius:12px;padding:6px 10px;height:42px;box-sizing:content-box}
+body.pj-fanni .pjlogo{height:66px;margin:-8px 0}
+@media (max-width:680px){.pjlogo{height:34px}body.pj-sea .pjlogo{height:30px}.pjscene{opacity:.4}.pjtag{font-size:10px;letter-spacing:.12em}body.pj .titlebar h1{font-size:34px}}
+@media (prefers-reduced-motion:reduce){.pjscene *,body.pj-enter .content,body.pj-enter .pjscene,body.pj-hack .titlebar h1::after{animation:none!important}}
+
+/* project colour dot (themes.js) */
+.pjdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px;vertical-align:1px;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.7)}
+.seg .pjdot,.subseg .pjdot{box-shadow:none}
+
+/* check in spotlight on the first open of the day */
+.cispot{position:fixed;inset:0;z-index:90;animation:ciFade .3s ease}
+.cispot.out{opacity:0;transition:opacity .3s}
+.cihole{position:fixed;border-radius:16px;box-shadow:0 0 0 9999px rgba(8,14,13,.62);cursor:pointer;transition:all .3s}
+.cihole::after{content:"";position:absolute;inset:-6px;border-radius:20px;border:2px solid #F5C85F;animation:ciRing 1.4s ease-out infinite}
+.citip{position:fixed;max-width:290px;background:#fff;color:var(--ink);border-radius:16px;padding:14px 16px;box-shadow:0 20px 50px -20px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:3px;animation:ciPop .45s cubic-bezier(.16,1,.3,1)}
+.citip::before{content:"";position:absolute;top:-7px;inset-inline-end:28px;width:14px;height:14px;background:#fff;transform:rotate(45deg)}
+.citip span{font-family:var(--ar);font-size:14px;color:var(--ink-2)}
+@keyframes ciFade{from{opacity:0}}
+@keyframes ciRing{0%{transform:scale(.96);opacity:1}100%{transform:scale(1.18);opacity:0}}
+@keyframes ciPop{from{opacity:0;transform:translateY(10px) scale(.96)}}
+@media (prefers-reduced-motion:reduce){.cihole::after,.citip,.cispot{animation:none}}

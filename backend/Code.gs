@@ -160,7 +160,7 @@ const SEED_PROJECTS = [
   ['Arab FinTech Challenge', 'FinTech', 'ahmed.emad@gie.xyz'],
   ['IoT', 'IoT', 'a.kader@gie.ae'],
   ['UAE Hackathon', 'Hackathon', 'youssef.khater@gie.xyz'],
-  ['Fanny Mobtaker', 'Innovation', 'youssef.khater@gie.xyz'],
+  ['Fanni Mobtaker', 'Innovation', 'youssef.khater@gie.xyz'],
   ['Safe AI Cup', 'AI', 'mohamed.fahmy@gie.xyz']
 ];
 

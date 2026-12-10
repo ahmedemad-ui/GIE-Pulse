@@ -49,7 +49,7 @@ function renderProject() {
   const kids = (id) => all.filter((p) => String(p.parent) === String(id));
   // top row = projects; a project with tracks (Ground Robotics) opens its tracks in a row right under it
   const top = all.filter((p) => !p.parent || !ids.includes(String(p.parent)));
-  if (!top.length) { $('#titlebar').innerHTML = '<div><h1>My project</h1></div>'; $('#view').innerHTML = '<div class="card empty">You are not managing a project yet.</div>'; return; }
+  if (!top.length) { $('#titlebar').innerHTML = '<div><h1>My project</h1></div>'; $('#view').innerHTML = '<div class="card empty">You are not managing a project yet.</div>'; if (typeof clearProjectTheme === 'function') clearProjectTheme(); return; }
   const leafOf = (id) => { const k = kids(id); return k.length ? String(k[0].id) : String(id); };
   if (!S.proj || !all.some((p) => String(p.id) === String(S.proj))) S.proj = leafOf(top[0].id);
   if (kids(S.proj).length) S.proj = leafOf(S.proj);
@@ -59,11 +59,12 @@ function renderProject() {
   const tracks = parent ? kids(parent.id) : [];
   const n = top.length;
   $('#titlebar').innerHTML = `<div><p>${esc(pr.type || 'Project')}${pr.start ? ' · ' + esc(fmtDate(pr.start)) + ' – ' + esc(fmtDate(pr.end)) : ''} · you manage ${n} project${n > 1 ? 's' : ''}</p><h1>${parent ? `<span style="opacity:.55;font-weight:400">${esc(parent.name)} / </span>` : ''}${esc(pr.name)}</h1>
-      <div class="projnav"><div class="seg" style="display:inline-flex;flex-wrap:wrap">${top.map((p) => `<button type="button" class="${String(p.id) === activeTop ? 'on' : ''}" data-proj="${esc(p.id)}">${esc(p.name)}${kids(p.id).length ? ' <span aria-hidden="true" style="font-size:10px">▾</span>' : ''}</button>`).join('')}</div>
+      <div class="projnav"><div class="seg" style="display:inline-flex;flex-wrap:wrap">${top.map((p) => `<button type="button" class="${String(p.id) === activeTop ? 'on' : ''}" data-proj="${esc(p.id)}">${typeof pjDot === 'function' ? pjDot(p.id) : ''}${esc(p.name)}${kids(p.id).length ? ' <span aria-hidden="true" style="font-size:10px">▾</span>' : ''}</button>`).join('')}</div>
       ${tracks.length ? `<div class="subseg" role="group" aria-label="${esc(parent.name)} tracks"><span class="subhead">${esc(parent.name)}</span>${tracks.map((t) => `<button type="button" class="${String(t.id) === String(S.proj) ? 'on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>` : ''}</div></div>
     <button class="btn light" type="button" id="btnAdd">+ Add task</button>`;
   $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { const to = leafOf(b.dataset.proj); if (to !== String(S.proj)) pushNav(); S.proj = to; render(); }));
   $('#btnAdd').onclick = () => openAddTask();
+  if (typeof applyProjectTheme === 'function') applyProjectTheme(pr);
 
   const tasks = d.managedTasks.filter((t) => String(t.projectId) === String(S.proj));
   const isCoord = (p) => (p.roles || []).includes('coordinator') && !(p.roles || []).includes('pm') && !(p.roles || []).includes('head');

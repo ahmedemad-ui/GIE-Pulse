@@ -374,7 +374,9 @@ function render() {
   if ((has('pm') || has('head')) && !S.dash && !S.dashP) setTimeout(() => { if (!S.dash && !S.dashP) loadDash().catch(() => {}); }, 1200);
   if (typeof loadMarsad === 'function' && !S.marsad && !S.marsadP) setTimeout(() => { if (!S.marsad && !S.marsadP) loadMarsad(false).catch(() => {}); }, 1800);
   const bb = $('#backBtn'); if (bb) { bb.hidden = !(S.nav && S.nav.length); bb.onclick = goBack; }
+  if (S.view !== 'project' && typeof clearProjectTheme === 'function') clearProjectTheme();
   ({ tasks: renderTasks, project: renderProject, department: renderDepartment, meetings: renderMeetings, numbers: renderNumbers, reports: renderReports, leave: renderLeave, requests: renderRequests, person: renderPerson }[S.view] || renderTasks)();
+  if (typeof ciSpotlight === 'function') ciSpotlight();
 }
 
 /* ---------- MY TASKS ---------- */
@@ -567,7 +569,7 @@ function taskCard(t) {
   return `<article class="card lift task ${t.status === 'done' || t.status === 'longer' ? 'done' : ''}">
     <div class="stripe" style="background:${sizeColor[t.size] || '#B9B6AD'}"></div>
     <div class="body">
-      <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${esc(pr.name)}</span>${prioChip(t)}<span class="sens-badge" style="color:${sens.c};background:${sens.bg}">${esc(sens.label)}</span></span><span class="row" style="gap:8px">${voiceAtt ? `<a class="voice-badge" href="${esc(voiceAtt.url)}" target="_blank" rel="noopener" title="Listen to the voice note">🎙️ Voice note</a>` : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span>${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" aria-label="Edit task" title="Edit">✏️</button>` : ''}</span></div>
+      <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${typeof pjDot === 'function' ? pjDot(t.projectId) : ''}${esc(pr.name)}</span>${prioChip(t)}<span class="sens-badge" style="color:${sens.c};background:${sens.bg}">${esc(sens.label)}</span></span><span class="row" style="gap:8px">${voiceAtt ? `<a class="voice-badge" href="${esc(voiceAtt.url)}" target="_blank" rel="noopener" title="Listen to the voice note">🎙️ Voice note</a>` : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span>${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" aria-label="Edit task" title="Edit">✏️</button>` : ''}</span></div>
       <h4>${esc(t.title)}</h4>
       ${t.desc ? `<p class="desc" dir="auto" tabindex="0" title="Click to read all">${esc(t.desc)}</p>` : ''}
       ${attachChips(t.attachments)}
