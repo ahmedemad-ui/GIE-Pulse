@@ -256,6 +256,66 @@ function ciRecentProjects(days) {
 }
 // Adds to a check in text every task it doesn't have yet, under its project (new project → new block before Meetings).
 // tidy (check out): drop project names that still have no tasks, and the empty "* ".
+// On send: a project name left with nothing under it is dropped, as long as something else in the message has content
+// (someone typed their work under one project; the other projects they manage shouldn't go out empty).
+function ciDropEmpty(text) {
+  let L = String(text || '').split('\n');
+  const names = new Set((S.data.projects || []).map((p) => projectLabel(p.id)).concat(['Other', 'Meetings']));
+  const bare = (l) => { const t = String(l || '').trim(); return t.endsWith(':') && names.has(t.slice(0, -1)); };
+  const body = L.slice(1).filter((l) => l.trim() && !bare(l) && l.trim() !== '*');
+  if (!body.length) return L.join('\n');
+  for (let i = L.length - 1; i > 0; i--) {
+    if (!bare(L[i])) continue;
+    let j = i + 1; while (j < L.length && (!L[j].trim() || L[j].trim() === '*')) j++;
+    if (j >= L.length || bare(L[j])) L.splice(i, j - i);
+  }
+  L = L.filter((l, n) => l.trim() || (n > 1 && L[n - 1].trim()));
+  while (L.length > 1 && !L[L.length - 1].trim()) L.pop();
+  return L.join('\n');
+}
+// The check in as blocks: [{ name, items:[{t, on}] }] + meetings. The message is always BUILT from these,
+// so an empty project can never go out and the format is the same for everyone.
+function ciParse(text) {
+  const names = new Set((S.data.projects || []).map((p) => projectLabel(p.id)).concat(['Other']));
+  const blocks = []; let cur = null; let meet = false; const meets = [];
+  String(text || '').split('\n').slice(1).forEach((raw) => {
+    const l = raw.trim(); if (!l) return;
+    const m = /^([^:*][^:]{0,80}):\s*(.*)$/.exec(l);
+    if (m && (names.has(m[1].trim()) || m[1].trim() === 'Meetings')) {
+      meet = m[1].trim() === 'Meetings'; if (meet) { cur = null; return; }
+      cur = blocks.find((b) => b.name === m[1].trim()) || (blocks.push({ name: m[1].trim(), items: [] }), blocks[blocks.length - 1]);
+      if (m[2].trim()) cur.items.push({ t: m[2].trim(), on: true });
+      return;
+    }
+    const it = l.replace(/^\*\s*/, '').trim(); if (!it) return;
+    if (meet) { meets.push(it); return; }
+    if (!cur) { cur = { name: 'Other', items: [] }; blocks.push(cur); }
+    cur.items.push({ t: it, on: true });
+  });
+  return { blocks, meets };
+}
+function ciModel(word, prevText) {
+  const groups = ciGroups(); const base = prevText ? ciParse(prevText) : { blocks: [], meets: [] };
+  const blocks = base.blocks;
+  const add = (name, t) => { let b = blocks.find((x) => x.name === name); if (!b) { b = { name, items: [] }; blocks.push(b); } if (t && !b.items.some((x) => vNormCi(x.t) === vNormCi(t))) b.items.push({ t, on: true }); };
+  Object.keys(groups).forEach((k) => groups[k].forEach((t) => add(k, t)));
+  // projects worked on lately (or managed, when nothing lately) are offered as empty blocks — they only go out if something is written in them
+  let offer = ciRecentProjects(7);
+  if (!offer.length) { const mine = (S.data.managedProjectIds || []).map(String); const all = S.data.projects || []; offer = all.filter((p) => mine.includes(String(p.id)) && !all.some((c) => String(c.parent) === String(p.id))).map((p) => projectLabel(p.id)).slice(0, 6); }
+  offer.forEach((k) => add(k));
+  const today = todayYmd();
+  const meets = ((S.meet && S.meet.events) || []).filter((e) => ymd(new Date(e.start)) === today).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    .map((e) => new Date(e.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' – ' + (e.title || 'Meeting'));
+  return { word, blocks, meets: meets.length ? meets : base.meets, meetOn: true };
+}
+const vNormCi = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+function ciBuild(M) {
+  const parts = [M.word + ':'];
+  M.blocks.forEach((b) => { const on = b.items.filter((x) => x.on && x.t.trim()); if (on.length) parts.push(b.name + ':\n\n' + on.map((x) => '* ' + x.t.trim()).join('\n')); });
+  if (M.meetOn && M.meets.length) parts.push('Meetings:\n\n' + M.meets.map((x) => '* ' + x).join('\n'));
+  return parts.length === 1 ? '' : parts[0] + '\n' + parts.slice(1).join('\n\n');
+}
+const ciCount = (M) => M.blocks.reduce((n, b) => n + b.items.filter((x) => x.on && x.t.trim()).length, 0);
 function ciMerge(inText, tidy) {
   let L = String(inText || '').split('\n');
   const isItem = (l) => /^\s*\*\s*\S/.test(l || '');
@@ -354,9 +414,12 @@ async function openCheck() {
   let hrmWebOn = !hasHrm && localStorage.getItem('gp_hrm_web') !== '0';
   let hrmSt = hasHrm && window.pulse.hrm.status ? await window.pulse.hrm.status().catch(() => ({ saved: false })) : { saved: false };
   let showCreds = false;
-  let text = out && st.in ? String(st.in).replace(/^Check in:/i, 'Check out:') : ciMessage(word);
+  const M = ciModel(word, out && st.in ? st.in : '');
+  let raw = null; // set when they switch to free text
+  const leafs = (S.data.projects || []).filter((p) => !(S.data.projects || []).some((c) => String(c.parent) === String(p.id))).map((p) => projectLabel(p.id));
   modal(`<div class="cihead ${out ? 'out' : ''}"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><div><h2 style="margin:0">${word}</h2><span class="muted" style="font-size:13px">Goes to <b>PMO TEAM</b> on Google Chat, from your account</span></div></div>
-    <textarea class="field citext" id="ciText" dir="auto" rows="12" aria-label="Message">${esc(text)}</textarea>
+    <div id="ciEd" class="cied"></div>
+    <textarea class="field citext" id="ciText" dir="auto" rows="12" aria-label="Message" hidden></textarea>
     ${hasHrm ? `<div class="stack" style="gap:6px;background:var(--paper);padding:10px 12px;border-radius:12px">
       <div class="between" style="gap:8px;flex-wrap:wrap">
         <label class="row" style="gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="ciHrm" ${hrmOn ? 'checked' : ''}><span>Also <b>Clock ${out ? 'Out' : 'In'}</b> on <b>employee.gie.xyz</b></span></label>
@@ -371,10 +434,30 @@ async function openCheck() {
       <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="ciHrmWeb" ${hrmWebOn ? 'checked' : ''}><span>Open <b>employee.gie.xyz</b> to Clock ${out ? 'Out' : 'In'}</span></label>
       <a href="https://employee.gie.xyz/app/dashboard" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600;font-size:12px">Open now ↗</a>
     </div>`}
-    <div class="between" style="gap:8px;flex-wrap:wrap"><button class="btn link" type="button" id="ciFresh">↻ Rebuild from my tasks</button>
+    <div class="between" style="gap:8px;flex-wrap:wrap"><button class="btn link" type="button" id="ciFresh">✎ Edit as text</button>
       <div class="row" style="gap:8px"><button class="btn" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="ciSend">Send ${out ? 'check out' : 'check in'}</button></div></div>`,
   (dlg, close) => {
-    const ta = dlg.querySelector('#ciText'); ta.oninput = () => { text = ta.value; };
+    const ta = dlg.querySelector('#ciText'); const ed = dlg.querySelector('#ciEd'); const sendB = dlg.querySelector('#ciSend');
+    ta.oninput = () => { raw = ta.value; };
+    const sync = () => { const n = ciCount(M); sendB.disabled = !n; sendB.title = n ? '' : 'Write at least one thing'; const pv = ed.querySelector('.cipv'); if (pv) pv.textContent = ciBuild(M) || '—'; };
+    const draw = () => {
+      ed.innerHTML = `${M.blocks.map((b, bi) => { const n = b.items.filter((x) => x.on && x.t.trim()).length; return `<section class="cib ${n ? '' : 'empty'}">
+          <div class="between"><b class="row" style="gap:7px">${typeof pjDot === 'function' ? pjDot((S.data.projects || []).find((p) => projectLabel(p.id) === b.name)?.id) : ''}${esc(b.name)}</b><span class="muted" style="font-size:11.5px">${n ? n + ' in the message' : 'not in the message · مش هتتبعت'}</span></div>
+          ${b.items.map((x, ii) => `<label class="cii"><input type="checkbox" data-on="${bi}|${ii}" ${x.on ? 'checked' : ''}><input class="ciit" dir="auto" data-t="${bi}|${ii}" value="${esc(x.t)}"><button type="button" class="btn link" data-rm="${bi}|${ii}" aria-label="Remove">✕</button></label>`).join('')}
+          <input class="field ciadd" dir="auto" data-add="${bi}" placeholder="+ What are you doing on ${esc(b.name)}? · اكتب واضغط Enter">
+        </section>`; }).join('')}
+        <div class="row" style="gap:8px;flex-wrap:wrap"><select class="field" id="ciAddP" style="min-height:34px;width:auto"><option value="">+ Another project</option>${leafs.filter((n) => !M.blocks.some((b) => b.name === n)).map((n) => `<option>${esc(n)}</option>`).join('')}</select>
+          ${M.meets.length ? `<label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="ciMeet" ${M.meetOn ? 'checked' : ''}> Today's meetings (${M.meets.length})</label>` : ''}</div>
+        <div class="muted" style="font-size:11.5px;margin-top:4px">What the group will see</div><pre class="cipv"></pre>`;
+      ed.querySelectorAll('[data-on]').forEach((c) => (c.onchange = () => { const [b, i] = c.dataset.on.split('|'); M.blocks[b].items[i].on = c.checked; draw(); }));
+      ed.querySelectorAll('[data-t]').forEach((c) => (c.oninput = () => { const [b, i] = c.dataset.t.split('|'); M.blocks[b].items[i].t = c.value; sync(); }));
+      ed.querySelectorAll('[data-rm]').forEach((c) => (c.onclick = (e) => { e.preventDefault(); const [b, i] = c.dataset.rm.split('|'); M.blocks[b].items.splice(i, 1); draw(); }));
+      ed.querySelectorAll('[data-add]').forEach((c) => (c.onkeydown = (e) => { if (e.key !== 'Enter' || !c.value.trim()) return; e.preventDefault(); M.blocks[c.dataset.add].items.push({ t: c.value.trim(), on: true }); const k = c.dataset.add; draw(); const nx = ed.querySelector(`[data-add="${k}"]`); if (nx) nx.focus(); }));
+      const ap = ed.querySelector('#ciAddP'); if (ap) ap.onchange = () => { if (ap.value) { M.blocks.push({ name: ap.value, items: [] }); const k = M.blocks.length - 1; draw(); const nx = ed.querySelector(`[data-add="${k}"]`); if (nx) nx.focus(); } };
+      const mc = ed.querySelector('#ciMeet'); if (mc) mc.onchange = () => { M.meetOn = mc.checked; sync(); };
+      sync();
+    };
+    draw();
     const hcb = dlg.querySelector('#ciHrm');
     if (hcb) hcb.onchange = () => { hrmOn = hcb.checked; try { localStorage.setItem('gp_hrm_sync', hrmOn ? '1' : '0'); } catch (e) {} };
     const hwcb = dlg.querySelector('#ciHrmWeb');
@@ -394,9 +477,13 @@ async function openCheck() {
         toast('✓ Saved securely — HRM will auto-login whenever Remember Me expires');
       };
     }
-    dlg.querySelector('#ciFresh').onclick = () => { text = ciMessage(word); ta.value = text; };
+    dlg.querySelector('#ciFresh').onclick = (e) => {
+      if (raw === null) { raw = ciBuild(M) || (word + ':\n'); ta.value = raw; ta.hidden = false; ed.hidden = true; e.target.textContent = '☰ Back to the list'; sendB.disabled = false; }
+      else { const P = ciParse(raw); M.blocks = P.blocks; raw = null; ta.hidden = true; ed.hidden = false; e.target.textContent = '✎ Edit as text'; draw(); }
+    };
     dlg.querySelector('#ciSend').onclick = async () => {
-      const msg = String(ta.value).trim(); if (!msg) return toast('The message is empty');
+      const msg = (raw !== null ? ciDropEmpty(String(ta.value).trim()) : ciBuild(M)).trim();
+      if (!msg || msg.split('\n').filter((l) => l.trim()).length < 2) return toast('Write at least one thing you are working on · اكتب حاجة واحدة على الأقل');
       if (S.viewAs) { close(); return toast('Demo view — nothing was sent to the group'); }
       const b = dlg.querySelector('#ciSend'); b.disabled = true; b.textContent = 'Sending…';
       const send = () => window.pulse.chatSend({ space: (S.data.settings && S.data.settings.chatSpace) || CHAT_SPACE, text: msg });

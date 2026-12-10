@@ -439,3 +439,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 
 ## Delete team tasks from the list (10 Dec 2026)
 - My project task list: 🗑️ on each task for its PM, its creator, or the super admin → confirm modal → `setTaskStatus canceled_forever` (backend already allows managers/head/superadmin). Removed locally at once, rolls back on error. `deleteTaskAsk()` in views.js.
+
+## Check in composer — structured, the message is built (10 Dec 2026)
+- Root fix for empty project names in the group: the Check in / out dialog is no longer a free textarea. Each project is a block (tasks + typed lines with checkboxes, "+ add" field, "+ Another project"); `ciModel()` builds the blocks (today's tasks, recent or managed projects as empty blocks, meetings), `ciBuild()` writes the message from checked lines only — an empty project never goes out, same format for everyone. Live preview under it. Send is disabled until there is at least one line.
+- Check out = morning text parsed back (`ciParse`) + new/done tasks. "✎ Edit as text" still allows free text (cleaned with `ciDropEmpty` on send). Voice check_in_out uses the same builder and asks «بتشتغل على إيه النهارده؟» when nothing is written.
+- Also on My project: 🗑️ delete team tasks (PM / creator / super admin).
