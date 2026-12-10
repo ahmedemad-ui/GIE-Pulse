@@ -4,6 +4,8 @@
 
 Desktop app (Electron) for GIE's PMO that turns workload into clear numbers: task sizes instead of timers, meetings from Google Calendar, work outside tasks, business-development time for managers, and PDF reports for one person or the whole team.
 
+> **AI tools / agents: read [AGENT_HANDOFF.md](AGENT_HANDOFF.md) first.**
+
 ## Stack
 - Electron 33 · electron-builder 25 · electron-updater 6 — plain HTML/CSS/JS in `src/renderer/`
 - Sign in with Google (loopback + PKCE), only `@gie.xyz`, `@gie.ae`, `@dsqr.xyz`
