@@ -65,6 +65,7 @@ function vOpen(intent) {
         <div class="vstate" aria-live="polite"><b id="vStEn"></b><span id="vStAr" dir="rtl"></span></div>
         <button class="vx" type="button" id="vX" aria-label="Close Pulse Voice"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3 L13 13 M13 3 L3 13"/></svg></button>
       </header>
+      <button type="button" class="vbarge" id="vBarge" aria-pressed="false"></button>
       <canvas id="vWave" class="vwave" aria-hidden="true"></canvas>
       <div class="vlog" id="vLog"></div>
       <footer class="vfoot">
@@ -76,6 +77,8 @@ function vOpen(intent) {
       </footer>`;
     document.body.appendChild(dock);
     $('#vX').onclick = vClose;
+    $('#vBarge').onclick = () => { const on = localStorage.getItem('gp_v_full') === '1'; try { localStorage.setItem('gp_v_full', on ? '0' : '1'); } catch (e) {} vBargeChip(); toast(on ? 'المقاطعة بدوسة على المايك 🎙️' : 'تقدر تقاطعه بالكلام — الأحسن بسماعة 🎧'); };
+    vBargeChip();
     $('#vMic').onclick = () => {
       if (!VO.ready && VO.state !== 'connecting') return vStart();
       if (VO.sources.length) { vStopOut(); VO.muted = false; vState('listening'); return; } // tap while Pulse talks = interrupt and talk
@@ -169,6 +172,23 @@ function vState(st, note) {
   if (e2) e2.classList.toggle('warn', !!VO.note);
   const dock = $('#vDock'); if (dock) dock.dataset.state = st;
   vMicBtn();
+}
+// How you interrupt Pulse: tap the mic (default, no echo) or just talk over it (best with headphones).
+function vBargeChip() {
+  const b = $('#vBarge'); if (!b) return; const talk = localStorage.getItem('gp_v_full') === '1';
+  b.setAttribute('aria-pressed', String(talk));
+  b.innerHTML = talk ? '<b>🎧</b><span dir="rtl">بتقاطعه بالكلام · مع سماعة</span><i>Change</i>' : `<b>${vPulseMic(14)}</b><span dir="rtl">عايز تقاطعه؟ دوس على المايك</span><i>Change</i>`;
+}
+// The first few times Pulse talks, a bubble points at the mic: "to interrupt, tap here" (the team was used to talking over it).
+function vBargeHint() {
+  if (localStorage.getItem('gp_v_full') === '1' || document.getElementById('vHint')) return;
+  const n = Number(localStorage.getItem('gp_v_hint') || 0); if (n >= 4 && VO.hinted) return;
+  if (n >= 4) return; VO.hinted = true;
+  try { localStorage.setItem('gp_v_hint', String(n + 1)); } catch (e) {}
+  const mic = $('#vMic'); const dock = $('#vDock'); if (!mic || !dock) return;
+  const h = document.createElement('div'); h.id = 'vHint'; h.className = 'vhint'; h.setAttribute('role', 'status');
+  h.innerHTML = '<b>عايز تقاطعني؟</b><span>دوس على المايك وأنا بتكلم، هسكت وأسمعك</span>';
+  dock.appendChild(h); setTimeout(() => { h.classList.add('out'); setTimeout(() => h.remove(), 400); }, 6500);
 }
 function vMicBtn() {
   const b = $('#vMic'); if (!b) return;
@@ -406,7 +426,7 @@ function vPlay(data, mime) {
     if (!VO.sources.length && VO.state === 'speaking') { VO.lastAct = Date.now(); vState('listening'); }
   };
   VO.lastAct = Date.now();
-  if (VO.state !== 'speaking') vState('speaking');
+  if (VO.state !== 'speaking') { vState('speaking'); if (!VO.hinted) vBargeHint(); }
 }
 function vStopOut() {
   VO.sources.forEach((s) => { try { s.onended = null; s.stop(); } catch (e) { /* done */ } });

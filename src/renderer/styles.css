@@ -1038,3 +1038,14 @@ body:has(#modalRoot > *) .cheer,body:has(.cispot) .cheer{display:none}
 .vedit .vprio button{width:auto}
 .vbtn-ic .vpmic{width:26px;height:26px}
 .vedit .vproj{grid-column:1/-1;font-size:12px;color:#6E7874;margin-top:-2px}
+/* how to interrupt Pulse: chip under the header + a first-times hint at the mic */
+.vbarge{display:flex;align-items:center;gap:8px;margin:0 16px 6px;padding:7px 10px;border-radius:10px;border:1px dashed #2E3D39;background:#121E1C;color:#C7D0CC;font-size:12.5px;text-align:start}
+.vbarge b{display:grid;place-items:center;color:#C9F26A;font-size:14px}
+.vbarge span{flex:1;font-family:var(--ar)}
+.vbarge i{font-style:normal;font:600 10.5px var(--mono);letter-spacing:.08em;color:#93A19C;text-transform:uppercase}
+.vbarge:hover{border-color:#C9F26A}
+.vbarge[aria-pressed=true]{border-style:solid;border-color:#F5C85F}
+.vhint{position:absolute;left:14px;bottom:78px;z-index:3;max-width:260px;background:#F5C85F;color:#1E1A05;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font-family:var(--ar);direction:rtl;box-shadow:0 12px 30px -12px rgba(0,0,0,.6);animation:ciPop .4s cubic-bezier(.16,1,.3,1)}
+.vhint b{font-size:14px}.vhint span{font-size:12.5px}
+.vhint::after{content:"";position:absolute;left:22px;bottom:-6px;width:12px;height:12px;background:#F5C85F;transform:rotate(45deg)}
+.vhint.out{opacity:0;transition:opacity .35s}
