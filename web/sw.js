@@ -1,6 +1,6 @@
 /* GIE Pulse — Service Worker for PWA installability & background Web Push (iPhone iOS 16.4+ & Desktop/Android web) */
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('pulse-shell-')).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 
 self.addEventListener('push', (e) => {
   let d = {};
