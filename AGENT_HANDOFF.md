@@ -43,6 +43,7 @@ GIE Pulse = internal PMO workload app for GIE (Global Innovation & Entrepreneurs
 | `src/renderer/themes.js` | per-project themes for My project (`PJ_META`, `PJ_SCENES`, `pjKeyOf`, `pjDot`) |
 | `src/renderer/styles.css` | all styles; `fonts/`, `logos/` beside it |
 | `backend/Code.gs` | Google Apps Script backend ("GIE Pulse Backend") |
+| `backend/WebSession.gs` | Second file in the same Apps Script project, must stay after Code.gs: lasting web sign-in (wraps doPost, adds web_code/web_refresh actions). Dormant until the script property WEB_CLIENT_SECRET is set (Ahmed pastes it himself). |
 | `web/build-web.js`, `mobile/build-www.js` | copy renderer into web-dist / mobile www |
 | `.github/workflows/release.yml` | builds + uploads Win/Mac/Android on version bump |
 | `.github/workflows/pages.yml` | deploys web on every push to main |

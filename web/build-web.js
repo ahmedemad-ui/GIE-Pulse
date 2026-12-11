@@ -14,7 +14,41 @@ fs.mkdirSync(out, { recursive: true });
 for (const f of fs.readdirSync(src)) {
   if (f !== 'splash.html') fs.cpSync(path.join(src, f), path.join(out, f), { recursive: true }); // fonts/ is a folder
 }
-fs.copyFileSync(path.join(mob, 'bridge.js'), path.join(out, 'bridge.js'));
+// Web copy of the bridge gets the lasting sign-in (backend keeps the Google refresh token), so mobile/bridge.js (Android) stays as it is.
+// It stays off until the backend says it is ready (WEB_CLIENT_SECRET set); until then the web signs in exactly as before.
+{
+  let b = fs.readFileSync(path.join(mob, 'bridge.js'), 'utf8');
+  const edit = (from, to) => { if (!b.includes(from)) throw new Error('bridge.js changed, web patch needs updating: ' + from.slice(0, 60)); b = b.replace(from, to); };
+  edit("  async function webSignIn(interactive) {\n    await loadGis();\n",
+    "  let codeOk = false;\n" +
+    "  const wsPost = (action, payload) => window.fetch(CFG.backend_url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload }) }).then((r) => r.json()).then((j) => { if (!j.ok) throw new Error(j.error || 'backend_error'); return j.data; });\n" +
+    "  if (!GA && CFG.backend_url) wsPost('web_code_ready', {}).then((d) => { codeOk = !!(d && d.ready); }).catch(() => {});\n" +
+    "  async function webRefresh() {\n" +
+    "    const d = await wsPost('web_refresh', { session: T.session });\n" +
+    "    T.accessToken = d.accessToken; T.idToken = d.accessToken; T.at = Date.now(); save(); return T;\n" +
+    "  }\n" +
+    "  async function webCodeSignIn() {\n" +
+    "    const code = await new Promise((res, rej) => {\n" +
+    "      try {\n" +
+    "        window.google.accounts.oauth2.initCodeClient({ client_id: CFG.web_client_id, scope: (CFG.scopes || ['openid', 'email', 'profile']).join(' '), ux_mode: 'popup', select_account: true,\n" +
+    "          callback: (r) => (r && r.code ? res(r.code) : rej(new Error((r && r.error) || 'signin_cancelled'))),\n" +
+    "          error_callback: (e) => rej(new Error((e && e.type) || 'signin_cancelled')) }).requestCode();\n" +
+    "      } catch (e) { rej(e); }\n" +
+    "    });\n" +
+    "    const d = await wsPost('web_code', { code });\n" +
+    "    const info = d.email ? d : await window.fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + d.accessToken } }).then((r) => r.json());\n" +
+    "    T = { accessToken: d.accessToken, idToken: d.accessToken, session: d.session || '', email: String(info.email || '').toLowerCase(), name: info.name || info.email, picture: info.picture || '', at: Date.now() };\n" +
+    "    save(); return T;\n" +
+    "  }\n" +
+    "  async function webSignIn(interactive) {\n    await loadGis();\n    if (interactive && codeOk && window.google && window.google.accounts && window.google.accounts.oauth2.initCodeClient) return webCodeSignIn();\n");
+  edit("      if (Date.now() - T.at < 45 * 60000) return T;\n      try { return await webSignIn(); }",
+    "      if (Date.now() - T.at < 45 * 60000) return T;\n      if (T.session) { try { return await webRefresh(); } catch (e) { if (/session_gone/.test(e.message)) { T.session = ''; save(); } } }\n      try { return await webSignIn(); }");
+  edit("        if (!j.ok && /^bad_token|^no_token/.test(j.error || '') && !payload.__again) { T.at = 0; T.idToken = ''; save();",
+    "        if (!j.ok && /^bad_token|^no_token/.test(j.error || '') && !payload.__again) { T.at = 0; T.idToken = ''; save(); if (!GA && T.session) { try { await webRefresh(); return backend(action, Object.assign({}, payload, { __again: true })); } catch (e) { /* sign in below */ } }");
+  edit("      signOut: async () => { if (GA) {",
+    "      signOut: async () => { if (!GA && T && T.session) wsPost('web_signout', { session: T.session }).catch(() => {}); if (GA) {");
+  fs.writeFileSync(path.join(out, 'bridge.js'), b);
+}
 fs.copyFileSync(path.join(mob, 'mobile.css'), path.join(out, 'mobile.css'));
 fs.copyFileSync(path.join(__dirname, 'sw.js'), path.join(out, 'sw.js'));
 fs.copyFileSync(path.join(__dirname, 'sw-register.js'), path.join(out, 'sw-register.js'));
