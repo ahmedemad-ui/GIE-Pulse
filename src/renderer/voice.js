@@ -449,9 +449,10 @@ function vQuiet(ms) { return new Promise((res) => { const t0 = Date.now(); (func
 function vSendText(t) { VO.turnOpen = true; vSend({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
 async function vTyped(t) {
   if (!VO.ready) { await vStart(); if (!VO.ready) return; }
+  const cut = !!(VO.sources && VO.sources.length); if (cut) vStopOut(); // typed while Pulse talks = interrupt, like a mic tap
   VO.cur = {}; vLine('me', t); VO.cur = {}; VO.lastUserAt = Date.now();
   vState('thinking');
-  vSendText(t);
+  vSendText(cut ? '[The user typed this while you were still talking, so you stopped. Do not repeat or finish what you were saying; answer only this:] ' + t : t);
 }
 // The token is the slow part (one backend round trip): fetch it while the pointer is on the button.
 function vPrefetch() {
@@ -1255,7 +1256,7 @@ const VTOOLS = {
   my_inbox: {
     ok: () => !!window.pulse.gmailList, read: true,
     d: { description: 'Read the user\'s Gmail (read only): the newest mail that matters. focus: "important" (default — unread mail Gmail marks important or starred, last 2 days), "unread" (all unread, last 2 days), "recent" (the newest real mail in the inbox, read or not, last 7 days — use for «آخر ميل»، «آخر ميل فيه كذا حد»; each item says how many people are on it), "mentions" (someone @-mentioned them or assigned them something in a Google Doc / Sheet / Slides, last 7 days), "search" (Gmail search in query, e.g. from:katatny or subject:SeaPerch).', parameters: { type: 'OBJECT', properties: { person: { type: 'STRING', description: 'Only mail from this teammate (their name as the user said it)' }, focus: { type: 'STRING', enum: ['important', 'unread', 'recent', 'mentions', 'search'] }, query: { type: 'STRING', description: 'Gmail search words (focus=search)' }, days: { type: 'NUMBER' } } } },
-    viz: (r) => ({ kind: 'mail', title: r.title, items: r.emails.slice(0, 8) }),
+    viz: (r) => (r.error || r.ask || !Array.isArray(r.emails) ? null : { kind: 'mail', title: r.title, items: r.emails.slice(0, 8) }),
     run: async (a) => {
       const mp = vMailPerson(a.person); if (mp && mp.res) return mp.res;
       if (mp) { a.focus = 'search'; a.query = ('from:' + mp.email + ' ' + String(a.query || '').replace(/from:\S+/g, '')).trim(); a.days = a.days || 14; }
@@ -1585,7 +1586,7 @@ const VTOOLS = {
   read_email: {
     ok: () => !!window.pulse.gmailThread, read: true,
     d: { description: 'Read one email in full (the newest message of a thread) so you can tell the user exactly what it says. thread = the thread id from my_inbox; or about = sender / subject words.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, person: { type: 'STRING', description: 'A teammate\'s name exactly as the user said it («محمد عصام»، «زياد»): their newest mail to the user' }, about: { type: 'STRING', description: 'Subject or other words (not the person\'s name)' } } } },
-    viz: (r) => (r.error ? null : { kind: 'mail', title: 'Email · ' + (r.subject || ''), items: [{ from: r.from, subject: r.subject, when: r.when, gist: String(r.text || '').slice(0, 260), thread: r.thread }] }),
+    viz: (r) => (r.error || r.ask || !r.thread ? null : { kind: 'mail', title: 'Email · ' + (r.subject || ''), items: [{ from: r.from, subject: r.subject, when: r.when, gist: String(r.text || '').slice(0, 260), thread: r.thread }] }),
     run: async (a) => {
       let thread = String(a.thread || '').trim();
       if (!thread) {
