@@ -104,5 +104,6 @@ Data: Google Sheet **"GIE Pulse — Data"** (`1SZZQIgGHfTt83yvzhfjObc3hjSjl_oWIn
 5. New projects with themes: **UAE AI & IoT** (https://uae.arabiotai.org/, `#0F719A #19CDD1 #0EAFC8`, Chakra Petch, logo `~/Downloads/pj-logo-uaeiot.webp`) and **NASA Space Apps** (https://www.spaceappschallenge.org/, `#1B2B85 #E7F434 #0050D8 #2491FF #E52207`, Fira Sans, logo `~/Downloads/pj-logo-nasa.png`).
 6. Android push when app fully closed (FCM, free tier) + notification action buttons.
 7. Optional: move the voice prompt to the backend so wording fixes need no release.
+8. Count **private** meetings in their owner's meeting hours while they stay hidden from everyone else (today `calendarEvents()` in `src/google.js` and the copy in `mobile/bridge.js` skip `visibility === 'private'`). iPhone/web get it on a push with no version; Android, Windows and Mac only with the next release Ahmed approves. Ahmed said Dec 12: plan only, don't do it yet.
 
 Full history of every change: `HANDOFF.md`. Design system: `DESIGN.md`.
