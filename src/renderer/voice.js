@@ -605,7 +605,7 @@ const vSpoken = (txt) => V_PROJ_SAY.reduce((t, [re, ar]) => t.replace(re, ar), S
 function vSpokenObj(o) {
   if (typeof o === 'string') return /^[\w.+-]+@|^https?:|^[A-Za-z0-9_-]{12,}$/.test(o) ? o : vSpoken(o);
   if (Array.isArray(o)) return o.map(vSpokenObj);
-  if (o && typeof o === 'object') { const r = {}; Object.keys(o).forEach((k) => { r[k] = /^(id|ids|key|email|thread|thread_id|space_id|url|link|meet)$/i.test(k) ? o[k] : vSpokenObj(o[k]); if (/pct$/i.test(k) && Number.isFinite(Number(o[k])) && o[k] !== null && o[k] !== '') r[k + '_said'] = vNumWords(Math.round(Number(o[k]))) + ' في المية'; }); return r; }
+  if (o && typeof o === 'object') { const r = {}; Object.keys(o).forEach((k) => { r[k] = /^(id|ids|key|email|thread|thread_id|space_id|url|link|meet)$/i.test(k) ? o[k] : vSpokenObj(o[k]); if (/pct$/i.test(k) && Number.isFinite(Number(o[k])) && o[k] !== null && o[k] !== '') r[k + '_said'] = vNumWords(Math.round(Number(o[k]))) + ' في المية'; if (/^(title|task|removed|new_title)$/i.test(k) && typeof o[k] === 'string' && /[0-9\u0660-\u0669]/.test(o[k])) r[k + '_said'] = vDigitsSaid(o[k]); }); return r; }
   return o;
 }
 // The reminder before a due date: the working day before it (Friday/Saturday go back to Thursday) at 9:00, worked out here
@@ -620,6 +620,8 @@ function vReminderOffer(list) {
   const at = ymd(d) + 'T09:00';
   return { at, say: 'أفكّرك بيها ' + (isTom ? 'بكرة' : 'يوم ' + DAY[d.getDay()]) + ' الساعة تسعة الصبح، قبل التسليم؟', text: (list.find((t) => vYmd(t.due) === dues[0]) || {}).title || '' };
 }
+// «تجربة صوت ٣٦» → «تجربة صوت ستة وتلاتين»: numbers inside titles are given in words too
+function vDigitsSaid(t) { return String(t).replace(/[0-9\u0660-\u0669]{1,3}(?![0-9\u0660-\u0669])/g, (m) => vNumWords(Number(m.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660))))); }
 // 36 → «ستة وتلاتين»: percentages are given to the voice in words, so it never reads the digits wrong
 function vNumWords(n) {
   n = Math.round(Number(n) || 0); if (n < 0) return 'سالب ' + vNumWords(-n); if (n > 999) return String(n);
@@ -787,7 +789,7 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - reply_email / send_email: ALWAYS call the tool first (confirmed=false) so the To / Cc card is on screen, and read the names from it. Never ask «أبعت؟» before that card is shown.
 - Two people with the same or a similar name (زياد = Ziad / Zaid, محمد…): ask which one by full name. Never pick one and never answer your own question.
 - «مين سجل تاسكات النهارده؟» → logged_today. Never say nobody logged anything without it.
-- Percentages: say them from the matching *_said field word for word (load_pct_said «ستة وتلاتين في المية»); never read the digits yourself.
+- Numbers inside a task title: say the title from its *_said field (title_said, task_said) so the number is right. Percentages: say them from the matching *_said field word for word (load_pct_said «ستة وتلاتين في المية»); never read the digits yourself.
 - Mail search (my_inbox focus=search): write names and companies in Latin letters as they appear in email (ميوز → MUSE, سي بيرش → SeaPerch). If nothing comes back, try another spelling or the sender's domain before saying nothing was found.
 - When the user says yes to a card: FIRST say out loud «تمام، ثواني بنفّذ», THEN call the tool with confirmed=true in the same turn. Say «ثواني بنفّذ» only then, when a card is on screen and they said yes; while you are still preparing a card say «ثواني» only. After the result comes back ALWAYS say in one short sentence what happened; never stay silent.
 - After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change anything on an open task card (title, project, due, hours, priority, person) use update_card (don't rebuild it): FIRST say «ثواني بعدّل», then call it; several tasks or fields go in ONE call (changes). Then say only what its changed list says and ask «أنفّذها كده؟». For other cards call again with confirmed=false.
@@ -1930,6 +1932,10 @@ async function vRun(name, args) {
   const p = VO.pending;
   // a yes to an open card runs that card as it is on screen (with voice / tap edits) — before re-reading the arguments,
   // so a field fixed with update_card is never asked for again
+  // only the user can say yes: a card that appeared after their last words has not been answered yet
+  if (VBUTTON_ONLY.includes(name) && args.confirmed === true && p && p.name === name && p.card.state === 'pending' && !(VO.lastUserAt > p.at)) {
+    return { status: 'not_saved', saved: false, app_note: 'NOTHING WAS SAVED OR CHANGED. The user has not answered the card on screen yet. Ask «أنفّذ؟» in one short sentence and wait for their answer. Never call with confirmed=true before they say yes.' };
+  }
   if (VBUTTON_ONLY.includes(name) && args.confirmed === true && p && p.name === name && p.card.state === 'pending') {
     // the user said yes to what is on screen (including anything they changed by voice or by tap): do exactly that card
     if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { ask: 'The due date is still empty on the card. Ask for it (then use update_card), nothing saved yet.' };
@@ -1954,7 +1960,7 @@ async function vRun(name, args) {
   VO.pending = { name, key: plan.key, plan, card, at: Date.now() };
   vRender();
   if (wasYes) return { status: 'not_done_yet', summary: plan.facts, note: 'NOTHING WAS SAVED. The details changed, so a NEW confirmation card is on screen. Do NOT say it is done. Read the new card in one short Egyptian Arabic sentence and ask "أنفّذ؟" again.' };
-  if (VBUTTON_ONLY.includes(name)) return { status: 'needs_confirmation', summary: plan.facts, note: 'A card is on screen and NOTHING IS SAVED YET (never say سجلت / اتسجلت / عملت now — say «جهزتلك الكارت»). Read it back in one short Egyptian Arabic sentence (mention any warning, and say the due day by its weekday from summary) and ask clearly: «أنفّذها خلاص؟». Any agreement (تمام، أيوه، ماشي، اوكي، نفّذ، ودّي، يلا، توكل على الله…) → call the same tool with confirmed=true right away. A change → update_card. Never say it is done until a call returns status done.' };
+  if (VBUTTON_ONLY.includes(name)) return { status: 'needs_confirmation', summary: plan.facts, note: 'A card is on screen and NOTHING IS SAVED OR CHANGED YET (never say سجلت / اتسجلت / عملت / عدلت / غيرت / نقلت / خليتها now — say «جهزتلك الكارت»). Read it back in one short Egyptian Arabic sentence (mention any warning, and say the due day by its weekday from summary) and ask clearly: «أنفّذها خلاص؟». Any agreement (تمام، أيوه، ماشي، اوكي، نفّذ، ودّي، يلا، توكل على الله…) → call the same tool with confirmed=true right away. A change → update_card. Never say it is done until a call returns status done.' };
   return { status: 'needs_confirmation', summary: plan.facts, note: 'A confirmation card is on screen. Read the summary in one short Egyptian Arabic sentence (mention any warning) and ask "أنفّذ؟". Call again with confirmed=true only after a clear yes.' };
 }
 // a spoken yes: the tool call is already running, so the line shows on screen at once (the voice then confirms the result)
@@ -2117,7 +2123,7 @@ function vCheckTurn() {
   if (vClaimsSave(said, V_EDIT_CLAIM) && !(VO.lastSaveAt > VO.lastUserAt) && !(VO.lastEditAt > VO.lastUserAt)) {
     VO.guardFor = VO.lastUserAt;
     VO.lines.push({ who: 'tool', text: 'لسه ما اتعدّلش حاجة، ثواني' }); VO.cur = {}; vRender();
-    vSendText('[App check: NOTHING WAS CHANGED. No edit ran after the user\'s last message. Say in one short Egyptian sentence that it is not changed yet, then ' + (card ? 'call update_card now with what the user asked (several tasks: one changes item each), and say only what its changed list says.' : 'call edit_task now for the saved task with what the user asked (confirmed=false), and say only what it returns.') + ' Never say عدلت / غيرت / نقلت unless a tool returned card_updated or done.]');
+    vSendText('[App check: NOTHING WAS CHANGED. No edit ran after the user\'s last message. Say in one short Egyptian sentence that it is not changed yet, then ' + (card && VO.pending.name === 'edit_task' ? 'ask «أنفّذ التعديل ده؟» about the card on screen and wait for the answer (do not call any tool now).' : card ? 'call update_card now with what the user asked (several tasks: one changes item each), and say only what its changed list says.' : 'call edit_task now for the saved task with what the user asked (confirmed=false), and say only what it returns.') + ' Never say عدلت / غيرت / نقلت unless a tool returned card_updated or done.]');
     return;
   }
   if (vClaimsSave(said) && !(VO.lastSaveAt > VO.lastUserAt)) {
