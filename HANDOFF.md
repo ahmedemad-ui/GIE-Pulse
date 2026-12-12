@@ -552,3 +552,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - **No half lines.** `vAskOnce` builds whole questions that each end in ؟ (no «عشان أكمّل الكارت:» lead). A Pulse line cut off by his voice now shows only the sentences it finished; a line with no finished sentence is not shown (was shown with «…»).
 - **Hours never made up.** `vKeepSaidHours` (task names are matched only by the words that tell one task from the others) (both add_my_task and assign_tasks): hours or size the model sends stay only when his own words in the last 8 minutes hold that amount. An amount said next to a task's name belongs to that task; amounts with no name cover tasks with no amount of their own, once each; «كلهم ساعتين» covers all. A task with no said hours gets the question by name: `vHoursAsk` → «وتاسك «الحجز» هتاخد كام ساعة؟». A task already asked by name is accepted on the next call, so no loop. The «اللي زيها بتاخد حوالي X ساعات» proposal and the `|| 3` fallback are gone (no card until every task has hours he gave).
 - Only `src/renderer/voice.js` changed. Sign-in files untouched (WebSession.gs, build-web.js, bridge.js).
+
+## 12 Dec, 11:05 PM — Pulse Voice: edit card "before" hours (web only, no version bump)
+- Found in the re-test: editing a task made a minute earlier by voice showed «Hours 0 → 2» although it had 1 h. Pulse keeps just-made tasks in `VO.recent` (looked up first by `vFindTask`), and those entries had no hours, size or priority.
+- Fix: `vRemember` now stores `hours`, `size` and `priority` too. The save itself was always right; only the "before" value on the card was wrong.
+- Sign-in files untouched.

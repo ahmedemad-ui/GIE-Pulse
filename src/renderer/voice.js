@@ -1065,7 +1065,7 @@ function vRemember(made, titles, list) {
   const ids = rows.map((t) => t && t.id).filter(Boolean);
   if (ids.length) VO.undo = { ids, titles, at: Date.now() };
   VO.recent = VO.recent || [];
-  rows.forEach((r, i) => { if (!r || !r.id) return; const t = (list || [])[i] || {}; VO.recent.push({ id: r.id, title: r.title || titles[i] || t.title, assignee: r.assignee || t.email || S.data.me.email, projectId: r.projectId || t.projectId, due: r.due || t.due, status: 'open', createdBy: S.data.me.email, at: Date.now() }); });
+  rows.forEach((r, i) => { if (!r || !r.id) return; const t = (list || [])[i] || {}; VO.recent.push({ id: r.id, title: r.title || titles[i] || t.title, assignee: r.assignee || t.email || S.data.me.email, projectId: r.projectId || t.projectId, due: r.due || t.due, hours: Number(r.hours) || Number(t.hours) || 0, size: r.size || t.size, priority: r.priority || t.priority, status: 'open', createdBy: S.data.me.email, at: Date.now() }); });
 }
 
 // «ميل محمد عصام»: a teammate's name → their address. Several with that name, or only the first name said → ask which.
