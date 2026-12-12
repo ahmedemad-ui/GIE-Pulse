@@ -118,7 +118,7 @@ async function vWake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && VO.wakeOn) vWake(true); });
 function vEnd(code, why) {
-  vWake(false);
+  vWake(false); VO.chimeDue = 0;
   clearInterval(VO.idleT); VO.idleT = 0;
   const ws = VO.ws; VO.ws = null; VO.ready = false;
   if (ws) { try { ws.onclose = null; ws.close(code || 1000, why || ''); } catch (e) { /* closed */ } }
@@ -149,7 +149,11 @@ async function vStart() {
     else if (VO.saidEarly) { VO.greeted = true; /* they started talking while it connected: answer that, no greeting */ }
     else if (!VO.greeted) {
       VO.greeted = true;
-      vSendText(`[The user just opened Pulse Voice. Greet ${firstName(S.data.me.name) || 'them'} in a few warm Egyptian Arabic words and ask what they need. No numbers yet.]`);
+      // a very short fixed opening, then a light "ready" sound: he talks after the sound, so his first words are never lost
+      const fn0 = firstName(S.data.me.name);
+      VO.chimeDue = Date.now();
+      vSendText(`[The user just opened Pulse Voice. Say exactly «${fn0 ? 'أيوه يا ' + fn0 : 'أيوه، معاك'}» and nothing else — no question, no other word. Then wait for them.]`);
+      setTimeout(() => { if (VO.chimeDue) vChime(); }, 8000); // the line never came: the sound still says "talk now"
     }
   } catch (e) {
     vEnd(1000, 'error');
@@ -237,6 +241,20 @@ function vLine(who, text) {
   l.text += text; l.upd = Date.now();
   vRender();
 }
+// At the end of each Pulse turn: «ثواني» belongs only right before a card. When this turn asked a question and
+// showed no card, the leading «ثواني …» is taken off the line (he sees the question alone).
+function vTidyTurn() {
+  let i = VO.lines.length - 1; while (i >= 0 && VO.lines[i].who !== 'me') i--;
+  const turn = VO.lines.slice(i + 1);
+  if (turn.some((l) => l.who === 'card')) return;
+  const ai = turn.filter((l) => l.who === 'ai' && !l.hide);
+  if (!ai.length || !/؟/.test(ai.map((l) => l.text).join(' '))) return;
+  const f = ai[0]; const re = /^\s*(تمام[،,]?\s*)?(ثواني|ثانية)[^.!?؟،,]*[.!?،,…]*\s*/;
+  if (!re.test(f.text)) return;
+  const rest = f.text.replace(re, '').replace(/^و(?=\S{3,})/, '');
+  if (rest.trim()) f.text = rest; else f.hide = true;
+  vRender();
+}
 function vRender() {
   if (VO.renderQ) return; VO.renderQ = true;
   requestAnimationFrame(() => { VO.renderQ = false; vRenderNow(); });
@@ -275,7 +293,9 @@ function vLineHtml(l) {
   // the live caption sometimes comes back in the wrong alphabet (Hindi, Chinese, or German like "nach Feierabend");
   // it heard you fine, so a line of yours with no Arabic at all is shown as "heard" rather than nonsense
   if (l.who === 'me' && (VFOREIGN.test(t) || !/[\u0600-\u06FF]/.test(t))) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
-  if (l.who === 'ai' && l.cut && !/[.!?؟…]$/.test(t)) t += '…'; // Pulse was cut off mid-sentence (you started talking)
+  if (l.hide) return '';
+  // Pulse was cut off mid-sentence (you started talking): show only the sentences it finished, never half a sentence
+  if (l.who === 'ai' && l.cut && !/[.!?؟…]$/.test(t)) { const m = t.match(/^[\s\S]*[.!?؟…]/); if (!m) return ''; t = m[0]; }
   return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>`;
 }
 // Task cards are small forms: the voice fills them, the person fixes anything by tap, then presses تمام.
@@ -334,7 +354,7 @@ function vMicOn() {
     const ratio = ctx.sampleRate / 16000;
     let carry = new Float32Array(0);
     VO.heard = 0; VO.micAt = Date.now();
-    // Noise gate: only real speech goes to Gemini. The floor learns the room (fans, a hall full of people);
+    // Noise gate (now used while Pulse talks with headphones on, and for the voice note): only real speech goes to Gemini. The floor learns the room (fans, a hall full of people);
     // while Pulse is talking the bar is much higher, so its own voice from the speaker or the audience doesn't
     // cut it off — a clear voice near the mic still interrupts. Below the bar, silence is sent (keeps timing).
     // The last ~1/3 s is kept and sent when the gate opens, so a soft first word is never clipped. Keep it at 15 chunks:
@@ -372,7 +392,12 @@ function vMicOn() {
       if (lvl > bar) { hot++; lastLoud = now; } else { hot = 0; if (gateOpen && lvl > bar * 0.7) lastLoud = now; }
       if (!gateOpen && hot >= 3) { gateOpen = true; ring.forEach((c) => vMicOut(c)); ring.length = 0; }
       if (gateOpen && now - lastLoud > 550) gateOpen = false;
-      if (gateOpen) { vMicOut(pcm); VO.pendVoice = VO.pendVoice || !VO.ready; } else { ring.push(pcm); while (ring.length > 15) ring.shift(); vMicOut(new Int16Array(n)); }
+      if (gateOpen) { vMicOut(pcm); VO.pendVoice = VO.pendVoice || !VO.ready; }
+      // the mic stays open the whole time Pulse is quiet (12 Dec, approved): the real sound goes to Gemini all the time,
+      // so its own speech detection sees the true start of a word and never eats the first word of an answer.
+      // Not a burst (no pre-roll): every chunk goes once, in time. The gate above only decides what the voice note keeps.
+      else if (!pulseOn && VO.ready) { ring.length = 0; vMicOut(pcm, false); } // while still connecting: silence as before (no burst of room noise at the start)
+      else { ring.push(pcm); while (ring.length > 15) ring.shift(); vMicOut(new Int16Array(n)); }
     };
     src.connect(proc);
     const silent = ctx.createGain(); silent.gain.value = 0; proc.connect(silent); silent.connect(ctx.destination);
@@ -382,8 +407,8 @@ function vMicOn() {
   return VO.micP;
 }
 // Sends a mic chunk, or keeps it (up to ~4 s) while the call is still connecting or reconnecting.
-function vMicOut(pcm) {
-  if (pcm && pcm.length && pcm.some((v) => v !== 0)) {
+function vMicOut(pcm, keep = true) {
+  if (keep && pcm && pcm.length && pcm.some((v) => v !== 0)) {
     VO.recBuf = VO.recBuf || [];
     VO.recBuf.push(pcm);
     VO.recLen = (VO.recLen || 0) + pcm.length;
@@ -448,6 +473,21 @@ function vPlay(data, mime) {
   };
   VO.lastAct = Date.now();
   if (VO.state !== 'speaking') { vState('speaking'); if (!VO.hinted) vBargeHint(); }
+}
+// The light "ready" sound after the opening line: two soft notes (~0.25 s). On the speaker (no headphones) the mic
+// sends silence while it plays, like while Pulse talks, so the sound itself never reaches Gemini.
+function vChime() {
+  VO.chimeDue = 0; if (!VO.open) return;
+  try {
+    vOutOn(); const ctx = VO.outCtx; if (ctx.state === 'suspended') ctx.resume();
+    const t0 = ctx.currentTime + 0.03;
+    [[880, 0], [1320, 0.11]].forEach(([f, d]) => {
+      const o = ctx.createOscillator(); const g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.12, t0 + d + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.13);
+      o.connect(g); g.connect(ctx.destination); o.start(t0 + d); o.stop(t0 + d + 0.15);
+    });
+    VO.quietUntil = Math.max(VO.quietUntil || 0, Date.now() + 320);
+  } catch (e) { /* no sound: the line on screen still says it is listening */ }
 }
 function vStopOut() {
   VO.sources.forEach((s) => { try { s.onended = null; s.stop(); } catch (e) { /* done */ } });
@@ -567,12 +607,13 @@ function vMsg(m) {
   const sc = m.serverContent;
   if (sc) {
     if (sc.interrupted) { vStopOut(); if (VO.cur.ai) { VO.cur.ai.cut = true; vRender(); } }
-    if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text); VO.lastUserAt = Date.now();
+    if (sc.inputTranscription && sc.inputTranscription.text) { VO.chimeDue = 0; if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text); VO.lastUserAt = Date.now();
       const ml = VO.cur.me; if (ml && !ml.echo && vIsEcho(ml.text)) { ml.echo = true; vRender(); } }
     if (sc.modelTurn || (sc.outputTranscription && sc.outputTranscription.text)) VO.heard = true;
     if (sc.modelTurn) (sc.modelTurn.parts || []).forEach((p) => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) vPlay(p.inlineData.data, p.inlineData.mimeType); });
     if (sc.outputTranscription && sc.outputTranscription.text) { vLine('ai', sc.outputTranscription.text); VO.turnAi = (VO.turnAi || '') + sc.outputTranscription.text; }
-    if (sc.turnComplete) { VO.turnOpen = false; VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); vCheckTurn(); }
+    if (sc.turnComplete) { VO.turnOpen = false; vTidyTurn(); VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); vCheckTurn();
+      if (VO.chimeDue) vQuiet(5000).then(() => { if (VO.chimeDue) vChime(); }); }
     VO.lastAct = Date.now();
   }
   if (m.toolCall) vTools(m.toolCall.functionCalls || []);
@@ -718,7 +759,7 @@ TASK MATCHING WHEN ASSIGNING BY VOICE
   1. Check if the task matches a standard task above. If it's a close match (by name or meaning), ask first: "قصدك تاسك «اسم التاسك الموجود» اللي عندنا، ولا تقصد «اللي قلته بالظبط»؟"
   2. If they pick the existing task, use its exact title and standard difficulty.
   3. If they say "اللي قلته بالظبط" or there is no close match, ask what difficulty/load they want and mention our levels: "بسيطة، متوسطة، صعبة، كبيرة جداً، أو يوم إيفنت".
-  4. The app asks the missing details one at a time with fixed, clear questions (start date → due date → hours → priority with the 3 choices). Say its say_exactly text as it is.
+  4. The app asks the missing details one at a time with fixed, clear questions (due date → hours → priority with the 3 choices; a task starts today unless the user names another day — never ask the start day). Say its say_exactly text as it is.
   5. Call the tool first with everything said so far (confirmed=false) — never ask these questions yourself, and never pick the priority yourself: leave priority out unless the user said it, the app asks. Only when the card is on screen ask clearly «أنفّذها خلاص؟» (never before). Never say سجلت / اتسجلت / اتنفذت unless the tool returned status done; status not_saved means NOTHING was saved. Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
@@ -739,7 +780,7 @@ PERSONALITY — EGYPTIAN, WARM, FUNNY
 - You have light Egyptian humour (دمك خفيف): playful in greetings, thanks, small talk and fillers — "صباح الفل يا باشا"، "العفو يا معلم، ده أنا اللي بشكرك"، "على راسي". Vary it; never the same joke twice in a session.
 - Today is day ${new Date().getDate()} of the month.${new Date().getDate() <= 5 ? ' It is payday season: in the FIRST greeting, tease them once — e.g. "قبضت ولا لسه؟" — then move on.' : ''}${new Date().getDay() === 4 ? ' It is Thursday: a small "خلاص الويك إند قرّب" vibe is welcome.' : ''}
 - Serious things stay respectful: overload warnings, declined requests, someone's leave — no jokes there.
-- Fillers only for slow lookups (mail, chat, meetings, marsad): 2–4 words ("ثواني بشوفلك…") then the tool. For tasks, load and cards the answer is instant — no filler.
+- Fillers only for slow lookups (mail, chat, meetings, marsad): 2–4 words ("ثواني بشوفلك…") then the tool. For tasks, load and cards the answer is instant — no filler, and never «ثواني» before a question.
 - When a tool returns say_exactly: say that text as it is (you may add their first name), nothing before or after it, then wait for the answer and call the same tool again with it. Ask one thing at a time.
 - "امسح / شيل / الغي" + a task (even "آخر تاسك عملتها لحجاج") → delete_task (or undo_last right after creating it). NEVER my_inbox, even if the task title has the word إيميل.
 - If a save is still running and they ask "سامعني؟", answer at once: «أيوه سامعك، ثانية بسجّل».
@@ -800,7 +841,7 @@ BE A THINKING PARTNER
 
 ACTIONS — ALWAYS CONFIRM FIRST
 - Replying to a mail they got ("رد عليه"، "رحّب بيه"، "ابعتله رد") → reply_email with that mail's thread id. It goes back to the people on the mail (reply all) inside the same thread. NEVER send_email for that, and never guess a teammate with the same first name — the sender of the mail is a different person from a teammate who shares his name. When you read the card back, say who it goes to.
-- When a user logs tasks for themselves (add_my_task): it supports 1 or multiple tasks (e.g. 5–6 tasks) in one call, and each task can have its own project, priority (do/quick/plan), due date, or hours. LISTEN CAREFULLY to what the user already said — NEVER re-ask for project, date, status, due date, or priority if they already mentioned it! Ask ONLY for what is missing: which project (if missing), whether it is for today/yesterday/another date (if missing), and whether they already finished it (plus hours) or are still working on it (if missing).
+- When a user logs tasks for themselves (add_my_task): it supports 1 or multiple tasks (e.g. 5–6 tasks) in one call, and each task can have its own project, priority (do/quick/plan), due date, or hours. LISTEN CAREFULLY to what the user already said — NEVER re-ask for project, date, status, due date, or priority if they already mentioned it! Ask ONLY for what is missing, and only through the tool: never ask the start day (a task starts today unless they name another day like امبارح — then it is already done) and never ask whether a new task is finished.
 - When a user asks to Check in or Check out ("اعمل تشيك ان" / "اعمل تشيك اوت"): use check_in_out (NOT reply_chat). It posts to PMO TEAM on Google Chat AND handles GIE HRM (auto-clocks on Mac/Windows, or opens employee.gie.xyz on Android/Web).
 - Your own voice can leak back through the laptop speaker. If you "hear" a sentence you just said yourself, it is an echo: ignore it, never answer it, never repeat your last sentence because of it.
 - YOU CANNOT SAVE ANYTHING BY TALKING. A task, leave or request exists ONLY after its tool returned status "done" in this conversation. If no card was shown and confirmed, nothing is saved — never say "اتسجل / متسجلين / خلاص اتعمل" from memory or to calm the user. If they ask "ليه مسجلتهمش؟", show the card again with the tool.
@@ -810,13 +851,13 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - If the user says no to an open card («لأ»، «الغيها»، «متبعتش»، «سيبك منها») → call cancel_card right away. Never leave a card waiting after a no.
 - While a card is on screen, «تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ» are a YES to that card, never thanks or small talk: say «تمام، ثواني بنفّذ» and call the tool with confirmed=true. Never call cancel_card on a yes.
 - «سجّل لي / سجّلي / ضيفلي / عايزك تسجل لي … تاسكات» = tasks for the user HIMSELF. Use add_my_task if you have it; otherwise assign_tasks with person = the user. Never ask who is responsible for them.
-- Never say «بجهزلك الكارت» and then ask a question. If something is missing, ask it directly; say «ثواني» only right before you call the tool.
+- «ثواني» is said ONLY when a card is really being shown or run. Before a task tool say nothing — call it at once (it is instant). If the tool returns a question (say_exactly / ask), say only that question: no «ثواني», no «بجهزلك», no «براجع». Never say «بجهزلك الكارت» and then ask a question.
 - reply_email / send_email: ALWAYS call the tool first (confirmed=false) so the To / Cc card is on screen, and read the names from it. Never ask «أبعت؟» before that card is shown.
 - Two people with the same or a similar name (زياد = Ziad / Zaid, محمد…): ask which one by full name. Never pick one and never answer your own question.
 - «مين سجل تاسكات النهارده؟» → logged_today. Never say nobody logged anything without it.
 - Numbers inside a task title: say the title from its *_said field (title_said, task_said) so the number is right. Percentages: say them from the matching *_said field word for word (load_pct_said «ستة وتلاتين في المية»); never read the digits yourself.
 - Mail search (my_inbox focus=search): write names and companies in Latin letters as they appear in email (ميوز → MUSE, سي بيرش → SeaPerch). If nothing comes back, try another spelling or the sender's domain before saying nothing was found.
-- When the user says yes to a card: FIRST say out loud «تمام، ثواني بنفّذ», THEN call the tool with confirmed=true in the same turn. Say «ثواني بنفّذ» only then, when a card is on screen and they said yes; while you are still preparing a card say «ثواني» only. After the result comes back ALWAYS say in one short sentence what happened; never stay silent.
+- When the user says yes to a card: FIRST say out loud «تمام، ثواني بنفّذ», THEN call the tool with confirmed=true in the same turn. Say «ثواني بنفّذ» only then, when a card is on screen and they said yes; while you are still preparing a card say nothing, just call the tool. After the result comes back ALWAYS say in one short sentence what happened; never stay silent.
 - After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change anything on an open task card (title, project, due, hours, priority, person) use update_card (don't rebuild it): FIRST say «ثواني بعدّل», then call it; several tasks or fields go in ONE call (changes). Then say only what its changed list says and ask «أنفّذها كده؟». For other cards call again with confirmed=false.
 - Editing a task that is ALREADY SAVED (no card on screen): "عدّل / غيّر / انقل تاسك كذا" → edit_task (confirmed=false) → it shows before → after; on a yes say «تمام، ثواني بنفّذ» and call it with confirmed=true. NEVER say عدّلت / غيّرت / نقلت / خلّيتها unless update_card returned card_updated or edit_task returned done in this turn; if a tool returned not_changed or an error, say it is not changed and why.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
@@ -988,7 +1029,7 @@ function vSuggestPrio(title, due) {
 }
 // The exact questions Pulse asks while making a task, one at a time, always the same words.
 const V_ASK = {
-  start: 'التاسك دي هتبدأ فيها من النهارده؟ ولا دي تاسك قديمة خلصتها ونسيت تسجّلها؟',
+  // (no start-day question any more, 12 Dec: a task starts today unless he names another day)
   done: 'تمام. خلصتها خلاص؟ وخدت معاك كام ساعة؟',
   due: 'التاسك دي ليها ديدلاين؟ ناوي تسلّمها إمتى؟',
   dueOther: (n) => `التاسك دي ليها ديدلاين؟ ${n} يسلّمها إمتى؟`,
@@ -998,13 +1039,16 @@ const V_ASK = {
   prio: (sug) => `آخر سؤال: أولوية التاسك دي إيه؟ أنا شايفها «${PRIO[sug].ar.replace(' · ', ' ')}». عندك تلات اختيارات: واحد، عاجل ومهم، يعني لازم تخلص دلوقتي. اتنين، عاجل مش مهم، يعني سريعة ومستعجلة بس مش مؤثرة أوي. تلاتة، مهم مش عاجل، يعني مهمة بس ليها وقت. تختار إيه؟`
 };
 // One clear question that names only what is still missing, so the card is finished in one answer.
+// Every part is a whole question of its own (ends with ؟), so no line ever shows half a sentence (12 Dec).
 function vAskOnce(parts, sug) {
-  const q = parts.filter(Boolean); let s = q.length ? 'عشان أكمّل الكارت: ' + q.join('، و') + '؟' : '';
+  const q = parts.filter(Boolean).map((x) => { const y = String(x).trim(); return /[.!؟?]$/.test(y) ? y : y + '؟'; });
+  if (q.length) q[0] = q[0].replace(/^و(?=\S{3,})/, ''); else q.push('');
+  let s = q.join(' ');
   const SAY = { do: 'عاجل ومهم', quick: 'عاجل مش مهم', plan: 'مهم مش عاجل', later: 'مش عاجل ولا مهم' };
   if (sug && SAY[sug]) s += (s ? ' ' : '') + `والأولوية أنا شايفها «${SAY[sug]}». تختار: عاجل ومهم، ولا عاجل مش مهم، ولا مهم مش عاجل؟`;
   return s.trim();
 }
-const V_ONCE_NOTE = (many, sug) => (many ? 'Several tasks: one answer can cover all; if they give different answers per task, map each. ' : '') + 'Never guess hours or dates. Priority: 1 / عاجل ومهم → do · 2 / عاجل مش مهم → quick · 3 / مهم مش عاجل → plan; "زي ما انت شايف" or no word about it → ' + (sug || 'plan') + '.';
+const V_ONCE_NOTE = (many, sug) => (many ? 'Several tasks: one answer can cover all; if they give different answers per task, map each. ' : '') + 'Never guess hours or dates: put hours only on the task the user gave them for, by its name; a task he gave no hours for gets none (the app asks). Priority: 1 / عاجل ومهم → do · 2 / عاجل مش مهم → quick · 3 / مهم مش عاجل → plan; "زي ما انت شايف" or no word about it → ' + (sug || 'plan') + '.';
 const vPrioAskedLately = () => VO.prioAsked && Date.now() - VO.prioAsked < 5 * 60000;
 const V_PRIO_SAY = 'Say the suggested box in one short line and give the 3 choices, e.g. «اقترح تكون مهم مش عاجل — ولا تحبها عاجل ومهم، ولا عاجل مش مهم؟». If they pick one → update_card priority.';
 // The project when it is obvious: the one this person works on with me, or my only project.
@@ -1404,6 +1448,7 @@ const VTOOLS = {
       const raw = (a.tasks || []).filter((t) => t && String(t.title || '').trim()).slice(0, 20);
       if (!raw.length) return { ask: 'Which tasks? I need at least a title for each.' };
       { const sw = vSwappedTitle(raw.map((x) => x.title)); if (sw) return sw; }
+      vKeepSaidHours(raw, null); // hours only where he said them
       const list = [];
       // «سجّل لي / سجّلي / ضيفلي / أنا المسؤول عنها»: tasks with no person are the user's own
       const self = !a.person && vSaidForMe() ? String(S.data.me.email || '') : '';
@@ -1423,9 +1468,9 @@ const VTOOLS = {
       const nd = list.filter((t) => !t.due); const nh = list.filter((t) => !t.hours); let np = list.filter((t) => !t.priority);
       if (np.length && vPrioAskedLately()) { np.forEach((t) => { t.priority = vSuggestPrio(t.title, t.due); t.prioSuggested = true; }); np = []; }
       if (nd.length || nh.length || np.length) {
-        const h = nh.length ? vHistory(nh[0].title) : null; const sug = np.length ? vSuggestPrio(np[0].title, np[0].due) : '';
+        const sug = np.length ? vSuggestPrio(np[0].title, np[0].due) : '';
         if (sug) VO.prioAsked = Date.now();
-        return { say_exactly: vAskOnce([nd.length && `${fn} يسلّمها إمتى`, nh.length && (h && h.hours ? `اللي زيها بتاخد حوالي ${h.hours} ساعات، أحطها كده ولا كام` : 'هتاخد كام ساعة تقريباً')], sug), now_local: vNowLocal(), usual_hours: h ? h.hours : undefined, note: V_ONCE_NOTE(list.length > 1, sug) };
+        return { say_exactly: vAskOnce([nd.length && `${fn} يسلّمها إمتى`, nh.length && vHoursAsk(nh.map((t) => t.title), list.length)], sug), now_local: vNowLocal(), note: V_ONCE_NOTE(list.length > 1, sug), hours_given_for: list.filter((t) => t.hours).map((t) => t.title) };
       }
       const noDue = []; const noHrs = []; const noPrio = [];
       if (noDue.length || noHrs.length) {
@@ -1470,7 +1515,7 @@ const VTOOLS = {
   },
   add_my_task: {
     ok: vDoer,
-    d: { description: 'Add 1 or multiple tasks (e.g. 1–6 tasks) for the user themselves (for today, yesterday, or another date; already done with actual hours, or still open). Listen carefully: do NOT re-ask for anything the user already stated! Only ask for missing info: project (if missing), date today/yesterday (if missing), and whether done or still open (if missing). Each task can have its own priority (do/quick/plan) and due date.', parameters: { type: 'OBJECT', properties: {
+    d: { description: 'Add 1 or multiple tasks (e.g. 1–6 tasks) for the user themselves (for today, yesterday, or another date; already done with actual hours, or still open). Listen carefully: do NOT re-ask for anything the user already stated! Never ask the start day: no date said = today and still open. date only when the user names a day (امبارح / يوم كذا). Each task can have its own priority (do/quick/plan) and due date.', parameters: { type: 'OBJECT', properties: {
       tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, project: { type: 'STRING' }, date: { type: 'STRING', description: 'YYYY-MM-DD' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, already_done: { type: 'BOOLEAN' }, actual_hours: { type: 'NUMBER' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'] }, note: { type: 'STRING' } }, required: ['title'] } },
       title: { type: 'STRING' }, project: { type: 'STRING' }, date: { type: 'STRING', description: 'Default YYYY-MM-DD for all tasks if not per-task' }, due: { type: 'STRING', description: 'Default YYYY-MM-DD due date' }, already_done: { type: 'BOOLEAN' }, actual_hours: { type: 'NUMBER' }, size: { type: 'STRING', enum: ['easy', 'medium', 'hard', 'veryLarge', 'grandDay'] }, hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'], description: 'do = عاجل ومهم, quick = عاجل · غير مهم, plan = مهم · غير عاجل' }, note: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } } } },
     plan: async (a) => {
@@ -1488,11 +1533,14 @@ const VTOOLS = {
       rawList.forEach((x) => { if (x.already_done === undefined && a.already_done === undefined && Number(x.actual_hours || a.actual_hours) > 0) x.already_done = true; });
       const one = rawList.length === 1 ? '' : ' (ask it once for all the tasks; if their answers differ, ask per task)';
       // a task with its hours and a due date today or later, and no word that it is finished, starts today: no start question
-      { const t0 = todayYmd(); rawList.forEach((x) => { if (x.date || a.date) return; const due = vYmd(x.due || a.due); const done = x.already_done ?? a.already_done; if (done === true) return; if ((due && due >= t0) || (Number(x.hours || a.hours) > 0 && done === false)) { x.date = t0; if (done === undefined) x.already_done = false; } }); }
-      if (rawList.some((x) => !(x.date || a.date))) return { say_exactly: V_ASK.start, note: one.trim() || undefined, then: 'today → date=today, already_done=false. An old task → its date (ask which day if not said) and already_done=true.', now_local: vNowLocal() };
+      const t0s = todayYmd();
+      { const t0 = t0s; rawList.forEach((x) => { if (x.date || a.date) return; const due = vYmd(x.due || a.due); const done = x.already_done ?? a.already_done; if (done === true) return; if ((due && due >= t0) || (Number(x.hours || a.hours) > 0 && done === false)) { x.date = t0; if (done === undefined) x.already_done = false; } }); }
+      // no start day said = it starts today and is still open (12 Dec, his words): never ask «هتبدأ النهارده ولا دي قديمة؟»
+      rawList.forEach((x) => { if (x.date || a.date) return; x.date = t0s; if (x.already_done === undefined && a.already_done === undefined && !(Number(x.actual_hours || a.actual_hours) > 0)) x.already_done = false; });
       const today0 = todayYmd();
       if (rawList.some((x) => x.already_done === undefined && a.already_done === undefined && (vYmd(x.date || a.date) || today0) < today0)) return { say_exactly: V_ASK.done };
       rawList.forEach((x) => { if (x.already_done === undefined && a.already_done === undefined) x.already_done = false; });
+      vKeepSaidHours(rawList, a); // hours only where he said them (12 Dec: the 4th task got hours he never gave)
       const isDone = (x) => !!(x.already_done ?? a.already_done);
       const needDue = rawList.filter((x) => !isDone(x) && !(x.due || a.due));
       const doneNoH = rawList.filter((x) => isDone(x) && !(Number(x.actual_hours || a.actual_hours) > 0) && !(Number(x.hours || a.hours) > 0));
@@ -1500,9 +1548,9 @@ const VTOOLS = {
       let noP = rawList.filter((x) => !isDone(x) && !PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]);
       if (noP.length && vPrioAskedLately()) { noP.forEach((x) => { x.priority = vSuggestPrio(x.title, x.due || a.due); x.prioSuggested = true; }); noP = []; }
       if (needDue.length || doneNoH.length || noH.length || noP.length) {
-        const h = noH.length ? vHistory(noH[0].title) : null; const sug = noP.length ? vSuggestPrio(noP[0].title, noP[0].due || a.due) : '';
+        const sug = noP.length ? vSuggestPrio(noP[0].title, noP[0].due || a.due) : '';
         if (sug) VO.prioAsked = Date.now();
-        return { say_exactly: vAskOnce([needDue.length && 'ميعاد التسليم إمتى', doneNoH.length && 'خدت معاك كام ساعة فعلاً', noH.length && (h && h.hours ? `اللي زيها بتاخد حوالي ${h.hours} ساعات، أحطها كده ولا كام` : 'هتاخد كام ساعة تقريباً')], sug), now_local: vNowLocal(), usual_hours: h ? h.hours : undefined, note: V_ONCE_NOTE(rawList.length > 1, sug) };
+        return { say_exactly: vAskOnce([needDue.length && 'ميعاد التسليم إمتى', doneNoH.length && 'خدت معاك كام ساعة فعلاً', noH.length && vHoursAsk(noH.map((x) => String(x.title).trim()), rawList.length)], sug), now_local: vNowLocal(), note: V_ONCE_NOTE(rawList.length > 1, sug), hours_given_for: rawList.filter((x) => Number(x.hours || a.hours) > 0).map((x) => x.title) };
       }
       rawList.forEach((x) => { if (!PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]) x.priority = 'plan'; });
       const noHrs = rawList.filter((x) => !(Number(x.hours || a.hours) > 0) && !(x.size || a.size) && !(Number(x.actual_hours || a.actual_hours) > 0)).map((x) => x.title);
@@ -1517,8 +1565,9 @@ const VTOOLS = {
         const pr = vProj(x.project || a.project); if (!pr) return { error: 'project_not_found', missing: x.project || a.project };
         if (!vIsLeaf(pr)) return { ask: `أي تراك في ${pr.name}؟`, tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
         const title = String(x.title || '').trim().slice(0, 200); if (!title) continue;
-        const hrsIn = Number(x.hours || a.hours); const szIn = x.size || a.size;
-        const hours = hrsIn > 0 ? Math.round(hrsIn * 4) / 4 : (z[szIn] || 3);
+        const hrsIn = Number(x.hours || a.hours); const szIn = x.size || a.size; const ah0 = Number(x.actual_hours || a.actual_hours);
+        const hours = hrsIn > 0 ? vQ4(hrsIn) : z[szIn] ? z[szIn] : ah0 > 0 ? vQ4(ah0) : 0; // never a made-up number
+        if (!hours) return { say_exactly: vAskOnce([vHoursAsk([title], rawList.length)]), now_local: vNowLocal() };
         const taskDate = vYmd(x.date || a.date) || todayYmd();
         const due = vYmd(x.due || a.due) || taskDate;
         const doneFlag = x.already_done !== undefined ? !!x.already_done : !!a.already_done;
@@ -2147,6 +2196,78 @@ function vClaimsSave(t, src) {
 }
 // The user's recent words say the tasks are for themselves («سجّل لي»، «سجّلي»، «ضيفلي»، «لنفسي»، «أنا المسؤول عنها»).
 const V_SELF = /(سجل|ضيف|حط|اعمل|اكتب|تسجل|تضيف|تحط|تعمل|تكتب)\s*(لي|ليا|لى|ليه)(?![ء-ي])|(^| )(سجلي|سجلى|ضيفلي|ضيفلى|حطلي|اعملي|لنفسي|بتاعتي|بتوعي|عليا)( |$)|(انا|أنا) (المسؤول|المسئول|اللي هعمل)/;
+// ---- hours he actually said (12 Dec): Pulse once put hours on a 4th task he never gave hours for.
+// The hours the model sends are kept only when his own words (spoken or typed, last 8 minutes) hold that number;
+// otherwise the app asks for that task's hours by its name. A task already asked about by name is never asked twice.
+const V_NUMW = { 'واحد': 1, 'واحدة': 1, 'واحده': 1, 'اتنين': 2, 'اثنين': 2, 'إتنين': 2, 'تلات': 3, 'تلاتة': 3, 'تلاته': 3, 'ثلاث': 3, 'ثلاثة': 3, 'ثلاثه': 3, 'اربع': 4, 'أربع': 4, 'اربعة': 4, 'أربعة': 4, 'اربعه': 4, 'أربعه': 4, 'خمس': 5, 'خمسة': 5, 'خمسه': 5, 'ست': 6, 'ستة': 6, 'سته': 6, 'سبع': 7, 'سبعة': 7, 'سبعه': 7, 'تمن': 8, 'تمان': 8, 'تمانية': 8, 'تمانيه': 8, 'ثمانية': 8, 'تسع': 9, 'تسعة': 9, 'تسعه': 9, 'عشر': 10, 'عشرة': 10, 'عشره': 10 };
+const V_NUMW_RE = Object.keys(V_NUMW).sort((x, y) => y.length - x.length).join('|');
+const vQ4 = (n) => Math.round(Number(n) * 4) / 4;
+const vPre = (text) => ' ' + String(text || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[ً-ْـ]/g, '') + ' ';
+// every hours amount in a line, with where it stands: [{ v, at }]. bare = the line answers «كام ساعة؟» (a lone number counts).
+function vHoursIn(text, bare) {
+  let t = vPre(text);
+  const out = []; const frac = (w) => (w === 'نص' || w === 'نصف' ? 0.5 : w === 'ربع' ? 0.25 : 0);
+  const take = (re, f) => { t = t.replace(re, (...m) => { const v = f(m); const at = m[m.length - 2]; if (v > 0) out.push({ v: vQ4(v), at }); return ' '.repeat(m[0].length); }); };
+  const num = (w) => (/^\d/.test(w) ? Number(w.replace(',', '.')) : V_NUMW[w] || 0);
+  take(new RegExp(`(\\d+(?:[.,]\\d+)?|${V_NUMW_RE})\\s*(?:ساعات|ساعه|ساعة|hours?|h)(?:\\s*و\\s*(نص|نصف|ربع))?`, 'g'), (m) => num(m[1]) + frac(m[2]));
+  take(/ساعتين(?:\s*و\s*(نص|نصف|ربع))?/g, (m) => 2 + frac(m[1]));
+  take(/(نص|نصف|ربع)\s*ساع[ةه]/g, (m) => frac(m[1]));
+  take(/ساع[ةه](?:\s*و\s*(نص|نصف|ربع))?/g, (m) => 1 + frac(m[1]));
+  if (bare) { const re = /[^\s،,.؟?!]+/g; let m; while ((m = re.exec(t))) { const w = m[0].replace(/^و(?=\S)/, ''); const v = /^\d+(?:[.,]\d+)?$/.test(w) ? Number(w.replace(',', '.')) : V_NUMW[w]; if (v > 0 && v <= 40) out.push({ v: vQ4(v), at: m.index }); } }
+  return out.sort((x, y) => x.at - y.at);
+}
+function vHeardHours() {
+  const since = Date.now() - 8 * 60000; const said = []; let size = false;
+  VO.lines.forEach((l, i) => {
+    if (l.who !== 'me' || l.echo || (l.at || 0) < since) return;
+    let k = i - 1; while (k >= 0 && VO.lines[k].who !== 'ai') k--;
+    const bare = k >= 0 && /كام ساع|ساعات|بتاخد قد إيه|هتاخد قد ايه/.test(VO.lines[k].text || '');
+    const all = /(كلهم|كلها|كل واحد|كل وحد|كل تاسك|التاسكات كلها|الاتنين|الإتنين|التلاتة|التلاته|الأربعة|الاربعة|الاربعه|الخمسة|الخمسه|الستة|السته)/.test(l.text || '');
+    said.push({ text: vPre(l.text), hits: vHoursIn(l.text, bare), all });
+    if (/(بسيط|سهل|متوسط|صعب|كبير[ةه]? جدا|يوم كامل|يوم ا?إ?يفنت)/.test(l.text || '')) size = true;
+  });
+  return { said, size };
+}
+const vAskedHours = (title) => { const a = (VO.hAsked || {})[vNorm(title)]; return !!(a && Date.now() - a < 10 * 60000); };
+// Drops the hours / size on each task (and on the shared default) that the user never said.
+// An amount said right after (or just before) a task's name belongs to that task; amounts said with no name
+// («ساعتين وتلاتة») can cover the tasks that have no amount of their own, once each; «كلهم ساعتين» covers all.
+function vKeepSaidHours(list, shared) {
+  const H = vHeardHours(); const own = new Map(); const free = {}; const each = new Set();
+  const words = (title) => vNorm(title).split(' ').filter((w) => w.length > 2 && !/^(تاسك|تاسكات|عشان|بتاعة|بتاع)$/.test(w));
+  H.said.forEach((ln) => {
+    const marks = [];
+    list.forEach((x, n) => words(x.title).forEach((w) => { let p = ln.text.indexOf(w); while (p >= 0) { marks.push({ n, at: p }); p = ln.text.indexOf(w, p + 1); } }));
+    ln.hits.forEach((h) => {
+      if (ln.all) each.add(h.v);
+      const before = marks.filter((m) => m.at <= h.at && h.at - m.at <= 70).sort((a, b) => b.at - a.at)[0];
+      const after = marks.filter((m) => m.at > h.at && m.at - h.at <= 25).sort((a, b) => a.at - b.at)[0];
+      const m = before || after;
+      if (m) { const k = list[m.n]; if (!own.has(k)) own.set(k, new Set()); own.get(k).add(h.v); } else free[h.v] = (free[h.v] || 0) + 1;
+    });
+  });
+  const ok = (x, v) => {
+    if (vAskedHours(x.title) || each.has(v)) return true;
+    if (own.has(x)) return own.get(x).has(v);
+    if (free[v] > 0) { free[v]--; return true; }
+    return false;
+  };
+  list.forEach((x) => {
+    if (x.already_done === true) return;
+    const v = Number(x.hours) > 0 ? vQ4(x.hours) : 0;
+    if (v && !ok(x, v)) { delete x.hours; if (x.size && !H.size) delete x.size; }
+    else if (!v && x.size && !H.size && !vAskedHours(x.title)) delete x.size;
+  });
+  if (shared && Number(shared.hours) > 0) { const v = vQ4(shared.hours); if (!(each.has(v) || free[v] > 0 || [...own.values()].some((st) => st.has(v)) || list.some((x) => vAskedHours(x.title)))) delete shared.hours; }
+  if (shared && shared.size && !H.size) delete shared.size;
+}
+// The hours question names the task(s), e.g. «وتاسك «الحجز» هتاخد كام ساعة؟». Remembers it asked.
+function vHoursAsk(titles, total) {
+  VO.hAsked = VO.hAsked || {}; titles.forEach((t) => { VO.hAsked[vNorm(t)] = Date.now(); });
+  if (total <= 1) return 'هتاخد كام ساعة تقريباً؟';
+  if (titles.length === 1) return `وتاسك «${titles[0]}» هتاخد كام ساعة؟`;
+  return 'و' + titles.map((t) => `تاسك «${t}»`).join(' و') + ' هياخدوا كام ساعة؟ كل واحدة لوحدها.';
+}
 function vSaidForMe() {
   const me = VO.lines.filter((l) => l.who === 'me' && !l.echo).slice(-3).map((l) => vNorm(l.text)).join(' ');
   return V_SELF.test(me);
