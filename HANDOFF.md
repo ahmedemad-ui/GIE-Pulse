@@ -456,3 +456,12 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Where: `web/build-web.js` (web copy of the bridge only; `mobile/bridge.js` untouched), `backend/WebSession.gs` (`web_code` accepts that return address), AGENT_HANDOFF rule 14.
 - Why: the popup ends on Google's "400 … malformed" page inside the iPhone home-screen app, so the iPhone could not get a lasting session. Sign-in code was byte-identical between Dec 11 and 0.9.37; the 0.9.36/0.9.37 changes were not the cause.
 - Needs before it works: backend new deployment version; `https://ahmedemad-ui.github.io/GIE-Pulse/` as an Authorized redirect URI on the Web client (Ahmed, Google Cloud). No app version bump.
+
+## 12 Dec — Pulse Voice: never says "saved" when nothing was saved (voice.js only)
+- **What happened:** by voice, Pulse asked the task questions itself, picked the priority itself («عاجل ومهم»), asked «أنفّذها خلاص؟» with no card on screen, and then said «اتسجلوا» although no row was written (checked in the Tasks sheet).
+- **Fix, all in `src/renderer/voice.js`:**
+  - `vRun`: when an action tool answers with a question or an error, the result now carries `status: 'not_saved', saved: false` and a clear note (`vNotSaved`).
+  - `vDropInventedPrio`: for `add_my_task` / `assign_tasks`, a priority the user never said (no عاجل / مهم / a 1-2-3 answer in the last 10 minutes) is removed, so the app's priority question with the three choices is always asked.
+  - `vCheckTurn` (runs at the end of each spoken answer): if the voice claims a save (اتسجلت / اتنفذت / سجلتهالك…) and no save finished since the user's last message, the screen shows «لسه ما اتسجلش حاجة، ثواني» and the voice is told to say it's not saved and call the tool. If it asks for a yes («أنفّذها؟») with no card on screen, it is told to call the tool so the card shows. Once per user message.
+  - Prompt, task step 5: call the tool first, never pick the priority, ask «أنفّذها خلاص؟» only when the card is on screen.
+- **Not touched:** sign-in (`mobile/bridge.js`, `web/build-web.js`, `backend/WebSession.gs`), backend, Gemini settings. Web/PWA only, no version bump.

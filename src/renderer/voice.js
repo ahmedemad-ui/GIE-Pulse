@@ -214,7 +214,7 @@ function vIsEcho(text) {
 function vLine(who, text) {
   if (!text) return;
   let l = VO.cur[who];
-  if (!l) { l = { who, text: '' }; VO.lines.push(l); VO.cur = {}; VO.cur[who] = l; }
+  if (!l) { l = { who, text: '', at: Date.now() }; VO.lines.push(l); VO.cur = {}; VO.cur[who] = l; }
   l.text += text;
   vRender();
 }
@@ -449,7 +449,7 @@ function vQuiet(ms) { return new Promise((res) => { const t0 = Date.now(); (func
 function vSendText(t) { VO.turnOpen = true; vSend({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
 async function vTyped(t) {
   if (!VO.ready) { await vStart(); if (!VO.ready) return; }
-  VO.cur = {}; vLine('me', t); VO.cur = {};
+  VO.cur = {}; vLine('me', t); VO.cur = {}; VO.lastUserAt = Date.now();
   vState('thinking');
   vSendText(t);
 }
@@ -545,12 +545,12 @@ function vMsg(m) {
   const sc = m.serverContent;
   if (sc) {
     if (sc.interrupted) vStopOut();
-    if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text);
+    if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text); VO.lastUserAt = Date.now();
       const ml = VO.cur.me; if (ml && !ml.echo && vIsEcho(ml.text)) { ml.echo = true; vRender(); } }
     if (sc.modelTurn || (sc.outputTranscription && sc.outputTranscription.text)) VO.heard = true;
     if (sc.modelTurn) (sc.modelTurn.parts || []).forEach((p) => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) vPlay(p.inlineData.data, p.inlineData.mimeType); });
-    if (sc.outputTranscription && sc.outputTranscription.text) vLine('ai', sc.outputTranscription.text);
-    if (sc.turnComplete) { VO.turnOpen = false; VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); }
+    if (sc.outputTranscription && sc.outputTranscription.text) { vLine('ai', sc.outputTranscription.text); VO.turnAi = (VO.turnAi || '') + sc.outputTranscription.text; }
+    if (sc.turnComplete) { VO.turnOpen = false; VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); vCheckTurn(); }
     VO.lastAct = Date.now();
   }
   if (m.toolCall) vTools(m.toolCall.functionCalls || []);
@@ -562,6 +562,7 @@ async function vTools(calls) {
     let res; const T = VTOOLS[c.name];
     const busy = T && T.read && VTOOL_SAY[c.name] ? { who: 'tool', text: VTOOL_SAY[c.name] } : null;
     if (busy) { VO.lines.push(busy); VO.cur = {}; vRender(); }
+    if (VBUTTON_ONLY.includes(c.name)) VO.lastActAt = Date.now();
     try { res = await vRun(c.name, c.args || {}); } catch (e) {
       const m = String((e && e.message) || e);
       res = /signin_needed|expired or revoked|invalid_grant|invalid authentication credentials|UNAUTHENTICATED|not_signed_in/i.test(m)
@@ -672,7 +673,7 @@ TASK MATCHING WHEN ASSIGNING BY VOICE
   2. If they pick the existing task, use its exact title and standard difficulty.
   3. If they say "اللي قلته بالظبط" or there is no close match, ask what difficulty/load they want and mention our levels: "بسيطة، متوسطة، صعبة، كبيرة جداً، أو يوم إيفنت".
   4. The app asks the missing details one at a time with fixed, clear questions (start date → due date → hours → priority with the 3 choices). Say its say_exactly text as it is.
-  5. Then show the card (confirmed=false) and ask clearly «أنفّذها خلاص؟». Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
+  5. Call the tool first with everything said so far (confirmed=false) — never ask these questions yourself, and never pick the priority yourself: leave priority out unless the user said it, the app asks. Only when the card is on screen ask clearly «أنفّذها خلاص؟» (never before). Never say سجلت / اتسجلت / اتنفذت unless the tool returned status done; status not_saved means NOTHING was saved. Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
 
@@ -1748,8 +1749,9 @@ async function vRun(name, args) {
     if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { ask: 'The due date is still empty on the card. Ask for it (then use update_card), nothing saved yet.' };
     vWorkingLine(); return vExec(p);
   }
+  if (name === 'add_my_task' || name === 'assign_tasks') vDropInventedPrio(args);
   const plan = await T.plan(args);
-  if (plan.error || plan.ask || plan.say_exactly || !plan.card) return plan; // a question is never a card (no empty cards)
+  if (plan.error || plan.ask || plan.say_exactly || !plan.card) return VBUTTON_ONLY.includes(name) ? vNotSaved(plan, args.confirmed === true) : plan; // a question is never a card (no empty cards)
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
     vWorkingLine(); return vExec(p); // the user confirmed what is on screen: do exactly that card
   }
@@ -1765,6 +1767,53 @@ async function vRun(name, args) {
 }
 // a spoken yes: the tool call is already running, so the line shows on screen at once (the voice then confirms the result)
 function vWorkingLine() { const l = VO.lines[VO.lines.length - 1]; if (!(l && l.who === 'ai' && /ثواني/.test(l.text || ''))) vLine('ai', 'تمام، ثواني بنفّذ.'); }
+// Nothing was saved: say so in the tool result itself, so the voice can never read a question as a save.
+function vNotSaved(plan, wasYes) {
+  const o = Object.assign({ status: 'not_saved', saved: false }, plan);
+  o.app_note = (wasYes ? 'NOTHING WAS SAVED: there was no card on screen to confirm. ' : 'NOTHING IS SAVED YET. ') + 'Never say سجلت / اتسجلت / اتنفذت / خلاص. ' + (plan.say_exactly ? 'Say the say_exactly text now and wait for the answer.' : plan.error ? 'Tell the user what is wrong in one short sentence.' : 'Ask what is missing in one short question.');
+  return o;
+}
+// The priority is the user's choice. If the voice filled it in on its own (nobody said عاجل / مهم / a number for it),
+// drop it so the app asks its question with the three choices.
+const V_PRIO_WORDS = /عاجل|مهم|أولوي|اولوي|زي ما (ا|إ)نت شايف|زي ما تشوف|اللي تشوفه|اقتراحك|urgent|important|priority/i;
+const V_PRIO_NUM = /^\s*(رقم\s*)?(1|2|3|١|٢|٣|واحد|اتنين|إتنين|تلاتة|تلاته|ثلاثة)\s*[.!؟?]?\s*$/;
+function vUserSaidPrio() {
+  const since = Date.now() - 10 * 60000;
+  return VO.lines.some((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since && (V_PRIO_WORDS.test(l.text || '') || V_PRIO_NUM.test(l.text || '')));
+}
+function vDropInventedPrio(a) {
+  if (vUserSaidPrio() || vPrioAskedLately()) return;
+  delete a.priority; (Array.isArray(a.tasks) ? a.tasks : []).forEach((t) => { if (t) delete t.priority; });
+}
+// After every spoken answer: the app checks the words. A save claimed with no save since the user spoke, or a yes asked
+// for with no card on screen, is caught here (once per user message) and the voice is told to fix it.
+const V_SAVE_CLAIM = /(^|[^ء-ي])[وف]?(ات(سج+ّ?ل|نف+ّ?ذ|ضاف|حفظ)(ت|وا|و|ت(ها|هم))?|(سج+ّ?لت|ضفت|حفظت)(ها|هم|هالك|هملك|لك|ه))(?![ء-يش])/;
+const V_NOT = /(ما|مش|لسه|مفيش(\s+\S+)?|محدش|متقلقش)\s*$/;
+const V_YES_ASK = /(أ|ا)(نف+ّ?ذ|سج+ّ?ل|ضيف|بعت)(ها|هم|ه)?(\s+(خلاص|كده|دلوقتي))?\s*[؟?]/;
+const V_TASK_TALK = /سج+ّ?ل|ضيف|ضيّف|تاسك|نف+ّ?ذ|وز+ّ?ع|اد+ّ?ي|task/i;
+function vClaimsSave(t) {
+  const re = new RegExp(V_SAVE_CLAIM.source, 'g'); let m;
+  while ((m = re.exec(t))) { if (!V_NOT.test(t.slice(Math.max(0, m.index - 12), m.index + m[1].length))) return true; }
+  return false;
+}
+function vCheckTurn() {
+  const said = (VO.turnAi || '').trim(); VO.turnAi = '';
+  if (!said || !VO.ready || !VO.lastUserAt || VO.guardFor === VO.lastUserAt) return;
+  const card = VO.pending && VO.pending.card.state === 'pending';
+  const lastMe = [...VO.lines].reverse().find((l) => l.who === 'me');
+  const taskTalk = card || (VO.lastActAt && Date.now() - VO.lastActAt < 10 * 60000) || V_TASK_TALK.test((lastMe && lastMe.text) || '');
+  if (!taskTalk) return;
+  if (vClaimsSave(said) && !(VO.lastSaveAt > VO.lastUserAt)) {
+    VO.guardFor = VO.lastUserAt;
+    VO.lines.push({ who: 'tool', text: 'لسه ما اتسجلش حاجة، ثواني' }); VO.cur = {}; vRender();
+    vSendText('[App check: NOTHING WAS SAVED. No save ran after the user\'s last message' + (card ? ' (the card on screen is still waiting)' : '') + '. Say in one short Egyptian sentence that it is not saved yet. Then ' + (card ? 'ask «أنفّذها خلاص؟» about the card on screen.' : 'call the right tool now with everything the user said and confirmed=false, and say only what it returns (its question, or read its card).') + ' Never say it is saved until a tool returns status done.]');
+    return;
+  }
+  if (!card && V_YES_ASK.test(said)) {
+    VO.guardFor = VO.lastUserAt;
+    vSendText('[App check: there is NO card on screen, so nothing can be confirmed yet. Do not ask for a yes. Call the right tool now with everything the user said (confirmed=false, leave priority out unless the user said it) and say only what it returns.]');
+  }
+}
 async function vExec(p) {
   VO.prioAsked = 0;
   if (p.card.edit && p.card.edit.length) p.card.rows = vEditRows(p.card.edit, p.card.editKind).concat((p.card.rows || []).filter((r) => r && !/^Task( \d+)?$/.test(String(r[0]))));
@@ -1772,7 +1821,7 @@ async function vExec(p) {
   VO.pending = null;
   try {
     const r = await VTOOLS[p.name].exec(p.plan.data);
-    p.card.state = 'done'; p.card.result = (r && r.note) || ''; vRender();
+    p.card.state = 'done'; p.card.result = (r && r.note) || ''; VO.lastSaveAt = Date.now(); vRender();
     return Object.assign({ status: 'done' }, r || {});
   } catch (e) {
     p.card.state = 'failed'; p.card.result = String((e && e.message) || e).slice(0, 120); vRender();
