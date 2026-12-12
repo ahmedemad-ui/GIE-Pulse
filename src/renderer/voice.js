@@ -435,7 +435,18 @@ function vStopOut() {
 
 /* ---------- Gemini Live session ---------- */
 function vSend(o) { if (VO.ws && VO.ws.readyState === 1) VO.ws.send(JSON.stringify(o)); }
-function vSendText(t) { vSend({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
+// After every tool answer or card result Pulse must speak. If nothing is heard, nudge once; then show the result in text.
+function vExpectReply(fallback) {
+  clearTimeout(VO.replyT); VO.heard = false;
+  VO.replyT = setTimeout(() => {
+    if (VO.heard || !VO.open) return;
+    if (VO.ready) vSendText('[No answer was heard. Answer the user now in one short Egyptian Arabic sentence about the last result.]');
+    VO.replyT = setTimeout(() => { if (!VO.heard && VO.open && fallback) { VO.cur = {}; vLine('ai', fallback); VO.cur = {}; vState('listening'); } }, 6000);
+  }, 7000);
+}
+// wait until Pulse finished the short line it is saying (max ms)
+function vQuiet(ms) { return new Promise((res) => { const t0 = Date.now(); (function w() { if ((!VO.sources.length && !VO.turnOpen) || Date.now() - t0 > ms) res(); else setTimeout(w, 120); })(); }); }
+function vSendText(t) { VO.turnOpen = true; vSend({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
 async function vTyped(t) {
   if (!VO.ready) { await vStart(); if (!VO.ready) return; }
   VO.cur = {}; vLine('me', t); VO.cur = {};
@@ -536,9 +547,10 @@ function vMsg(m) {
     if (sc.interrupted) vStopOut();
     if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text);
       const ml = VO.cur.me; if (ml && !ml.echo && vIsEcho(ml.text)) { ml.echo = true; vRender(); } }
+    if (sc.modelTurn || (sc.outputTranscription && sc.outputTranscription.text)) VO.heard = true;
     if (sc.modelTurn) (sc.modelTurn.parts || []).forEach((p) => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) vPlay(p.inlineData.data, p.inlineData.mimeType); });
     if (sc.outputTranscription && sc.outputTranscription.text) vLine('ai', sc.outputTranscription.text);
-    if (sc.turnComplete) { VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); }
+    if (sc.turnComplete) { VO.turnOpen = false; VO.cur = {}; if (!VO.toolBusy && !VO.sources.length && VO.state !== 'listening') vState('listening'); }
     VO.lastAct = Date.now();
   }
   if (m.toolCall) vTools(m.toolCall.functionCalls || []);
@@ -564,7 +576,9 @@ async function vTools(calls) {
     out.push({ id: c.id, name: c.name, response: vSpokenObj(res) });
   }
   VO.lastAct = Date.now(); VO.toolBusy = false;
+  const fin = out.map((o) => o.response).find((r) => r && (r.status === 'done' || r.status === 'failed'));
   vSend({ toolResponse: { functionResponses: out } });
+  vExpectReply(fin ? (fin.status === 'done' ? 'تمام، اتنفّذت ✓' : 'معلش، ما اتعملتش. جرّب تاني.') : '');
 }
 
 /* ---------- what the assistant knows up front ---------- */
@@ -745,6 +759,12 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - While a save is running (after you sent confirmed=true and before the result comes back), say only a short filler like «ثانية بسجّل…». Say «اتسجلوا» only after the result says done.
 - NEVER tell the user something is done, saved, sent or added unless the tool returned status "done". If it returned needs_confirmation / not_done_yet / failed, say so honestly.
 - Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
+- If the user says no to an open card («لأ»، «الغيها»، «متبعتش»، «سيبك منها») → call cancel_card right away. Never leave a card waiting after a no.
+- reply_email / send_email: ALWAYS call the tool first (confirmed=false) so the To / Cc card is on screen, and read the names from it. Never ask «أبعت؟» before that card is shown.
+- Two people with the same or a similar name (زياد = Ziad / Zaid, محمد…): ask which one by full name. Never pick one and never answer your own question.
+- «مين سجل تاسكات النهارده؟» → logged_today. Never say nobody logged anything without it.
+- Mail search (my_inbox focus=search): write names and companies in Latin letters as they appear in email (ميوز → MUSE, سي بيرش → SeaPerch). If nothing comes back, try another spelling or the sender's domain before saying nothing was found.
+- When the user says yes to a card: FIRST say out loud «تمام، ثواني بنفّذ», THEN call the tool with confirmed=true in the same turn. After the result comes back ALWAYS say in one short sentence what happened; never stay silent.
 - After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change a field on an open task card use update_card (don't rebuild it); for other cards call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
@@ -763,13 +783,36 @@ const vHeadish = () => has('head');
 const vIsLeaf = (p) => !(S.data.projects || []).some((c) => String(c.parent) === String(p.id));
 const vYmd = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '');
 const vWord = (pc) => (pc > 100 ? 'over capacity' : pc >= 90 ? 'full' : pc >= 70 ? 'busy' : 'has room');
+function vThreadPeople(msgs) {
+  const seen = {}; msgs.forEach((m) => ['from', 'to', 'cc'].forEach((f) => vAddrs(m[f]).forEach((x) => { if (!seen[x.email]) seen[x.email] = x.name || x.email; })));
+  return Object.keys(seen).map((e) => seen[e] + ' <' + e + '>');
+}
 function vAddrs(h) {
   return String(h || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => { const m = x.match(/<([^>]+)>/); const email = (m ? m[1] : x).trim().toLowerCase(); const name = m ? x.slice(0, m.index).replace(/"/g, '').trim() : ''; return /@/.test(email) ? { email, name } : null; }).filter(Boolean);
+}
+// Consonant skeleton of a name, Arabic or Latin: زياد / Ziad / Zaid / Zeyad → "zd"
+function vSkel(x) {
+  const ar = { 'ب': 'b', 'ت': 't', 'ث': 's', 'ج': 'g', 'ح': 'h', 'خ': 'k', 'د': 'd', 'ذ': 'z', 'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 's', 'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'z', 'ع': '', 'غ': 'g', 'ف': 'f', 'ق': 'k', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n', 'ه': 'h', 'ة': '', 'ء': '', 'أ': '', 'إ': '', 'آ': '', 'ا': '', 'و': '', 'ي': '', 'ى': '', 'ؤ': '', 'ئ': '' };
+  return String(x || '').toLowerCase().split('').map((c) => (c in ar ? ar[c] : c)).join('').replace(/sh/g, 's').replace(/kh|q|c/g, 'k').replace(/[^a-z]/g, '').replace(/[aeiouyw]/g, '').replace(/(.)\1+/g, '$1');
+}
+// Everyone a spoken name could mean. Several → the caller must ask which one.
+function vPeopleFor(x) {
+  const q = String(x || '').trim().toLowerCase(); if (!q) return [];
+  if (q === 'me' || q === 'myself' || q === 'انا' || q === 'أنا') return [S.data.me];
+  const us = (S.data.users || []).filter((u) => !/\.demo@/.test(String(u.email))); const nm = (u) => cleanName(u.name).toLowerCase();
+  const exact = us.filter((v) => String(v.email).toLowerCase() === q || nm(v) === q); if (exact.length) return exact.slice(0, 1);
+  const qs = q.split(/\s+/); const k1 = vSkel(qs[0]); const k2 = qs[1] ? vSkel(qs.slice(1).join(' ')) : '';
+  let hit = us.filter((v) => { const parts = nm(v).split(' '); return parts[0] === qs[0] || (k1 && vSkel(parts[0]) === k1); });
+  if (!hit.length && k1) hit = us.filter((v) => nm(v).split(' ').slice(1).some((w) => w === qs[0] || vSkel(w) === k1));
+  if (k2 && hit.length > 1) { const narrow = hit.filter((v) => vSkel(nm(v).split(' ').slice(1).join(' ')).startsWith(k2.slice(0, 2))); if (narrow.length) hit = narrow; }
+  return hit;
 }
 function vEmail(x) {
   const q = String(x || '').trim().toLowerCase(); if (!q) return '';
   if (q === 'me' || q === 'myself' || q === 'انا' || q === 'أنا') return S.data.me.email;
   const us = S.data.users || []; const nm = (u) => cleanName(u.name).toLowerCase();
+  const many = vPeopleFor(x); if (many.length > 1) return '';
+  if (many.length === 1) return String(many[0].email).toLowerCase();
   const u = us.find((v) => String(v.email).toLowerCase() === q) || us.find((v) => nm(v) === q) || ((l) => (l.length === 1 ? l[0] : null))(us.filter((v) => nm(v).split(' ')[0] === q)) || us.find((v) => nm(v).includes(q)) || us.find((v) => String(v.email).toLowerCase().split('@')[0].includes(q.replace(/\s+/g, '.')));
   return u ? String(u.email).toLowerCase() : '';
 }
@@ -793,8 +836,8 @@ function vForgetMail() { Object.keys(VO.memo).forEach((k) => { if (/^mail:/.test
 const vGmailList = (a) => vMemo('mail:' + JSON.stringify(a), () => window.pulse.gmailList(a));
 const vChatSpaces = () => vMemo('chat:spaces', () => window.pulse.chatSpaces());
 // automatic mail (security alerts, no-reply, notifications) never counts as important
-const V_AUTO_Q = ' -from:(noreply OR no-reply OR donotreply OR do-not-reply OR mailer-daemon OR postmaster OR notifications OR notification OR alerts OR security-noreply OR accounts-noreply) -subject:(\"security alert\" OR \"تنبيه أمني\")';
-const vIsAuto = (m) => /no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@|alerts?@/i.test(String((m && m.from) || '')) || /security alert|تنبيه أمني|sign-in attempt|new sign-in/i.test(String((m && m.subject) || ''));
+const V_AUTO_Q = ' -from:(noreply OR no-reply OR donotreply OR do-not-reply OR mailer-daemon OR postmaster OR notifications OR notification OR alerts OR security-noreply OR accounts-noreply OR wordpress) -subject:(\"security alert\" OR \"تنبيه أمني\")';
+const vIsAuto = (m) => /no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@|alerts?@|wordpress@|automated@|auto@/i.test(String((m && m.from) || '')) || /security alert|تنبيه أمني|sign-in attempt|new sign-in|automatically updated|automatic update|auto-?update|plugins? (were|was|have been) updated|your site has updated/i.test(String((m && m.subject) || ''));
 const V_BRIEF_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:1d -category:promotions -category:social' + V_AUTO_Q, max: 5 };
 const V_INBOX_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:2d -category:promotions -category:social' + V_AUTO_Q, max: 15 };
 function vPrefetchData() {
@@ -847,8 +890,18 @@ const V_ASK = {
   dueOther: (n) => `التاسك دي ليها ديدلاين؟ ${n} يسلّمها إمتى؟`,
   hours: 'هتاخد قد إيه تقريباً؟ ساعة، تلات ساعات، ست ساعات، ولا يوم كامل؟',
   hoursUsual: (h) => `التاسكات اللي زيها بتاخد حوالي ${h} ساعات. أحطها كده؟`,
+  hoursDone: 'خدت معاك كام ساعة فعلاً؟',
   prio: (sug) => `آخر سؤال: أولوية التاسك دي إيه؟ أنا شايفها «${PRIO[sug].ar.replace(' · ', ' ')}». عندك تلات اختيارات: واحد، عاجل ومهم، يعني لازم تخلص دلوقتي. اتنين، عاجل مش مهم، يعني سريعة ومستعجلة بس مش مؤثرة أوي. تلاتة، مهم مش عاجل، يعني مهمة بس ليها وقت. تختار إيه؟`
 };
+// One clear question that names only what is still missing, so the card is finished in one answer.
+function vAskOnce(parts, sug) {
+  const q = parts.filter(Boolean); let s = q.length ? 'عشان أكمّل الكارت: ' + q.join('، و') + '؟' : '';
+  const SAY = { do: 'عاجل ومهم', quick: 'عاجل مش مهم', plan: 'مهم مش عاجل', later: 'مش عاجل ولا مهم' };
+  if (sug && SAY[sug]) s += (s ? ' ' : '') + `والأولوية أنا شايفها «${SAY[sug]}». تختار: عاجل ومهم، ولا عاجل مش مهم، ولا مهم مش عاجل؟`;
+  return s.trim();
+}
+const V_ONCE_NOTE = (many, sug) => (many ? 'Several tasks: one answer can cover all; if they give different answers per task, map each. ' : '') + 'Never guess hours or dates. Priority: 1 / عاجل ومهم → do · 2 / عاجل مش مهم → quick · 3 / مهم مش عاجل → plan; "زي ما انت شايف" or no word about it → ' + (sug || 'plan') + '.';
+const vPrioAskedLately = () => VO.prioAsked && Date.now() - VO.prioAsked < 5 * 60000;
 const V_PRIO_SAY = 'Say the suggested box in one short line and give the 3 choices, e.g. «اقترح تكون مهم مش عاجل — ولا تحبها عاجل ومهم، ولا عاجل مش مهم؟». If they pick one → update_card priority.';
 // The project when it is obvious: the one this person works on with me, or my only project.
 function vGuessProject(email, mine) {
@@ -885,9 +938,34 @@ const VTOOLS = {
       if (vYmd(a.date)) t.taskDate = vYmd(a.date);
       if (Number(a.hours) > 0) { const h = Math.round(Number(a.hours) * 4) / 4; if (p.card.editKind === 'mine' && t.alreadyDone) t.actualHours = h; else { t.hours = h; t.size = sizeFor(h); } }
       if (PRIO[a.priority] && a.priority !== 'later') t.priority = a.priority;
-      if (a.person && p.card.editKind === 'assign') { const e = vEmail(a.person); if (!e) return { error: 'person_not_found', who: a.person }; t.email = e; t.person = cleanName(userBy(e).name); }
+      if (a.person && p.card.editKind === 'assign') { const many = vPeopleFor(a.person); if (many.length > 1) return { ask: 'Which one? Say the full names.', options: many.map((u) => cleanName(u.name)) }; const e = vEmail(a.person); if (!e) return { error: 'person_not_found', who: a.person }; t.email = e; t.person = cleanName(userBy(e).name); }
       vRender();
       return { status: 'card_updated', card: L.map((x) => ({ person: x.person || undefined, title: x.title, due: x.due, date: x.taskDate, hours: x.alreadyDone ? x.actualHours : x.hours, priority: PRIO[x.priority] ? PRIO[x.priority].ar : '' })), note: 'Say the change in a few words and ask again clearly: أنفّذها كده؟' };
+    }
+  },
+  cancel_card: {
+    ok: () => true, read: true,
+    d: { description: 'Cancel the confirmation card that is open on screen when the user says no to it ("لأ"، "الغيها"، "سيبك منها"، "مش عايزها"، "متبعتش"). Nothing is saved or sent.' },
+    run: () => {
+      const p = VO.pending; if (!p || p.card.state !== 'pending') return { status: 'no_open_card' };
+      p.card.state = 'cancelled'; VO.pending = null; VO.prioAsked = 0; vRender();
+      return { status: 'cancelled', note: 'Say in a few words that you cancelled it and nothing was saved or sent.' };
+    }
+  },
+  logged_today: {
+    ok: () => true, read: true,
+    viz: (r) => ({ kind: 'list', title: 'Logged ' + (r.day_label || '') + ' · ' + r.count, items: r.people.slice(0, 10).map((x) => ['📝', x.name, x.tasks.length + ' · ' + x.tasks.slice(0, 2).join('، ')]) }),
+    d: { description: 'Who logged tasks on a day (default today) and which: for "مين سجل تاسكات النهارده؟"، "مين سجل لنفسه؟"، "زياد سجل إيه امبارح؟". Covers the tasks the user can see (their own and the projects they manage). self_logged = people who logged tasks for themselves; assigned = tasks someone gave to someone else.', parameters: { type: 'OBJECT', properties: { day: { type: 'STRING', description: 'YYYY-MM-DD (default today)' }, person: { type: 'STRING' } } } },
+    run: async (a) => {
+      const day = vYmd(a.day) || todayYmd(); const who = a.person ? vEmail(a.person) : '';
+      const pool = (S.data.managedTasks || []).concat(S.data.myTasks || []).filter((t, i, arr) => t && t.createdAt && arr.findIndex((x) => x.id === t.id) === i && t.status !== 'canceled_forever');
+      const made = pool.filter((t) => ymd(new Date(t.createdAt)) === day && (!who || String(t.createdBy).toLowerCase() === who || String(t.assignee).toLowerCase() === who));
+      const self = {}; const assigned = [];
+      made.forEach((t) => { const by = String(t.createdBy || '').toLowerCase(); const to = String(t.assignee || '').toLowerCase();
+        if (by && by === to) { const n = cleanName(userBy(to).name); (self[n] = self[n] || []).push(t.title + ' · ' + projectLabel(t.projectId)); }
+        else assigned.push({ by: cleanName(userBy(by).name), to: cleanName(userBy(to).name), task: t.title, project: projectLabel(t.projectId) }); });
+      const people = Object.keys(self).map((n) => ({ name: n, tasks: self[n] }));
+      return { day: vDay(day), day_label: day === todayYmd() ? 'today' : fmtDate(day), count: made.length, self_logged: people, people, assigned, covers: vMgr() ? 'your tasks and the projects you manage' : 'your own tasks', note: made.length ? '' : 'Nothing logged that day in what you can see. Say exactly that; do not guess about other projects.' };
     }
   },
   undo_last: {
@@ -971,7 +1049,7 @@ const VTOOLS = {
       const iuOpen = r1((d.myTasks || []).filter((t) => t.status === 'open' || t.status === 'notdone').reduce((a, t) => a + impactUnits(t), 0));
       if (co) return { week_start: d.week, impact_done_iu: iuDone, impact_open_iu: iuOpen, tasks, event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end, note: e.reason })) };
       return { week_start: d.week, load_pct: s.pct, hours: s.total, capacity: s.capacity, impact_done_iu: iuDone, impact_open_iu: iuOpen, status: vWord(s.pct),
-        breakdown_h: { tasks: s.tasks, meetings: s.meetings, outside_work: s.extra, business_development: s.bd, event_days: s.event, days_off: s.leaveDays },
+        meetings_count: S.meet ? S.meet.count : undefined, breakdown_h: { tasks: s.tasks, meetings: s.meetings, outside_work: s.extra, business_development: s.bd, event_days: s.event, days_off: s.leaveDays },
         last_weeks_pct: d.myHistory, tasks, event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end, note: e.reason })) };
     }
   },
@@ -987,7 +1065,7 @@ const VTOOLS = {
         const soon = open.filter((t) => t.due && t.due <= ymd(new Date(Date.now() + 2 * 86400000)));
         out.me = { load_pct: s.pct, hours: s.total, capacity: s.capacity, status: vWord(s.pct), open_tasks: open.length, waiting_tasks: waiting.length, done_this_week: mine.filter((t) => t.status === 'done' || t.status === 'longer').length,
           due_soon: soon.map(vTask).slice(0, 6), urgent: open.filter((t) => prioOf(t) === 'do').map(vTask).slice(0, 6), event_days: (d.myEvents || []).map((e) => ({ from: e.start, to: e.end })) };
-        out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings;
+        out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings; out.meetings_week_count = S.meet ? S.meet.count : undefined;
       }
       out.meetings_today = await vTodayMeetings();
       if (window.pulse.gmailList) { try { const m = (await vGmailList(V_BRIEF_MAIL)).filter((x) => !vIsAuto(x)); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
@@ -1065,13 +1143,18 @@ const VTOOLS = {
   who_has_room: {
     ok: vMgr, read: true,
     viz: (r) => ({ kind: 'bars', title: r.hours ? 'Room for ' + r.hours + ' h · now → after' : 'Who has room', rows: r.people.slice(0, 6).map((p) => ({ name: p.name, pct: p.load_now_pct, after: r.hours ? p.load_after_pct : null, demo: !!p.demo })) }),
-    d: { description: 'Who can take more work this week, lightest first, with their load now and after adding the given hours.', parameters: { type: 'OBJECT', properties: { hours: { type: 'NUMBER', description: 'Hours of the new work (0 if unknown)' } } } },
+    d: { description: 'Who can take more work this week, lightest first, with their load now and after adding the given hours. Also gives the user\'s own load (they may have room themselves) and who already works on the project.', parameters: { type: 'OBJECT', properties: { hours: { type: 'NUMBER', description: 'Hours of the new work (0 if unknown)' }, project: { type: 'STRING' }, due: { type: 'STRING', description: 'YYYY-MM-DD' } } } },
     run: async (a) => {
       await vDash(); const h = Number(a.hours) || 0;
       const list = S.dash.people.filter((p) => (p.roles || []).some((r) => /coordinator|pm/.test(r)))
         .map((p) => { const L = vLoadOf(p.email); return { name: cleanName(p.name), demo: /\.demo@/.test(p.email) || undefined, load_now_pct: L.pct, load_after_pct: L.cap ? Math.round((L.total + h) / L.cap * 100) : null }; })
         .sort((x, y) => x.load_now_pct - y.load_now_pct);
-      return { hours: h, people: list.slice(0, 8) };
+      const pr = a.project ? vProj(a.project) : null;
+      if (pr) { const on = new Set((S.data.managedTasks || []).concat(S.data.myTasks || []).filter((t) => String(t.projectId) === String(pr.id)).map((t) => cleanName(userBy(t.assignee).name))); list.forEach((x) => { x.works_on_project = on.has(x.name); }); }
+      const meL = vDoer() ? vLoadOf(S.data.me.email) : null;
+      const you = meL ? { load_now_pct: meL.pct, load_after_pct: meL.cap ? Math.round((meL.total + h) / meL.cap * 100) : null } : undefined;
+      const wk = vYmd(a.due) && S.data.week ? (vYmd(a.due) > ymd(new Date(Date.parse(S.data.week) + 6 * 86400000)) ? 'The due date is after this week: these loads are this week only, say so.' : '') : '';
+      return { hours: h, you, people: list.slice(0, 8), project: pr ? projectLabel(pr.id) : undefined, note: ['Only call the user busy if their own load is 85% or more; if they have room, say they could do it themselves.', wk].filter(Boolean).join(' ') };
     }
   },
   pending_requests: {
@@ -1116,6 +1199,7 @@ const VTOOLS = {
       if (!raw.length) return { ask: 'Which tasks? I need at least a title for each.' };
       const list = [];
       for (const t of raw) {
+        const many = vPeopleFor(t.person || a.person); if (many.length > 1) return { ask: 'More than one person has this name. Ask which one, saying their full names; never pick one yourself.', who: t.person || a.person, options: many.map((u) => cleanName(u.name)) };
         const email = vEmail(t.person || a.person); if (!email) return t.person || a.person ? { error: 'person_not_found', who: t.person || a.person } : { ask: 'Who should do it? Ask for the name.', task: t.title };
         let pr = vProj(t.project || a.project);
         if (!pr) { const g = vGuessProject(email, mine); if (g.one) pr = g.one; else return { ask: 'Which project? Ask in a few words.', task: t.title, person: cleanName(userBy(email).name), likely: g.options }; }
@@ -1125,13 +1209,14 @@ const VTOOLS = {
         list.push({ email, person: cleanName(userBy(email).name), projectId: pr.id, projName: projectLabel(pr.id), title: String(t.title).trim().slice(0, 200), hours, size: hours ? (!custom && z[t.size] ? t.size : sizeFor(hours)) : '', due: vYmd(t.due), priority: PRIO[t.priority] && t.priority !== 'later' ? t.priority : '', desc: String(t.description || '').slice(0, 2000) });
       }
       // usual hours fill in by themselves (the card shows them and they can change); the box is suggested, never blank
-      const one = list.length === 1 ? '' : ' (ask once for all the tasks; if answers differ, ask per task)';
       const fn = firstName(userBy(list[0].email).name);
-      if (list.some((t) => !t.due)) return { say_exactly: V_ASK.dueOther(fn) + one, now_local: vNowLocal() };
-      const nh = list.filter((t) => !t.hours);
-      if (nh.length) { const h = vHistory(nh[0].title); return { say_exactly: h && h.hours ? V_ASK.hoursUsual(h.hours) : V_ASK.hours + one, usual_hours: h ? h.hours : undefined }; }
-      const np = list.filter((t) => !t.priority);
-      if (np.length) return { say_exactly: V_ASK.prio(vSuggestPrio(np[0].title, np[0].due)) + one, then: '1 / عاجل ومهم → do · 2 / عاجل مش مهم → quick · 3 / مهم مش عاجل → plan. "زي ما انت شايف" → the suggested one.' };
+      const nd = list.filter((t) => !t.due); const nh = list.filter((t) => !t.hours); let np = list.filter((t) => !t.priority);
+      if (np.length && vPrioAskedLately()) { np.forEach((t) => { t.priority = vSuggestPrio(t.title, t.due); t.prioSuggested = true; }); np = []; }
+      if (nd.length || nh.length || np.length) {
+        const h = nh.length ? vHistory(nh[0].title) : null; const sug = np.length ? vSuggestPrio(np[0].title, np[0].due) : '';
+        if (sug) VO.prioAsked = Date.now();
+        return { say_exactly: vAskOnce([nd.length && `${fn} يسلّمها إمتى`, nh.length && (h && h.hours ? `اللي زيها بتاخد حوالي ${h.hours} ساعات، أحطها كده ولا كام` : 'هتاخد كام ساعة تقريباً')], sug), now_local: vNowLocal(), usual_hours: h ? h.hours : undefined, note: V_ONCE_NOTE(list.length > 1, sug) };
+      }
       const noDue = []; const noHrs = []; const noPrio = [];
       if (noDue.length || noHrs.length) {
         const sugg = list.map((t) => { const h = vHistory(t.title); return h ? { task: t.title, usual_hours: h.hours, usual_priority: h.priority, usual_priority_ar: PRIO[h.priority].ar, seen: h.n } : null; }).filter(Boolean);
@@ -1160,7 +1245,7 @@ const VTOOLS = {
       const emails = [...new Set(list.map((t) => t.email))];
       if (voiceSnap && voiceSnap.length && window.pulse && window.pulse.driveUpload) {
         try {
-          const up = await window.pulse.driveUpload({ name: 'Pulse-VoiceNote-' + todayYmd() + '-' + Date.now().toString(36) + '.wav', mime: 'audio/wav', base64: vWavB64(voiceSnap), access: 'view', shareWith: emails });
+          const up = await Promise.race([new Promise((res) => setTimeout(() => res(null), 5000)), window.pulse.driveUpload({ name: 'Pulse-VoiceNote-' + todayYmd() + '-' + Date.now().toString(36) + '.wav', mime: 'audio/wav', base64: vWavB64(voiceSnap), access: 'view', shareWith: emails })]); // never hold the save more than 5 s for the voice note
           if (up && up.url) atts.push({ type: 'voice', name: 'Voice note', url: up.url, access: 'view' });
         } catch (e) { /* Drive not consented yet: assign task without blocking */ }
       }
@@ -1191,15 +1276,21 @@ const VTOOLS = {
       // the same clear questions, one at a time, in this order: start → (finished?) → due → hours → priority
       rawList.forEach((x) => { if (x.already_done === undefined && a.already_done === undefined && Number(x.actual_hours || a.actual_hours) > 0) x.already_done = true; });
       const one = rawList.length === 1 ? '' : ' (ask it once for all the tasks; if their answers differ, ask per task)';
-      if (rawList.some((x) => !(x.date || a.date))) return { say_exactly: V_ASK.start + one, then: 'today → date=today, already_done=false. An old task → its date (ask which day if not said) and already_done=true.', now_local: vNowLocal() };
+      if (rawList.some((x) => !(x.date || a.date))) return { say_exactly: V_ASK.start, note: one.trim() || undefined, then: 'today → date=today, already_done=false. An old task → its date (ask which day if not said) and already_done=true.', now_local: vNowLocal() };
       const today0 = todayYmd();
       if (rawList.some((x) => x.already_done === undefined && a.already_done === undefined && (vYmd(x.date || a.date) || today0) < today0)) return { say_exactly: V_ASK.done };
       rawList.forEach((x) => { if (x.already_done === undefined && a.already_done === undefined) x.already_done = false; });
-      if (rawList.some((x) => !(x.already_done ?? a.already_done) && !(x.due || a.due))) return { say_exactly: V_ASK.due + one, now_local: vNowLocal() };
-      const noH = rawList.filter((x) => !(Number(x.hours || a.hours) > 0) && !(x.size || a.size) && !(Number(x.actual_hours || a.actual_hours) > 0));
-      if (noH.length) { const h = vHistory(noH[0].title); return { say_exactly: h && h.hours ? V_ASK.hoursUsual(h.hours) : V_ASK.hours + one, usual_hours: h ? h.hours : undefined }; }
-      const noP = rawList.filter((x) => !(x.already_done ?? a.already_done) && !PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]);
-      if (noP.length) return { say_exactly: V_ASK.prio(vSuggestPrio(noP[0].title, noP[0].due || a.due)) + one, then: '1 / عاجل ومهم → do · 2 / عاجل مش مهم → quick · 3 / مهم مش عاجل → plan. "زي ما انت شايف" → the suggested one.' };
+      const isDone = (x) => !!(x.already_done ?? a.already_done);
+      const needDue = rawList.filter((x) => !isDone(x) && !(x.due || a.due));
+      const doneNoH = rawList.filter((x) => isDone(x) && !(Number(x.actual_hours || a.actual_hours) > 0) && !(Number(x.hours || a.hours) > 0));
+      const noH = rawList.filter((x) => !isDone(x) && !(Number(x.hours || a.hours) > 0) && !(x.size || a.size));
+      let noP = rawList.filter((x) => !isDone(x) && !PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]);
+      if (noP.length && vPrioAskedLately()) { noP.forEach((x) => { x.priority = vSuggestPrio(x.title, x.due || a.due); x.prioSuggested = true; }); noP = []; }
+      if (needDue.length || doneNoH.length || noH.length || noP.length) {
+        const h = noH.length ? vHistory(noH[0].title) : null; const sug = noP.length ? vSuggestPrio(noP[0].title, noP[0].due || a.due) : '';
+        if (sug) VO.prioAsked = Date.now();
+        return { say_exactly: vAskOnce([needDue.length && 'ميعاد التسليم إمتى', doneNoH.length && 'خدت معاك كام ساعة فعلاً', noH.length && (h && h.hours ? `اللي زيها بتاخد حوالي ${h.hours} ساعات، أحطها كده ولا كام` : 'هتاخد كام ساعة تقريباً')], sug), now_local: vNowLocal(), usual_hours: h ? h.hours : undefined, note: V_ONCE_NOTE(rawList.length > 1, sug) };
+      }
       rawList.forEach((x) => { if (!PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]) x.priority = 'plan'; });
       const noHrs = rawList.filter((x) => !(Number(x.hours || a.hours) > 0) && !(x.size || a.size) && !(Number(x.actual_hours || a.actual_hours) > 0)).map((x) => x.title);
       const noPrio = rawList.filter((x) => !PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]).map((x) => x.title);
@@ -1229,7 +1320,7 @@ const VTOOLS = {
       return { key: list.map((t) => [t.projectId, t.title, t.taskDate, t.due, t.alreadyDone, t.priority].join('#')).join('|'),
         card: { title: `${list.length === 1 ? 'Add to my tasks' : `Add ${list.length} tasks`}`, rows, edit: list, editKind: 'mine' },
         say_box: list.some((t) => t.prioSuggested && !t.alreadyDone) ? V_PRIO_SAY : undefined,
-        facts: { count: list.length, tasks: list.map((t) => ({ title: t.title, project: t.projName, date: t.taskDate, due: t.due, done: t.alreadyDone, hours: t.alreadyDone ? t.actualHours : t.hours, priority: PRIO[t.priority].ar, box_is_suggestion: !!t.prioSuggested })) },
+        facts: { count: list.length, tasks: list.map((t) => ({ title: t.title, project: t.projName, date: vDay(t.taskDate), due: vDay(t.due), done: t.alreadyDone, hours: t.alreadyDone ? t.actualHours : t.hours, priority: PRIO[t.priority].ar, box_is_suggestion: !!t.prioSuggested })) },
         data: { list } };
     },
     exec: async ({ list }) => {
@@ -1314,13 +1405,13 @@ const VTOOLS = {
   read_email: {
     ok: () => !!window.pulse.gmailThread, read: true,
     d: { description: 'Read one email in full (the newest message of a thread) so you can tell the user exactly what it says. thread = the thread id from my_inbox; or about = sender / subject words.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, about: { type: 'STRING' } } } },
-    viz: (r) => (r.error ? null : { kind: 'mail', title: 'Email · ' + (r.subject || ''), items: [{ from: r.from, subject: r.subject, when: r.when, gist: String(r.text || '').slice(0, 260) }] }),
+    viz: (r) => (r.error ? null : { kind: 'mail', title: 'Email · ' + (r.subject || ''), items: [{ from: r.from, subject: r.subject, when: r.when, gist: String(r.text || '').slice(0, 260), thread: r.thread }] }),
     run: async (a) => {
       let thread = String(a.thread || '').trim();
       if (!thread) { const w = String(a.about || '').trim(); if (!w) return { ask: 'Which email?' }; const hit = await vWithGmail(() => window.pulse.gmailList({ q: w + ' newer_than:30d', max: 2 })); if (!hit.length) return { error: 'no_email_found: ' + w }; thread = hit[0].thread; }
       const th = await vWithGmail(() => window.pulse.gmailThread({ thread, full: true }));
       const m = (th.messages || []).slice(-1)[0]; if (!m) return { error: 'empty_thread' };
-      return { thread, from: String(m.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), to: m.to, cc: m.cc, subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', messages_in_thread: (th.messages || []).length, text: m.body || m.snippet };
+      return { thread, from: String(m.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), to: m.to, cc: m.cc, subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', messages_in_thread: (th.messages || []).length, people_on_thread: vThreadPeople(th.messages || []), text: m.body || m.snippet };
     }
   },
   read_chat: {
@@ -1657,7 +1748,7 @@ async function vRun(name, args) {
     return vExec(p);
   }
   const plan = await T.plan(args);
-  if (plan.error || plan.ask) return plan;
+  if (plan.error || plan.ask || plan.say_exactly || !plan.card) return plan; // a question is never a card (no empty cards)
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
     return vExec(p); // the user confirmed what is on screen: do exactly that card
   }
@@ -1668,10 +1759,12 @@ async function vRun(name, args) {
   VO.pending = { name, key: plan.key, plan, card, at: Date.now() };
   vRender();
   if (wasYes) return { status: 'not_done_yet', summary: plan.facts, note: 'NOTHING WAS SAVED. The details changed, so a NEW confirmation card is on screen. Do NOT say it is done. Read the new card in one short Egyptian Arabic sentence and ask "أنفّذ؟" again.' };
-  if (VBUTTON_ONLY.includes(name)) return { status: 'needs_confirmation', summary: plan.facts, note: 'A card is on screen. Read it back in one short Egyptian Arabic sentence (mention any warning) and ask clearly: «أنفّذها خلاص؟». Any agreement (تمام، أيوه، ماشي، اوكي، نفّذ، ودّي، يلا، توكل على الله…) → call the same tool with confirmed=true right away. A change → update_card. Never say it is done until a call returns status done.' };
+  if (VBUTTON_ONLY.includes(name)) return { status: 'needs_confirmation', summary: plan.facts, note: 'A card is on screen and NOTHING IS SAVED YET (never say سجلت / اتسجلت / عملت now — say «جهزتلك الكارت»). Read it back in one short Egyptian Arabic sentence (mention any warning, and say the due day by its weekday from summary) and ask clearly: «أنفّذها خلاص؟». Any agreement (تمام، أيوه، ماشي، اوكي، نفّذ، ودّي، يلا، توكل على الله…) → call the same tool with confirmed=true right away. A change → update_card. Never say it is done until a call returns status done.' };
   return { status: 'needs_confirmation', summary: plan.facts, note: 'A confirmation card is on screen. Read the summary in one short Egyptian Arabic sentence (mention any warning) and ask "أنفّذ؟". Call again with confirmed=true only after a clear yes.' };
 }
 async function vExec(p) {
+  VO.prioAsked = 0;
+  if (p.card.edit && p.card.edit.length) p.card.rows = vEditRows(p.card.edit, p.card.editKind).concat((p.card.rows || []).filter((r) => r && !/^Task( \d+)?$/.test(String(r[0]))));
   p.card.state = 'working'; vRender();
   VO.pending = null;
   try {
@@ -1683,17 +1776,24 @@ async function vExec(p) {
     return { status: 'failed', error: p.card.result };
   }
 }
+function vEditRows(L, kind) {
+  if (kind !== 'mine') return [];
+  return L.map((t, i) => [L.length > 1 ? `Task ${i + 1}` : 'Task', `${t.title} · ${t.projName} · ${PRIO[t.priority] ? PRIO[t.priority].ar : ''} · ${r1(t.alreadyDone ? t.actualHours : t.hours)} h${t.alreadyDone ? ' ✓ Done' : ''} · Due ${fmtDate(t.due)}`]);
+}
 // The on-screen buttons on a confirmation card do the same as saying "تمام" / "لأ".
 async function vCardClick(id, yes) {
   const p = VO.pending; if (!p || p.card.id !== id) return;
   if (!yes) {
-    p.card.state = 'cancelled'; VO.pending = null; vRender();
+    p.card.state = 'cancelled'; VO.pending = null; VO.prioAsked = 0; vRender();
     if (VO.ready) vSendText('[On screen: the user pressed Cancel. It was not done.]');
     return;
   }
   if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) { toast('حط ميعاد التسليم الأول · Add a due date'); const f = document.querySelector('.vedit input.need'); if (f) f.focus(); return; }
+  if (VO.ready) vSendText('[On screen: the user pressed Confirm. It is being saved now. Say only «تمام، ثواني بنفّذ» and nothing else.]');
   const r = await vExec(p);
-  if (VO.ready) vSendText('[On screen: the user pressed Confirm. Result: ' + JSON.stringify(r) + ']');
+  await vQuiet(3500);
+  if (VO.ready) vSendText('[Saved result: ' + JSON.stringify(r) + '. Tell the user in one short Egyptian Arabic sentence what happened (done, or not done and why).]');
+  vExpectReply(r.status === 'done' ? 'تمام، اتنفّذت ✓' : 'معلش، ما اتعملتش: ' + (r.error || ''));
 }
 
 /* ---------- the live line: an ECG trace that follows your voice (lime) and its voice (gold) ---------- */
@@ -1789,6 +1889,7 @@ async function vMailHtml(paras, greet) {
   return `<div style="font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.6;color:#1F2523">${(greet ? [greet] : []).concat(paras).filter(Boolean).map((p) => `<p style="margin:0 0 13px">${p}</p>`).join('')}${close}</div><br><div class="gmail_signature" data-smartmail="gmail_signature">${sig}</div>`;
 }
 
+function vDay(x) { const y = vYmd(x); if (!y) return x || null; const d = new Date(y + 'T12:00:00'); return y + ' ' + d.toLocaleDateString('en-GB', { weekday: 'long' }); }
 function vNowLocal() { const d = new Date(); return todayYmd() + ' ' + d.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' (Cairo)'; }
 async function vTodayMeetings() { return vMemo('cal:' + todayYmd(), vTodayMeetings0); }
 async function vTodayMeetings0() {
