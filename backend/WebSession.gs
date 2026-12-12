@@ -5,7 +5,7 @@
 var WEB_SESSION_ACTIONS = {
 web_code_ready: function () { return { ready: !!webSecret_() }; },
 web_code: function (p) {
-var t = webToken_({ grant_type: 'authorization_code', code: String(p.code || ''), redirect_uri: 'postmessage' });
+var t = webToken_({ grant_type: 'authorization_code', code: String(p.code || ''), redirect_uri: p.redirect_uri === 'https://ahmedemad-ui.github.io/GIE-Pulse/' ? p.redirect_uri : 'postmessage' });
 var who = verify_(t.access_token);
 var props = PropertiesService.getScriptProperties();
 if (t.refresh_token) props.setProperty('wrt:' + who.email, t.refresh_token);

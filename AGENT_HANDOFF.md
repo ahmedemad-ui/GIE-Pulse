@@ -23,6 +23,11 @@ Last full update: **10 Dec 2026 · app 0.9.35 · backend Version 29**.
 12. **Backend change = new deployment version** (see §4). Say so when you change `backend/Code.gs`.
 13. **Destructive data actions** (deleting rows/tasks in the sheet, mass edits) only when Ahmed asks; tasks are removed with status `canceled_forever`, never by deleting sheet rows.
 
+14. **Lasting web sign-in: do not touch** (Ahmed set it up himself: the Web client secret in Google Cloud, script property `WEB_CLIENT_SECRET`, backend `backend/WebSession.gs`, web patch in `web/build-web.js`). It keeps the web app and the iPhone app signed in for weeks with no hourly sign-in. Never remove it, never fall back to hourly sign-in, never delete or rotate the Web client's secret without updating `WEB_CLIENT_SECRET` in the same step. How it works and why:
+    - Desktop/Android browsers: Google code **popup** → backend `web_code` (redirect_uri `postmessage`) → backend keeps the refresh token → `web_refresh` renews every hour silently.
+    - iPhone/iPad: Google's popup ends on a plain Google "400 … malformed" page inside the home-screen app (Dec 12, 2026). So iOS uses the same code flow as a **full-page redirect** (`ux_mode: 'redirect'`, back to `https://ahmedemad-ui.github.io/GIE-Pulse/` with `state=pulse_web`), and `web_code` gets that redirect_uri. That address must stay an Authorized redirect URI on the Web client, and the address in `web_code` (WebSession.gs) and `RETURN_URI` in build-web.js must match it.
+    - Test any sign-in change on a real iPhone home-screen app before release; desktop Chrome tests do not show the iPhone problem.
+
 ## 2. What the app is
 
 GIE Pulse = internal PMO workload app for GIE (Global Innovation & Entrepreneurship). People log tasks per project; the app shows load %, impact units (IU), meetings, time off, requests, reports, and posts daily Check in / Check out to the **PMO TEAM** Google Chat space.

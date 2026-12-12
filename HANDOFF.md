@@ -450,3 +450,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Rules (`ciGroups`/`ciMessage`): **open** tasks appear every day until closed; **done** and **canceled** appear only on the day they were closed (canceled now stamps `doneAt` in `setTaskStatus` + locally). Only projects with tasks are written — no recent/managed project names any more.
 - No tasks at all → `Check in:\nReady and available` (`CI_FREE`), and the dialog shows a notice with "+ Add my task". Check out same rule; morning "Ready and available" is replaced if tasks were added later.
 - On send `ciDropEmpty()` removes any project name with nothing under it. Voice check_in_out uses the same text and says it will go as Ready and available.
+
+## Dec 12, 2026 — iPhone keeps the lasting web sign-in (full-page Google sign-in)
+- What: on iPhone/iPad the web app signs in with Google as a full-page redirect instead of the popup; the backend exchanges that code with the return address. Desktop/Android web unchanged (popup).
+- Where: `web/build-web.js` (web copy of the bridge only; `mobile/bridge.js` untouched), `backend/WebSession.gs` (`web_code` accepts that return address), AGENT_HANDOFF rule 14.
+- Why: the popup ends on Google's "400 … malformed" page inside the iPhone home-screen app, so the iPhone could not get a lasting session. Sign-in code was byte-identical between Dec 11 and 0.9.37; the 0.9.36/0.9.37 changes were not the cause.
+- Needs before it works: backend new deployment version; `https://ahmedemad-ui.github.io/GIE-Pulse/` as an Authorized redirect URI on the Web client (Ahmed, Google Cloud). No app version bump.
