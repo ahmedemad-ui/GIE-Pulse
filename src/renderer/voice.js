@@ -81,7 +81,7 @@ function vOpen(intent) {
     vBargeChip();
     $('#vMic').onclick = () => {
       if (!VO.ready && VO.state !== 'connecting') return vStart();
-      if (VO.sources.length) { vStopOut(); VO.muted = false; vState('listening'); return; } // tap while Pulse talks = interrupt and talk
+      if (VO.sources.length || VO.greetHold) { vStopOut(); VO.chimeDue = 0; vGreetDone(); VO.muted = false; vState('listening'); return; } // tap while Pulse talks = interrupt and talk
       VO.muted = !VO.muted; vMicBtn(); vState(VO.state);
     };
     $('#vAtt').onclick = () => $('#vFile').click();
@@ -131,6 +131,9 @@ async function vStart() {
   try { vPrime(); } catch (e) { /* made again below */ }
   VO.note = ''; vState('connecting'); vWake(true);
   VO.handle = null; VO.pend = []; VO.pendVoice = false; VO.saidEarly = false; VO.goAway = false;
+  // Pulse speaks first (12 Dec, his words): from the tap until its greeting has played and the ready sound rang, the mic
+  // sends silence, so nothing he says is half-heard or cut. A safety timer opens it if the greeting never comes.
+  VO.greetHold = !VO.intent && !VO.greeted; clearTimeout(VO.greetT); if (VO.greetHold) VO.greetT = setTimeout(vGreetDone, 12000);
   try {
     if (vMgr() && (!S.dash || S.dashStale)) loadDash().catch(() => {}); // team numbers ready before the first question
     vPrefetchData(); // mail, today's meetings and chat groups load while the call connects: no extra wait
@@ -141,18 +144,19 @@ async function vStart() {
     VO.idleT = setInterval(() => {
       if (VO.ready && !VO.sources.length && Date.now() - VO.lastAct > 120000) { vEnd(1000, 'idle'); vState('ended'); }
     }, 5000);
-    vState('listening');
+    if (!VO.greetHold) vState('listening');
     const b = $('#vBtn'); if (b) b.classList.add('live');
     // the mic delivers pure silence when the system blocks it: say so instead of looking deaf
     setTimeout(() => { if (VO.ready && !VO.muted && VO.stream && !VO.heard) vState(VO.state, 'المايك واصل بس مفيش صوت داخل منه. راجع صلاحية المايك للأبلكيشن، أو اختار مايك تاني من إعدادات الجهاز.'); }, 4000);
-    if (VO.intent) { const it = VO.intent; VO.intent = ''; VO.greeted = true; vSendText(it); }
-    else if (VO.saidEarly) { VO.greeted = true; /* they started talking while it connected: answer that, no greeting */ }
+    if (VO.intent) { const it = VO.intent; VO.intent = ''; VO.greeted = true; vGreetDone(); vSendText(it); }
+    else if (VO.saidEarly) { VO.greeted = true; vGreetDone(); /* they started talking while it connected: answer that, no greeting */ }
     else if (!VO.greeted) {
       VO.greeted = true;
       // a very short fixed opening, then a light "ready" sound: he talks after the sound, so his first words are never lost
       const fn0 = firstName(S.data.me.name);
       VO.chimeDue = Date.now();
-      vSendText(`[The user just opened Pulse Voice. Say exactly «${fn0 ? 'أيوه يا ' + fn0 : 'أيوه، معاك'}» and nothing else — no question, no other word. Then wait for them.]`);
+      vState('thinking'); // not listening yet: Pulse speaks first
+      vSendText(`[The user just opened Pulse Voice. Say exactly «${fn0 ? 'أيوه يا ' + fn0 + '، عامل إيه؟' : 'أيوه، عامل إيه؟'}» and nothing else — no other word. Then wait for them.]`);
       setTimeout(() => { if (VO.chimeDue) vChime(); }, 8000); // the line never came: the sound still says "talk now"
     }
   } catch (e) {
@@ -299,6 +303,9 @@ function vLineHtml(l) {
   return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>`;
 }
 // Task cards are small forms: the voice fills them, the person fixes anything by tap, then presses تمام.
+// The level beside the hours uses the same names as the task cards (Medium = the default, 12 Dec).
+const V_LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard', veryLarge: 'Very large', grandDay: 'Event day' };
+const vLevel = (t) => V_LEVEL[t.size] || V_LEVEL[sizeFor(Number(t.hours) || 0)] || '';
 function vEditHtml(c) {
   const head = (c.rows || []).filter((r) => /^(Project|Voice note|Load)$/.test(r[0]));
   return `${head.length ? `<dl>${head.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join('')}</dl>` : ''}
@@ -307,7 +314,7 @@ function vEditHtml(c) {
       ${t.projName ? `<span class="vproj">${t.person ? esc(t.person) + ' · ' : ''}${esc(t.projName)}${t.alreadyDone ? ' · ✓ Done' : ''}</span>` : ''}
       ${c.editKind === 'mine' ? `<label><span>Date</span><input type="date" data-vf="${i}|taskDate" value="${esc(t.taskDate || '')}"></label>` : ''}
       <label><span>Due</span><input type="date" data-vf="${i}|due" value="${esc(t.due || '')}" class="${t.due ? '' : 'need'}"></label>
-      <label><span>${c.editKind === 'mine' && t.alreadyDone ? 'Took' : 'Hours'}</span><input type="number" min="0.25" step="0.25" data-vf="${i}|${c.editKind === 'mine' && t.alreadyDone ? 'actualHours' : 'hours'}" value="${esc(c.editKind === 'mine' && t.alreadyDone ? t.actualHours : t.hours)}"></label>
+      <label><span>${c.editKind === 'mine' && t.alreadyDone ? 'Took' : `Hours · <b class="vlvl">${esc(vLevel(t))}</b>`}</span><input type="number" min="0.25" step="0.25" data-vf="${i}|${c.editKind === 'mine' && t.alreadyDone ? 'actualHours' : 'hours'}" value="${esc(c.editKind === 'mine' && t.alreadyDone ? t.actualHours : t.hours)}"></label>
       <div class="vprio">${['do', 'quick', 'plan'].map((k) => `<button type="button" data-vp="${i}|${k}" class="${t.priority === k ? 'on' : ''}" style="--pc:${PRIO[k].c}" dir="rtl">${esc(PRIO[k].ar)}</button>`).join('')}</div>
     </div>`).join('')}`;
 }
@@ -316,7 +323,7 @@ function vEditBind(root) {
     const p = VO.pending; if (!p || p.card.id !== box.dataset.vc || !p.card.edit) return;
     box.querySelectorAll('[data-vf]').forEach((inp) => { inp.onchange = inp.oninput = () => {
       const [i, f] = inp.dataset.vf.split('|'); const t = p.card.edit[Number(i)]; if (!t) return;
-      if (f === 'hours' || f === 'actualHours') { const h = Math.max(0.25, Math.round(Number(inp.value) * 4) / 4 || 0.25); t[f] = h; if (f === 'hours') t.size = sizeFor(h); }
+      if (f === 'hours' || f === 'actualHours') { const h = Math.max(0.25, Math.round(Number(inp.value) * 4) / 4 || 0.25); t[f] = h; if (f === 'hours') { t.size = sizeFor(h); const lv = inp.closest('label') && inp.closest('label').querySelector('.vlvl'); if (lv) lv.textContent = vLevel(t); } }
       else t[f] = inp.value; inp.classList.toggle('need', f === 'due' && !inp.value);
     }; });
     box.querySelectorAll('[data-vp]').forEach((b) => { b.onclick = () => { const [i, k] = b.dataset.vp.split('|'); p.card.edit[Number(i)].priority = k; box.querySelectorAll('[data-vp]').forEach((x) => x.classList.toggle('on', x === b)); }; });
@@ -378,7 +385,7 @@ function vMicOn() {
       carry = x.slice(Math.floor(n * ratio));
       if (!n || VO.muted) { ring.length = 0; gateOpen = false; return; }
       const speaking = VO.sources.length > 0;
-      const pulseOn = speaking || Date.now() < (VO.quietUntil || 0);
+      const pulseOn = speaking || Date.now() < (VO.quietUntil || 0) || !!VO.greetHold;
       // the floor falls fast and rises slowly, and only towards steady sound near it (a fan, a murmuring hall) —
       // real speech is far above it and never drags it up
       if (lvl < VO.floor) VO.floor = VO.floor * 0.85 + lvl * 0.15;
@@ -388,7 +395,7 @@ function vMicOn() {
       const now = Date.now();
       // half-duplex (default): while Pulse is talking the mic sends silence, so its own voice from the speaker never reaches Gemini.
       // Tap the mic to interrupt. Hands-free full duplex stays available with localStorage gp_v_full = 1.
-      if (pulseOn && localStorage.getItem('gp_v_full') !== '1') { hot = 0; ring.length = 0; gateOpen = false; vMicOut(new Int16Array(n)); return; }
+      if (pulseOn && (VO.greetHold || localStorage.getItem('gp_v_full') !== '1')) { hot = 0; ring.length = 0; gateOpen = false; vMicOut(new Int16Array(n)); return; }
       if (lvl > bar) { hot++; lastLoud = now; } else { hot = 0; if (gateOpen && lvl > bar * 0.7) lastLoud = now; }
       if (!gateOpen && hot >= 3) { gateOpen = true; ring.forEach((c) => vMicOut(c)); ring.length = 0; }
       if (gateOpen && now - lastLoud > 550) gateOpen = false;
@@ -476,8 +483,9 @@ function vPlay(data, mime) {
 }
 // The light "ready" sound after the opening line: two soft notes (~0.25 s). On the speaker (no headphones) the mic
 // sends silence while it plays, like while Pulse talks, so the sound itself never reaches Gemini.
+function vGreetDone() { clearTimeout(VO.greetT); if (!VO.greetHold) return; VO.greetHold = false; if (VO.state === 'thinking' && !VO.toolBusy) vState('listening'); }
 function vChime() {
-  VO.chimeDue = 0; if (!VO.open) return;
+  VO.chimeDue = 0; if (!VO.open) { vGreetDone(); return; }
   try {
     vOutOn(); const ctx = VO.outCtx; if (ctx.state === 'suspended') ctx.resume();
     const t0 = ctx.currentTime + 0.03;
@@ -488,6 +496,7 @@ function vChime() {
     });
     VO.quietUntil = Math.max(VO.quietUntil || 0, Date.now() + 320);
   } catch (e) { /* no sound: the line on screen still says it is listening */ }
+  vGreetDone(); // listening starts with the sound (the 0.32 s above keeps the sound itself out)
 }
 function vStopOut() {
   VO.sources.forEach((s) => { try { s.onended = null; s.stop(); } catch (e) { /* done */ } });
@@ -511,6 +520,7 @@ function vSendText(t) { VO.turnOpen = true; vSend({ clientContent: { turns: [{ r
 async function vTyped(t) {
   if (!VO.ready) { await vStart(); if (!VO.ready) return; }
   const cut = !!(VO.sources && VO.sources.length); if (cut) vStopOut(); // typed while Pulse talks = interrupt, like a mic tap
+  VO.chimeDue = 0; vGreetDone();
   VO.cur = {}; vLine('me', t); VO.cur = {}; VO.lastUserAt = Date.now();
   vState('thinking');
   vSendText(cut ? '[The user typed this while you were still talking, so you stopped. Do not repeat or finish what you were saying; answer only this:] ' + t : t);
@@ -758,8 +768,8 @@ TASK MATCHING WHEN ASSIGNING BY VOICE
 - When asked to assign a task:
   1. Check if the task matches a standard task above. If it's a close match (by name or meaning), ask first: "قصدك تاسك «اسم التاسك الموجود» اللي عندنا، ولا تقصد «اللي قلته بالظبط»؟"
   2. If they pick the existing task, use its exact title and standard difficulty.
-  3. If they say "اللي قلته بالظبط" or there is no close match, ask what difficulty/load they want and mention our levels: "بسيطة، متوسطة، صعبة، كبيرة جداً، أو يوم إيفنت".
-  4. The app asks the missing details one at a time with fixed, clear questions (due date → hours → priority with the 3 choices; a task starts today unless the user names another day — never ask the start day). Say its say_exactly text as it is.
+  3. If they say "اللي قلته بالظبط" or there is no close match, use the title they said. Never ask its difficulty or hours: if they said a level use it (سهلة/بسيطة/Easy → easy, متوسطة/Medium → medium, صعبة/Hard → hard, كبيرة جداً → veryLarge, يوم إيفنت → grandDay) or the hours they said; otherwise leave both out and the app makes it Medium.
+  4. The app asks the missing details one at a time with fixed, clear questions (due date → priority with the 3 choices; NEVER ask how long a task takes or its difficulty — no hours or level said = Medium, set by the app; the real time goes in when the task is closed; a task starts today unless the user names another day — never ask the start day). Say its say_exactly text as it is.
   5. Call the tool first with everything said so far (confirmed=false) — never ask these questions yourself, and never pick the priority yourself: leave priority out unless the user said it, the app asks. Only when the card is on screen ask clearly «أنفّذها خلاص؟» (never before). Never say سجلت / اتسجلت / اتنفذت unless the tool returned status done; status not_saved means NOTHING was saved. Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
@@ -836,7 +846,7 @@ OFF-TOPIC
 - Work-adjacent chat (a stressful week, a tough partner, planning an event) IS work: engage and help.
 
 BE A THINKING PARTNER
-- When asked to assign work: if the person, project, task names or size/hours are missing, ask — one short question at a time. Check the load. If the person would reach 85% or more, say so plainly and suggest someone with room (the tool gives you who), then let the user decide.
+- When asked to assign work: if the person, project or task names are missing, ask — one short question at a time. Never ask hours or difficulty: a level or hours he said are used, otherwise the app makes it Medium. Check the load. If the person would reach 85% or more, say so plainly and suggest someone with room (the tool gives you who), then let the user decide.
 - Offer a useful next step when it is obvious (e.g. after "who is overloaded", offer to move work or check who has room), but don't lecture.
 
 ACTIONS — ALWAYS CONFIRM FIRST
@@ -1030,7 +1040,7 @@ function vSuggestPrio(title, due) {
 // The exact questions Pulse asks while making a task, one at a time, always the same words.
 const V_ASK = {
   // (no start-day question any more, 12 Dec: a task starts today unless he names another day)
-  done: 'تمام. خلصتها خلاص؟ وخدت معاك كام ساعة؟',
+  done: 'تمام. خلصتها خلاص؟',
   due: 'التاسك دي ليها ديدلاين؟ ناوي تسلّمها إمتى؟',
   dueOther: (n) => `التاسك دي ليها ديدلاين؟ ${n} يسلّمها إمتى؟`,
   hours: 'هتاخد قد إيه تقريباً؟ ساعة، تلات ساعات، ست ساعات، ولا يوم كامل؟',
@@ -1048,7 +1058,7 @@ function vAskOnce(parts, sug) {
   if (sug && SAY[sug]) s += (s ? ' ' : '') + `والأولوية أنا شايفها «${SAY[sug]}». تختار: عاجل ومهم، ولا عاجل مش مهم، ولا مهم مش عاجل؟`;
   return s.trim();
 }
-const V_ONCE_NOTE = (many, sug) => (many ? 'Several tasks: one answer can cover all; if they give different answers per task, map each. ' : '') + 'Never guess hours or dates: put hours only on the task the user gave them for, by its name; a task he gave no hours for gets none (the app asks). Priority: 1 / عاجل ومهم → do · 2 / عاجل مش مهم → quick · 3 / مهم مش عاجل → plan; "زي ما انت شايف" or no word about it → ' + (sug || 'plan') + '.';
+const V_ONCE_NOTE = (many, sug) => (many ? 'Several tasks: one answer can cover all; if they give different answers per task, map each. ' : '') + 'Never guess hours or dates: put hours only on the task the user gave them for, by its name; a task he gave no hours or level for is Medium (the app sets it; never ask how long). Priority: 1 / عاجل ومهم → do · 2 / عاجل مش مهم → quick · 3 / مهم مش عاجل → plan; "زي ما انت شايف" or no word about it → ' + (sug || 'plan') + '.';
 const vPrioAskedLately = () => VO.prioAsked && Date.now() - VO.prioAsked < 5 * 60000;
 const V_PRIO_SAY = 'Say the suggested box in one short line and give the 3 choices, e.g. «اقترح تكون مهم مش عاجل — ولا تحبها عاجل ومهم، ولا عاجل مش مهم؟». If they pick one → update_card priority.';
 // The project when it is obvious: the one this person works on with me, or my only project.
@@ -1460,7 +1470,8 @@ const VTOOLS = {
         if (!pr) { const g = vGuessProject(email, mine); if (g.one) pr = g.one; else return { ask: 'Which project? Ask in a few words.', task: t.title, person: cleanName(userBy(email).name), likely: g.options }; }
         if (!vIsLeaf(pr)) return { ask: 'This project has tracks — ask which one.', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
         if (!mine.includes(String(pr.id))) return { error: 'not_your_project', project: projectLabel(pr.id) };
-        const custom = Number(t.hours) > 0; const hours = custom ? Math.round(Number(t.hours) * 4) / 4 : (z[t.size] || 0);
+        const custom = Number(t.hours) > 0; if (!custom && !z[t.size]) t.size = 'medium'; // nothing said = Medium (12 Dec): never ask how long
+        const hours = custom ? Math.round(Number(t.hours) * 4) / 4 : (z[t.size] || 0);
         list.push({ email, person: cleanName(userBy(email).name), projectId: pr.id, projName: projectLabel(pr.id), title: String(t.title).trim().slice(0, 200), hours, size: hours ? (!custom && z[t.size] ? t.size : sizeFor(hours)) : '', due: vYmd(t.due), priority: PRIO[t.priority] && t.priority !== 'later' ? t.priority : '', desc: String(t.description || '').slice(0, 2000) });
       }
       // usual hours fill in by themselves (the card shows them and they can change); the box is suggested, never blank
@@ -1541,16 +1552,18 @@ const VTOOLS = {
       if (rawList.some((x) => x.already_done === undefined && a.already_done === undefined && (vYmd(x.date || a.date) || today0) < today0)) return { say_exactly: V_ASK.done };
       rawList.forEach((x) => { if (x.already_done === undefined && a.already_done === undefined) x.already_done = false; });
       vKeepSaidHours(rawList, a); // hours only where he said them (12 Dec: the 4th task got hours he never gave)
+      // no hours and no level said = Medium (12 Dec, his words): Pulse never asks how long a task takes; the real time goes in when it is closed
+      rawList.forEach((x) => { if (!(Number(x.hours || a.hours) > 0) && !(x.size || a.size) && !(Number(x.actual_hours || a.actual_hours) > 0)) x.size = 'medium'; });
       const isDone = (x) => !!(x.already_done ?? a.already_done);
       const needDue = rawList.filter((x) => !isDone(x) && !(x.due || a.due));
-      const doneNoH = rawList.filter((x) => isDone(x) && !(Number(x.actual_hours || a.actual_hours) > 0) && !(Number(x.hours || a.hours) > 0));
+      const doneNoH = rawList.filter((x) => isDone(x) && !(Number(x.actual_hours || a.actual_hours) > 0) && !(Number(x.hours || a.hours) > 0) && !(x.size || a.size));
       const noH = rawList.filter((x) => !isDone(x) && !(Number(x.hours || a.hours) > 0) && !(x.size || a.size));
       let noP = rawList.filter((x) => !isDone(x) && !PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]);
       if (noP.length && vPrioAskedLately()) { noP.forEach((x) => { x.priority = vSuggestPrio(x.title, x.due || a.due); x.prioSuggested = true; }); noP = []; }
       if (needDue.length || doneNoH.length || noH.length || noP.length) {
         const sug = noP.length ? vSuggestPrio(noP[0].title, noP[0].due || a.due) : '';
         if (sug) VO.prioAsked = Date.now();
-        return { say_exactly: vAskOnce([needDue.length && 'ميعاد التسليم إمتى', doneNoH.length && 'خدت معاك كام ساعة فعلاً', noH.length && vHoursAsk(noH.map((x) => String(x.title).trim()), rawList.length)], sug), now_local: vNowLocal(), note: V_ONCE_NOTE(rawList.length > 1, sug), hours_given_for: rawList.filter((x) => Number(x.hours || a.hours) > 0).map((x) => x.title) };
+        return { say_exactly: vAskOnce([needDue.length && 'ميعاد التسليم إمتى'], sug), now_local: vNowLocal(), note: V_ONCE_NOTE(rawList.length > 1, sug), hours_given_for: rawList.filter((x) => Number(x.hours || a.hours) > 0).map((x) => x.title) };
       }
       rawList.forEach((x) => { if (!PRIO[x.priority || a.priority] && !PRIO_OLD[x.priority || a.priority]) x.priority = 'plan'; });
       const noHrs = rawList.filter((x) => !(Number(x.hours || a.hours) > 0) && !(x.size || a.size) && !(Number(x.actual_hours || a.actual_hours) > 0)).map((x) => x.title);
@@ -1566,8 +1579,7 @@ const VTOOLS = {
         if (!vIsLeaf(pr)) return { ask: `أي تراك في ${pr.name}؟`, tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
         const title = String(x.title || '').trim().slice(0, 200); if (!title) continue;
         const hrsIn = Number(x.hours || a.hours); const szIn = x.size || a.size; const ah0 = Number(x.actual_hours || a.actual_hours);
-        const hours = hrsIn > 0 ? vQ4(hrsIn) : z[szIn] ? z[szIn] : ah0 > 0 ? vQ4(ah0) : 0; // never a made-up number
-        if (!hours) return { say_exactly: vAskOnce([vHoursAsk([title], rawList.length)]), now_local: vNowLocal() };
+        const hours = hrsIn > 0 ? vQ4(hrsIn) : z[szIn] ? z[szIn] : ah0 > 0 ? vQ4(ah0) : (z.medium || 3); // nothing said = Medium
         const taskDate = vYmd(x.date || a.date) || todayYmd();
         const due = vYmd(x.due || a.due) || taskDate;
         const doneFlag = x.already_done !== undefined ? !!x.already_done : !!a.already_done;
@@ -1578,7 +1590,7 @@ const VTOOLS = {
         list.push({ projectId: pr.id, projName: projectLabel(pr.id), title, hours, size: hrsIn <= 0 && z[szIn] ? szIn : sizeFor(hours), taskDate, due, alreadyDone: doneFlag, actualHours: actH, priority, prioSuggested: !!x.prioSuggested, desc: String(x.note || a.note || '').slice(0, 2000) });
       }
       if (!list.length) return { ask: 'إيه اسم التاسكات اللي عايز تسجلها؟' };
-      const rows = list.map((t, i) => [list.length > 1 ? `Task ${i + 1}` : 'Task', `${t.title} · ${t.projName} · ${PRIO[t.priority].ar} · ${r1(t.alreadyDone ? t.actualHours : t.hours)} h${t.alreadyDone ? ' ✓ Done' : ''} · Due ${fmtDate(t.due)}`]);
+      const rows = list.map((t, i) => [list.length > 1 ? `Task ${i + 1}` : 'Task', `${t.title} · ${t.projName} · ${PRIO[t.priority].ar} · ${t.alreadyDone ? '' : vLevel(t) + ' · '}${r1(t.alreadyDone ? t.actualHours : t.hours)} h${t.alreadyDone ? ' ✓ Done' : ''} · Due ${fmtDate(t.due)}`]);
       return { key: list.map((t) => [t.projectId, t.title, t.taskDate, t.due, t.alreadyDone, t.priority].join('#')).join('|'),
         card: { title: `${list.length === 1 ? 'Add to my tasks' : `Add ${list.length} tasks`}`, rows, edit: list, editKind: 'mine' },
         say_box: list.some((t) => t.prioSuggested && !t.alreadyDone) ? V_PRIO_SAY : undefined,
@@ -2224,7 +2236,7 @@ function vHeardHours() {
     const bare = k >= 0 && /كام ساع|ساعات|بتاخد قد إيه|هتاخد قد ايه/.test(VO.lines[k].text || '');
     const all = /(كلهم|كلها|كل واحد|كل وحد|كل تاسك|التاسكات كلها|الاتنين|الإتنين|التلاتة|التلاته|الأربعة|الاربعة|الاربعه|الخمسة|الخمسه|الستة|السته)/.test(l.text || '');
     said.push({ text: vPre(l.text), hits: vHoursIn(l.text, bare), all });
-    if (/(بسيط|سهل|متوسط|صعب|كبير[ةه]? جدا|يوم كامل|يوم ا?إ?يفنت)/.test(l.text || '')) size = true;
+    if (/(بسيط|سهل|متوسط|صعب|كبير[ةه]? جدا|يوم كامل|يوم ا?إ?يفنت|ايزي|إيزي|ميديام|ميديوم|ميديم|هارد|easy|medium|hard)/i.test(l.text || '')) size = true;
   });
   return { said, size };
 }

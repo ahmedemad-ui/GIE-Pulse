@@ -557,3 +557,10 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Found in the re-test: editing a task made a minute earlier by voice showed «Hours 0 → 2» although it had 1 h. Pulse keeps just-made tasks in `VO.recent` (looked up first by `vFindTask`), and those entries had no hours, size or priority.
 - Fix: `vRemember` now stores `hours`, `size` and `priority` too. The save itself was always right; only the "before" value on the card was wrong.
 - Sign-in files untouched.
+
+## 12 Dec, 11:30 PM — Pulse Voice: no hours question (Medium default) + Pulse speaks first (web only, no version bump)
+- His words: never ask how long a task takes. No hours and no level said = Medium (settings.sizes: Easy 1, Medium 3, Hard 6, the same as the task cards). Hours or a level he says himself still win (Arabic or English words: سهلة/بسيطة/Easy, متوسطة/Medium, صعبة/Hard). The voice card shows the level next to Hours ("Hours · Medium").
+- add_my_task and assign_tasks no longer ask hours (vHoursAsk is no longer reached); an old task he says he already finished gets Medium as its time too (editable on the card), and the "finished?" question no longer asks hours.
+- Closing a task (Done on the card, or by voice) already saves the real time as actualHours, and the load already uses actualHours for done tasks and the planned hours for open ones. Nothing changed there.
+- Opening: VO.greetHold. From the tap until the greeting «أيوه يا أحمد، عامل إيه؟» has played and the ready sound rang, the mic sends silence (also in full-duplex mode), so his first words are never half-heard. Ends early on a mic tap or a typed message; safety timer 12 s. Existing silence handling (half-duplex, 450 ms quiet, ring 15) unchanged.
+- Sign-in files untouched.
