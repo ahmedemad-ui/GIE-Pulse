@@ -516,3 +516,15 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Live test: «إيه أهم الإيميلات النهارده؟» listed an Apollo product mail as important. Gmail itself labels it IMPORTANT but files it in Updates.
 - my_inbox focus=important now merges two searches: unread starred mail (any tab) + unread important mail outside Updates/Forums. The fallback to plain unread already skips Updates/Forums.
 - Only voice.js changed. Sign-in files untouched.
+
+## 12 Dec — Pulse Voice: fixes from the hands-on review (web only, no version bump)
+- **Honest edits.** `update_card` rewritten: takes `project` and a `changes` array (several tasks in one call), checks every field first (one bad field changes nothing), refreshes the card's Project row, shows «تمام، ثواني بعدّل.» and returns `status: card_updated` with a `changed` list, or `not_changed` / `no_open_task_card`. New card tool `edit_task` (in `VBUTTON_ONLY`) edits a task that is already saved through the backend `updateTask` (creator or project manager); the card shows before → after; exec checks the returned row and throws if a field did not change. Shared matcher `vFindTask` (used by delete_task and edit_task). New `V_EDIT_CLAIM` guard in `vCheckTurn`: «عدلتها / غيرت / نقلت / خليتها» with no edit or save since the user spoke → the app tells the model it is not changed and to call the right tool. `vWorkingLine(text)` takes its line.
+- **Names.** `vSkels` / `vSkelHit`: names match with and without «ال» / «El», «أبو السعود» = «أبو سعود», gh = غ; partial match needs 4+ sounds. Bare «زياد» / «محمد» still asks which one.
+- **Mail by person.** `vMailPerson`; `my_inbox` and `read_email` take `person`. Several matches or a bare first name → ask which one; one teammate → `from:` their address.
+- **Daily summary mail.** `vImportantMail(days,max)` (starred + important outside Updates/Forums, automatic/marketing senders dropped) is used by briefing, my_inbox and prefetch. `V_AUTO_Q` and `vIsAuto` also drop Apollo, Mailchimp, HubSpot, SendGrid, newsletter/marketing senders and webinar/unsubscribe/upgrade subjects.
+- **Start question.** add_my_task: no date + due today or later (or hours with already_done false) → starts today, no «تبدأ إمتى» question.
+- **Titles.** `vCleanTitle` strips a leading «تاسك / التاسك (اسمها / بعنوان / عن)» / "task:". `vSwappedTitle` asks once when the model writes an existing English task title the user never said.
+- **Percent.** `vSpokenObj` adds `<key>_said` in Egyptian words (`vNumWords`, 0–999) next to every `*pct` number; prompt says to read those.
+- **Reminder.** `vReminderOffer(list)`: the working day before the earliest due date (Fri/Sat → Thu) at 09:00, with a ready say line; returned as `reminder_offer` by assign_tasks and add_my_task; the prompt uses it instead of counting days.
+- **Mic.** Pre-roll ring 15 → 36 chunks (~0.75 s). Thresholds, VAD, rates, half-duplex untouched.
+- Only `src/renderer/voice.js` changed. Sign-in files untouched (WebSession.gs, build-web.js, bridge.js); sign-in re-tested on the web after the deploy.

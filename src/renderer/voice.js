@@ -317,7 +317,7 @@ function vMicOn() {
     // Noise gate: only real speech goes to Gemini. The floor learns the room (fans, a hall full of people);
     // while Pulse is talking the bar is much higher, so its own voice from the speaker or the audience doesn't
     // cut it off — a clear voice near the mic still interrupts. Below the bar, silence is sent (keeps timing).
-    // The last ~0.3 s is kept and sent when the gate opens, so the first word is never clipped.
+    // The last ~0.75 s is kept and sent when the gate opens, so a soft first word (before the voice gets loud) is never clipped.
     let gateOpen = false, hot = 0, lastLoud = 0; const ring = []; VO.floor = VO.floor || 0.004;
     proc.onaudioprocess = (e) => {
       const inp = e.inputBuffer.getChannelData(0);
@@ -351,7 +351,7 @@ function vMicOn() {
       if (lvl > bar) { hot++; lastLoud = now; } else { hot = 0; if (gateOpen && lvl > bar * 0.7) lastLoud = now; }
       if (!gateOpen && hot >= 3) { gateOpen = true; ring.forEach((c) => vMicOut(c)); ring.length = 0; }
       if (gateOpen && now - lastLoud > 550) gateOpen = false;
-      if (gateOpen) { vMicOut(pcm); VO.pendVoice = VO.pendVoice || !VO.ready; } else { ring.push(pcm); while (ring.length > 15) ring.shift(); vMicOut(new Int16Array(n)); }
+      if (gateOpen) { vMicOut(pcm); VO.pendVoice = VO.pendVoice || !VO.ready; } else { ring.push(pcm); while (ring.length > 36) ring.shift(); vMicOut(new Int16Array(n)); }
     };
     src.connect(proc);
     const silent = ctx.createGain(); silent.gain.value = 0; proc.connect(silent); silent.connect(ctx.destination);
@@ -605,8 +605,30 @@ const vSpoken = (txt) => V_PROJ_SAY.reduce((t, [re, ar]) => t.replace(re, ar), S
 function vSpokenObj(o) {
   if (typeof o === 'string') return /^[\w.+-]+@|^https?:|^[A-Za-z0-9_-]{12,}$/.test(o) ? o : vSpoken(o);
   if (Array.isArray(o)) return o.map(vSpokenObj);
-  if (o && typeof o === 'object') { const r = {}; Object.keys(o).forEach((k) => { r[k] = /^(id|ids|key|email|thread|thread_id|space_id|url|link|meet)$/i.test(k) ? o[k] : vSpokenObj(o[k]); }); return r; }
+  if (o && typeof o === 'object') { const r = {}; Object.keys(o).forEach((k) => { r[k] = /^(id|ids|key|email|thread|thread_id|space_id|url|link|meet)$/i.test(k) ? o[k] : vSpokenObj(o[k]); if (/pct$/i.test(k) && Number.isFinite(Number(o[k])) && o[k] !== null && o[k] !== '') r[k + '_said'] = vNumWords(Math.round(Number(o[k]))) + ' في المية'; }); return r; }
   return o;
+}
+// The reminder before a due date: the working day before it (Friday/Saturday go back to Thursday) at 9:00, worked out here
+// so the voice never counts days itself. Nothing to offer if that moment has passed.
+function vReminderOffer(list) {
+  const dues = (list || []).map((t) => vYmd(t && t.due)).filter(Boolean).sort(); if (!dues.length) return undefined;
+  const d = new Date(dues[0] + 'T09:00:00'); d.setDate(d.getDate() - 1);
+  while (d.getDay() === 5 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+  if (d.getTime() <= Date.now()) return undefined;
+  const DAY = ['الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+  const tom = new Date(); tom.setDate(tom.getDate() + 1); const isTom = d.toDateString() === tom.toDateString();
+  const at = ymd(d) + 'T09:00';
+  return { at, say: 'أفكّرك بيها ' + (isTom ? 'بكرة' : 'يوم ' + DAY[d.getDay()]) + ' الساعة تسعة الصبح، قبل التسليم؟', text: (list.find((t) => vYmd(t.due) === dues[0]) || {}).title || '' };
+}
+// 36 → «ستة وتلاتين»: percentages are given to the voice in words, so it never reads the digits wrong
+function vNumWords(n) {
+  n = Math.round(Number(n) || 0); if (n < 0) return 'سالب ' + vNumWords(-n); if (n > 999) return String(n);
+  const U = ['صفر', 'واحد', 'اتنين', 'تلاتة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'تمانية', 'تسعة', 'عشرة', 'حداشر', 'اتناشر', 'تلتاشر', 'أربعتاشر', 'خمستاشر', 'ستاشر', 'سبعتاشر', 'تمنتاشر', 'تسعتاشر'];
+  const T = ['', '', 'عشرين', 'تلاتين', 'أربعين', 'خمسين', 'ستين', 'سبعين', 'تمانين', 'تسعين'];
+  const H = ['', 'مية', 'ميتين', 'تلتمية', 'ربعمية', 'خمسمية', 'ستمية', 'سبعمية', 'تمنمية', 'تسعمية'];
+  const lt100 = (x) => (x < 20 ? U[x] : (x % 10 ? U[x % 10] + ' و' + T[Math.floor(x / 10)] : T[x / 10]));
+  if (n < 100) return lt100(n);
+  const h = H[Math.floor(n / 100)]; const r = n % 100; return r ? h + ' و' + lt100(r) : h;
 }
 function vSay(name) {
   const w = cleanName(name || '').replace(/^dr\.?\s+/i, '').trim().split(/\s+/).filter(Boolean);
@@ -682,8 +704,8 @@ BE SMART WITH TASKS
 - Leave the project out when it is obvious; the app infers it. If it asks, it gives you the likely ones — offer those.
 - When details are missing the app may return "usual" values for that kind of task: propose them in one question («عادةً بتاخد تلات ساعات ومهم مش عاجل، أمشيها كده؟ وميعادها إمتى؟»). One question, not three.
 - Remember this conversation: "زيها بالظبط بس لعلي"، "نفس التاسك اللي فاتت بس يوم الأحد"، "وكمان لزياد" → reuse the details from the last task you handled and change only what they said.
-- After a save the result tells you the real load: say it ("اتسجلت، وحجاج بقى ٢١٪ الأسبوع ده") and warn if anyone is over 100%. Then offer one next step, e.g. «أفكّرك بيها قبل ميعادها بيوم؟» → set_reminder at the day before the due date, 9:00 Cairo, text = the task.
-- "الغي آخر حاجة"، "رجّع اللي عملته" (right after creating it) → undo_last. "امسح / شيل تاسك كذا" (any older task, theirs or on a project they manage) → delete_task with the title (and the person if they said it).
+- After a save the result tells you the real load: say it ("اتسجلت، وحجاج بقى ٢١٪ الأسبوع ده") and warn if anyone is over 100%. Then, if the result has reminder_offer, offer it with its say text exactly; on a yes call set_reminder with at = reminder_offer.at and text = reminder_offer.text (never work out the day yourself). No reminder_offer → don't offer a reminder.
+- "الغي آخر حاجة"، "رجّع اللي عملته" (right after creating it) → undo_last. "امسح / شيل تاسك كذا" (any older task, theirs or on a project they manage) → delete_task with the title (and the person if they said it). "عدّل / غيّر / انقل تاسك كذا" (saved task) → edit_task.
 - "إيه اللي متأخر؟"، "مين مخلصش حاجة من يومين؟"، "إيه اللي واقف في سي بيرش؟" → overdue_tasks (project optional). "مين فاضي؟" → who_has_room. Answer in 2–3 short lines: the worst first, then offer to move or follow up.
 
 OPENERS AND SUMMARIES
@@ -704,7 +726,7 @@ UNDERSTANDING NAMES
 - Long commands: wait until they finish; if a sentence seems cut, use everything they said in this turn and the previous one.
 
 EMAIL
-- "إيه أهم الإيميلات"، "جالي إيميل مهم؟"، "حد بعتلي حاجة؟" → my_inbox (important). "حد عملي منشن"، "حد عمل تاج عليا في شيت/دوك" → my_inbox focus=mentions. Mail from a person/topic → focus=search.
+- "إيه أهم الإيميلات"، "جالي إيميل مهم؟"، "حد بعتلي حاجة؟" → my_inbox (important). "حد عملي منشن"، "حد عمل تاج عليا في شيت/دوك" → my_inbox focus=mentions. Mail from a teammate → my_inbox with person = the name exactly as they said it («محمد عصام», or just «محمد» if that is all they said: the app asks which one). «اقرالي ميل محمد عصام» → read_email with person, never a guessed thread or the name in about. Mail on a topic → focus=search.
 - Summarise like a smart assistant: who wants what, any deadline, what needs a reply first. Offer a next step (reply, turn it into a task, remind later).
 - «آخر ميل جالي»، «آخر ميل فيه كذا حد» → ONE call: my_inbox focus=recent (pick the newest item whose people is 3 or more when they say كذا حد), then read_email on it. Never search three times in a row; never reply to a Google Docs / Drive share notice. While a tool runs say nothing like «بجهز…»; after it, answer.
 - "اقراه"، "فيه إيه بالظبط"، "اقرالي الإيميل ده" → read_email with its thread id, then read it out naturally in Arabic: a faithful short version of what it says (translate if it is English), not word for word unless they ask. Then offer to reply.
@@ -765,9 +787,11 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - reply_email / send_email: ALWAYS call the tool first (confirmed=false) so the To / Cc card is on screen, and read the names from it. Never ask «أبعت؟» before that card is shown.
 - Two people with the same or a similar name (زياد = Ziad / Zaid, محمد…): ask which one by full name. Never pick one and never answer your own question.
 - «مين سجل تاسكات النهارده؟» → logged_today. Never say nobody logged anything without it.
+- Percentages: say them from the matching *_said field word for word (load_pct_said «ستة وتلاتين في المية»); never read the digits yourself.
 - Mail search (my_inbox focus=search): write names and companies in Latin letters as they appear in email (ميوز → MUSE, سي بيرش → SeaPerch). If nothing comes back, try another spelling or the sender's domain before saying nothing was found.
 - When the user says yes to a card: FIRST say out loud «تمام، ثواني بنفّذ», THEN call the tool with confirmed=true in the same turn. Say «ثواني بنفّذ» only then, when a card is on screen and they said yes; while you are still preparing a card say «ثواني» only. After the result comes back ALWAYS say in one short sentence what happened; never stay silent.
-- After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change a field on an open task card use update_card (don't rebuild it); for other cards call again with confirmed=false.
+- After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change anything on an open task card (title, project, due, hours, priority, person) use update_card (don't rebuild it): FIRST say «ثواني بعدّل», then call it; several tasks or fields go in ONE call (changes). Then say only what its changed list says and ask «أنفّذها كده؟». For other cards call again with confirmed=false.
+- Editing a task that is ALREADY SAVED (no card on screen): "عدّل / غيّر / انقل تاسك كذا" → edit_task (confirmed=false) → it shows before → after; on a yes say «تمام، ثواني بنفّذ» and call it with confirmed=true. NEVER say عدّلت / غيّرت / نقلت / خلّيتها unless update_card returned card_updated or edit_task returned done in this turn; if a tool returned not_changed or an error, say it is not changed and why.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
 
@@ -795,7 +819,20 @@ function vAddrs(h) {
 // Consonant skeleton of a name, Arabic or Latin: زياد / Ziad / Zaid / Zeyad → "zd"
 function vSkel(x) {
   const ar = { 'ب': 'b', 'ت': 't', 'ث': 's', 'ج': 'g', 'ح': 'h', 'خ': 'k', 'د': 'd', 'ذ': 'z', 'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 's', 'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'z', 'ع': '', 'غ': 'g', 'ف': 'f', 'ق': 'k', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n', 'ه': 'h', 'ة': '', 'ء': '', 'أ': '', 'إ': '', 'آ': '', 'ا': '', 'و': '', 'ي': '', 'ى': '', 'ؤ': '', 'ئ': '' };
-  return String(x || '').toLowerCase().split('').map((c) => (c in ar ? ar[c] : c)).join('').replace(/sh/g, 's').replace(/kh|q|c/g, 'k').replace(/[^a-z]/g, '').replace(/[aeiouyw]/g, '').replace(/(.)\1+/g, '$1');
+  return String(x || '').toLowerCase().split('').map((c) => (c in ar ? ar[c] : c)).join('').replace(/sh/g, 's').replace(/gh/g, 'g').replace(/kh|q|c/g, 'k').replace(/[^a-z]/g, '').replace(/[aeiouyw]/g, '').replace(/(.)\1+/g, '$1');
+}
+// A surname as it is said: «القرعلي» / «قرعلي» / Elkaraly / El-Karaly, «أبو سعود» / Aboelsaoud, «عبد القادر» / Abd El-Kader
+// are the same name. Its skeletons with and without the article, so either way of saying it matches.
+function vSkels(x) {
+  const s = String(x || '').trim().toLowerCase(); const out = new Set([vSkel(s)]);
+  const bare = s.replace(/(أبو|ابو|عبد)\s*ال/g, '$1 ').replace(/(^|\s)(?:ال|أل|إل)(?=[\u0600-\u06FF]{2})/g, '$1')
+    .replace(/(abo|abu|abd)[\s-]?(?:el|al)[\s-]?/g, '$1').replace(/(^|\s)(?:el|al)[\s-]?(?=[a-z]{3})/g, '$1');
+  out.add(vSkel(bare)); out.delete(''); return [...out];
+}
+// said ≈ name: same skeleton, or what was said is the start of the name (4+ sounds)
+function vSkelHit(said, name) {
+  const a = vSkels(said); const b = vSkels(name);
+  return a.some((x) => b.some((y) => y === x || (x.length >= 4 && y.startsWith(x))));
 }
 // Everyone a spoken name could mean. Several → the caller must ask which one.
 function vPeopleFor(x) {
@@ -805,8 +842,9 @@ function vPeopleFor(x) {
   const exact = us.filter((v) => String(v.email).toLowerCase() === q || nm(v) === q); if (exact.length) return exact.slice(0, 1);
   const qs = q.split(/\s+/); const k1 = vSkel(qs[0]); const k2 = qs[1] ? vSkel(qs.slice(1).join(' ')) : '';
   let hit = us.filter((v) => { const parts = nm(v).split(' '); return parts[0] === qs[0] || (k1 && vSkel(parts[0]) === k1); });
-  if (!hit.length && k1) hit = us.filter((v) => nm(v).split(' ').slice(1).some((w) => w === qs[0] || vSkel(w) === k1));
-  if (k2 && hit.length > 1) { const narrow = hit.filter((v) => vSkel(nm(v).split(' ').slice(1).join(' ')).startsWith(k2.slice(0, 2))); if (narrow.length) hit = narrow; }
+  // only a surname («القرعلي»، «قرعلي»، «أبو السعود»)
+  if (!hit.length && k1) { const sur = (v) => nm(v).split(' ').slice(1).join(' '); hit = us.filter((v) => sur(v) && (nm(v).split(' ').slice(1).some((w) => w === qs[0]) || vSkels(q).some((s) => vSkels(sur(v)).includes(s)) || vSkels(qs[0]).some((s) => s.length >= 3 && nm(v).split(' ').slice(1).some((w) => vSkels(w).includes(s))))); }
+  if (k2 && hit.length > 1) { const narrow = hit.filter((v) => vSkelHit(qs.slice(1).join(' '), nm(v).split(' ').slice(1).join(' '))); if (narrow.length) hit = narrow; }
   return hit;
 }
 // The model may turn a bare "زياد" into one full name. If the user's own words never named which one
@@ -826,8 +864,8 @@ function vUnsaidTwins(email) {
   for (let i = 0; i < words.length; i++) {
     for (let n = 1; n <= 3 && i + n <= words.length; n++) {
       const w = words.slice(i, i + n).join(' ');
-      for (const k of [vSkel(w), vSkel(w.replace(/^(?:ول|لل|ل|و|ب)(?=[\u0600-\u06FF]{3})/, ''))]) {
-        if (k && (k === sur || (k.length >= 3 && sur.startsWith(k)))) return null;
+      for (const v of [w, w.replace(/^(?:ول|لل|ل|و|ب)(?=[\u0600-\u06FF]{3})/, '')]) {
+        if (vSkelHit(v, parts.slice(1).join(' '))) return null;
       }
     }
     if (words[i].toLowerCase() === e.split('@')[0]) return null;
@@ -868,14 +906,21 @@ function vForgetMail() { Object.keys(VO.memo).forEach((k) => { if (/^mail:/.test
 const vGmailList = (a) => vMemo('mail:' + JSON.stringify(a), () => window.pulse.gmailList(a));
 const vChatSpaces = () => vMemo('chat:spaces', () => window.pulse.chatSpaces());
 // automatic mail (security alerts, no-reply, notifications) never counts as important
-const V_AUTO_Q = ' -from:(noreply OR no-reply OR donotreply OR do-not-reply OR mailer-daemon OR postmaster OR notifications OR notification OR alerts OR security-noreply OR accounts-noreply OR wordpress) -subject:(\"security alert\" OR \"تنبيه أمني\")';
-const vIsAuto = (m) => /no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@|alerts?@|wordpress@|automated@|auto@/i.test(String((m && m.from) || '')) || /security alert|تنبيه أمني|sign-in attempt|new sign-in|automatically updated|automatic update|auto-?update|plugins? (were|was|have been) updated|your site has updated/i.test(String((m && m.subject) || ''));
-const V_BRIEF_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:1d -category:promotions -category:social' + V_AUTO_Q, max: 5 };
-const V_INBOX_MAIL = { q: 'is:unread (is:important OR is:starred) newer_than:2d -category:promotions -category:social' + V_AUTO_Q, max: 15 };
+const V_AUTO_Q = ' -from:(noreply OR no-reply OR donotreply OR do-not-reply OR mailer-daemon OR postmaster OR notifications OR notification OR alerts OR security-noreply OR accounts-noreply OR wordpress OR apollo.io OR mailchimp OR hubspot OR sendgrid OR newsletter OR marketing OR digest) -subject:(\"security alert\" OR \"تنبيه أمني\")';
+const vIsAuto = (m) => /no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@|alerts?@|wordpress@|automated@|auto@|apollo\.io|apollomail|mailchimp|mcsv\.net|hubspot|hs-?email|sendgrid|newsletter|marketing@|news@|digest@|updates@|promo/i.test(String((m && m.from) || '')) || /security alert|تنبيه أمني|sign-in attempt|new sign-in|automatically updated|automatic update|auto-?update|plugins? (were|was|have been) updated|your site has updated|webinar|newsletter|unsubscribe|% off|free trial|limited time|credits? (are|is) (running|about)|upgrade (your|now)/i.test(String((m && m.subject) || ''));
+// Important mail = what the person starred, plus what Gmail marks important outside Updates and Forums (where Apollo,
+// tool notices and marketing land); then anything automatic or marketing is dropped by sender and subject.
+const vImpQ = (x, days) => `is:unread ${x} newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q;
+const vImpMailQs = (days, max) => [{ q: vImpQ('is:starred', days), max }, { q: vImpQ('is:important -category:updates -category:forums', days), max }];
+async function vImportantMail(days, max) {
+  const [a1, a2] = await Promise.all(vImpMailQs(days, max).map((o) => vGmailList(o)));
+  const seen = new Set((a1 || []).map((m) => m.id));
+  return (a1 || []).concat((a2 || []).filter((m) => !seen.has(m.id))).filter((m) => !vIsAuto(m)).slice(0, max);
+}
 function vPrefetchData() {
   if (S.viewAs) return;
   const quiet = (p) => { if (p && p.catch) p.catch(() => {}); };
-  if (window.pulse.gmailList) { quiet(vGmailList(V_BRIEF_MAIL)); quiet(vGmailList(V_INBOX_MAIL)); }
+  if (window.pulse.gmailList) { vImpMailQs(1, 5).concat(vImpMailQs(2, 15)).forEach((o) => quiet(vGmailList(o))); }
   if (window.pulse.chatSpaces) quiet(vChatSpaces());
   quiet(vTodayMeetings());
 }
@@ -952,27 +997,138 @@ function vRemember(made, titles, list) {
   rows.forEach((r, i) => { if (!r || !r.id) return; const t = (list || [])[i] || {}; VO.recent.push({ id: r.id, title: r.title || titles[i] || t.title, assignee: r.assignee || t.email || S.data.me.email, projectId: r.projectId || t.projectId, due: r.due || t.due, status: 'open', createdBy: S.data.me.email, at: Date.now() }); });
 }
 
+// «ميل محمد عصام»: a teammate's name → their address. Several with that name, or only the first name said → ask which.
+function vMailPerson(who) {
+  const w = String(who || '').trim(); if (!w || w.split(/\s+/).length > 3) return null;
+  const many = vPeopleFor(w); if (!many.length) return null;
+  const which = (list) => { VO.whichAsk = { emails: list.map((u) => String(u.email).toLowerCase()), at: Date.now() }; return { res: { ask: 'More than one teammate has this name. Ask which one by full name in one short question, then call again with person = the full name. Nothing was read yet.', options: list.map((u) => cleanName(u.name)) } }; };
+  if (many.length > 1) return which(many);
+  const e = String(many[0].email).toLowerCase(); const tw = vUnsaidTwins(e); if (tw) return which(tw);
+  return { email: e, name: cleanName(many[0].name) };
+}
+// Find one saved task by what the user said (title words, person, project). { t } or { res } = the question / error to give back.
+function vFindTask(a, allow) {
+      const gone = VO.gone || [];
+      const pool = (VO.recent || []).slice().reverse().concat(S.data.myTasks || [], S.data.managedTasks || []).filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i && t.status !== 'canceled_forever' && t.status !== 'dropped' && !gone.includes(t.id)).filter(allow);
+      const who = a.person ? vEmail(a.person) : ''; const pr = a.project ? vProj(a.project) : null; const q = vNorm(a.task);
+      let hits = pool.filter((t) => (!who || String(t.assignee).toLowerCase() === who) && (!pr || String(t.projectId) === String(pr.id)));
+      const strip = (w) => w.replace(/^(ال|لل|وال|بال|و|ل|ب)/, '');
+      const words = (x) => vNorm(x).split(' ').filter((w) => w.length > 2 && !/^(تاسك|task|بتاع|بتاعة|بتاعت|اللي|عملتها|امسح|شيل|الغي|عن|في|على)$/.test(w)).map(strip);
+      const last = /آخر|اخر|last|دي$|ديه$/.test(q) || !q;
+      const exact = hits.filter((t) => vNorm(t.title) === q);
+      if (exact.length) hits = exact;
+      else if (last && !words(a.task).length) hits = hits.filter((t) => (VO.recent || []).some((r) => r.id === t.id)).slice(0, 1);
+      else {
+        const qw = words(a.task);
+        const score = (t) => { const tw = words(t.title); if (!tw.length || !qw.length) return 0; const common = qw.filter((w) => tw.some((x) => x.includes(w) || w.includes(x))).length; return common / Math.min(tw.length, qw.length); };
+        const scored = hits.map((t) => ({ t, sc: vNorm(t.title).includes(q) || q.includes(vNorm(t.title)) ? 1 : score(t) })).filter((x) => x.sc >= 0.5).sort((x, y) => y.sc - x.sc);
+        hits = scored.length && scored[0].sc >= 0.99 ? scored.filter((x) => x.sc >= 0.99).map((x) => x.t) : scored.map((x) => x.t);
+      }
+      if (!hits.length) {
+        const near = pool.filter((t) => !who || String(t.assignee).toLowerCase() === who).slice(0, 5);
+        return { res: { error: 'task_not_found', say_exactly: near.length ? 'مش لاقيها بالاسم ده بالظبط. أقصد واحدة من دول؟' : 'مش لاقي تاسك بالاسم ده.', candidates: near.map((t) => ({ task: t.title, person: cleanName(userBy(t.assignee).name), due: t.due || null })) } };
+      }
+      if (hits.length > 1) return { res: { ask: 'More than one task matches — ask which one (person / project / due).', matches: hits.slice(0, 6).map((t) => ({ task: t.title, person: cleanName(userBy(t.assignee).name), project: projectLabel(t.projectId), due: t.due || null, status: t.status })) } };
+      return { t: hits[0] };
+}
 const VTOOL_SAY = { overdue_tasks: 'بشوف المتأخر…', my_meetings: 'بفتح الكالندر…', meeting_notes: 'براجع محضر الاجتماع…', read_chat: 'بقرا الشات…', my_inbox: 'بقلّب في الإيميلات…', briefing: 'بجمعلك اليوم…', my_week: 'بشوف أسبوعك…', my_time_off: 'بشوف رصيدك…', team_load: 'بشوف لود الفريق…', person_details: 'بفتح ملفه…', who_has_room: 'بدوّر على مين فاضي…', pending_requests: 'بشوف الطلبات…' };
 const VTOOLS = {
   update_card: {
     ok: () => true, read: true,
-    d: { description: 'Change fields on the task card that is open on screen (before it is saved), when the user asks by voice: title, due date, work date, hours, priority. Use this instead of rebuilding the card.', parameters: { type: 'OBJECT', properties: {
+    d: { description: 'Change fields on the task card that is open on screen (before it is saved): title, project, due date, work date, hours, priority, person. Several tasks or several fields go in ONE call: use changes, one item per task (e.g. task 2 to another project AND task 3 to three hours). Use this instead of rebuilding the card. Never say you changed something unless this returns status card_updated, and say only what its changed list says. For a task that is already saved (no card on screen) use edit_task.', parameters: { type: 'OBJECT', properties: {
       task: { type: 'STRING', description: 'Which task on the card: its number (1, 2, …) or part of its title. Omit if there is only one.' },
-      title: { type: 'STRING' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, date: { type: 'STRING', description: 'Work date YYYY-MM-DD (own tasks)' },
-      hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'] }, person: { type: 'STRING', description: 'Give this task to someone else (assign cards)' } } } },
+      title: { type: 'STRING' }, project: { type: 'STRING', description: 'Move the task to this project (name or id)' }, due: { type: 'STRING', description: 'YYYY-MM-DD' }, date: { type: 'STRING', description: 'Work date YYYY-MM-DD (own tasks)' },
+      hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'] }, person: { type: 'STRING', description: 'Give this task to someone else (assign cards)' },
+      changes: { type: 'ARRAY', description: 'Changes for several tasks in one call: one item per task', items: { type: 'OBJECT', properties: { task: { type: 'STRING' }, title: { type: 'STRING' }, project: { type: 'STRING' }, due: { type: 'STRING' }, date: { type: 'STRING' }, hours: { type: 'NUMBER' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'] }, person: { type: 'STRING' } } } } } } },
     run: (a) => {
-      const p = VO.pending; if (!p || p.card.state !== 'pending' || !p.card.edit) return { error: 'no_open_task_card' };
-      const L = p.card.edit; let t = L.length === 1 ? L[0] : null;
-      if (!t && a.task) { const n = Number(a.task); t = n >= 1 && n <= L.length ? L[n - 1] : L.find((x) => String(x.title).toLowerCase().includes(String(a.task).toLowerCase())); }
-      if (!t) return { ask: 'Which task on the card?', tasks: L.map((x, i) => (i + 1) + '. ' + x.title) };
-      if (a.title && String(a.title).trim()) t.title = vCleanTitle(String(a.title).trim()).slice(0, 200);
-      if (vYmd(a.due)) t.due = vYmd(a.due);
-      if (vYmd(a.date)) t.taskDate = vYmd(a.date);
-      if (Number(a.hours) > 0) { const h = Math.round(Number(a.hours) * 4) / 4; if (p.card.editKind === 'mine' && t.alreadyDone) t.actualHours = h; else { t.hours = h; t.size = sizeFor(h); } }
-      if (PRIO[a.priority] && a.priority !== 'later') t.priority = a.priority;
-      if (a.person && p.card.editKind === 'assign') { const many = vPeopleFor(a.person); if (many.length > 1) return { ask: 'Which one? Say the full names.', options: many.map((u) => cleanName(u.name)) }; const e = vEmail(a.person); if (!e) return { error: 'person_not_found', who: a.person }; t.email = e; t.person = cleanName(userBy(e).name); }
+      const NOT = (o) => Object.assign({ status: 'not_changed', changed: [], note: 'NOTHING on the card changed. Never say عدلت / غيرت / خليتها. ' + (o.note || '') }, o);
+      const p = VO.pending; if (!p || p.card.state !== 'pending' || !p.card.edit) return NOT({ error: 'no_open_task_card', note: 'There is no task card on screen. If the task is already saved, use edit_task.' });
+      const L = p.card.edit; const list = (Array.isArray(a.changes) && a.changes.length ? a.changes : [a]).filter(Boolean);
+      const mine = (S.data.managedProjectIds || []).map(String);
+      // every change is checked first: one wrong field changes nothing at all, so the card and the words always agree
+      const todo = [];
+      for (const c of list) {
+        let t = L.length === 1 ? L[0] : null;
+        if (!t && c.task != null && String(c.task).trim()) { const n = Number(vFixDigits(String(c.task)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))); t = n >= 1 && n <= L.length ? L[n - 1] : L.find((x) => vNorm(x.title).includes(vNorm(c.task))); }
+        if (!t) return NOT({ ask: 'Which task on the card? Ask by number.', tasks: L.map((x, i) => (i + 1) + '. ' + x.title) });
+        const ch = {}; const i = L.indexOf(t) + 1;
+        if (c.title && String(c.title).trim()) ch.title = vCleanTitle(String(c.title).trim()).slice(0, 200);
+        if (c.due) { if (!vYmd(c.due)) return NOT({ error: 'bad_due_date', task: i }); ch.due = vYmd(c.due); }
+        if (c.date) { if (!vYmd(c.date)) return NOT({ error: 'bad_work_date', task: i }); ch.taskDate = vYmd(c.date); }
+        if (c.hours != null && c.hours !== '') { const h = Math.round(Number(c.hours) * 4) / 4; if (!(h > 0)) return NOT({ error: 'bad_hours', task: i }); ch.hours = h; }
+        if (c.priority) { if (!PRIO[c.priority] || c.priority === 'later') return NOT({ error: 'bad_priority', task: i }); ch.priority = c.priority; }
+        if (c.project) {
+          const pr = vProj(c.project); if (!pr) return NOT({ error: 'project_not_found', project: c.project, projects: (S.data.projects || []).filter(vIsLeaf).map((x) => projectLabel(x.id)) });
+          if (!vIsLeaf(pr)) return NOT({ ask: 'This project has tracks: ask which one.', tracks: S.data.projects.filter((x) => String(x.parent) === String(pr.id)).map((x) => x.name) });
+          if (p.card.editKind === 'assign' && !mine.includes(String(pr.id))) return NOT({ error: 'not_your_project', project: projectLabel(pr.id) });
+          ch.projectId = pr.id; ch.projName = projectLabel(pr.id);
+        }
+        if (c.person) {
+          if (p.card.editKind !== 'assign') return NOT({ error: 'person_can_change_only_on_assign_cards' });
+          const many = vPeopleFor(c.person); if (many.length > 1) return NOT({ ask: 'Which one? Say the full names.', options: many.map((u) => cleanName(u.name)) });
+          const e = vEmail(c.person); if (!e) return NOT({ error: 'person_not_found', who: c.person });
+          const tw = vUnsaidTwins(e); if (tw) { VO.whichAsk = { emails: tw.map((u) => String(u.email).toLowerCase()), at: Date.now() }; return NOT({ ask: 'The user only said the first name. Ask which one by full name.', options: tw.map((u) => cleanName(u.name)) }); }
+          ch.email = e; ch.person = cleanName(userBy(e).name);
+        }
+        if (!Object.keys(ch).length) return NOT({ error: 'no_change_given', note: 'Ask what to change.' });
+        todo.push({ t, i, ch });
+      }
+      vWorkingLine('تمام، ثواني بعدّل.');
+      const changed = [];
+      todo.forEach(({ t, i, ch }) => {
+        const said = {};
+        if (ch.title) { t.title = ch.title; said.title = ch.title; }
+        if (ch.due) { t.due = ch.due; said.due = vDay(ch.due); }
+        if (ch.taskDate) { t.taskDate = ch.taskDate; said.work_date = vDay(ch.taskDate); }
+        if (ch.hours) { if (p.card.editKind === 'mine' && t.alreadyDone) t.actualHours = ch.hours; else { t.hours = ch.hours; t.size = sizeFor(ch.hours); } said.hours = ch.hours; }
+        if (ch.priority) { t.priority = ch.priority; t.prioSuggested = false; said.priority = PRIO[ch.priority].ar; }
+        if (ch.projectId) { t.projectId = ch.projectId; t.projName = ch.projName; said.project = ch.projName; }
+        if (ch.email) { t.email = ch.email; t.person = ch.person; said.person = ch.person; }
+        changed.push(Object.assign({ task: i, title: t.title }, said));
+      });
+      // the project line on top of the card follows the tasks
+      const projs = [...new Set(L.map((x) => x.projName).filter(Boolean))];
+      p.card.rows = (p.card.rows || []).map((r) => (r && r[0] === 'Project' ? (projs.length === 1 ? ['Project', projs[0]] : null) : r)).filter(Boolean);
+      VO.lastEditAt = Date.now();
       vRender();
-      return { status: 'card_updated', card: L.map((x) => ({ person: x.person || undefined, title: x.title, due: x.due, date: x.taskDate, hours: x.alreadyDone ? x.actualHours : x.hours, priority: PRIO[x.priority] ? PRIO[x.priority].ar : '' })), note: 'Say the change in a few words and ask again clearly: أنفّذها كده؟' };
+      return { status: 'card_updated', changed, card: L.map((x, n) => ({ task: n + 1, person: x.person || undefined, title: x.title, project: x.projName, due: vDay(x.due), date: x.taskDate ? vDay(x.taskDate) : undefined, hours: x.alreadyDone ? x.actualHours : x.hours, priority: PRIO[x.priority] ? PRIO[x.priority].ar : '' })), note: 'The card on screen now shows these changes. Say ONLY what is in changed, in a few words, then ask again: أنفّذها كده؟' };
+    }
+  },
+  edit_task: {
+    ok: vDoer,
+    d: { description: 'Change a task that is ALREADY SAVED (no card on screen): "عدل تاسك كذا خلي تسليمها الخميس"، "غير ساعات التاسك دي لأربعة"، "انقل تاسك كذا لسي بيرش"، "غير اسمها". The user\'s own task (that they made) or any task on a project they manage. Shows a card with before → after; on a yes call again with confirmed=true. Never say it changed unless this returns status done.', parameters: { type: 'OBJECT', properties: {
+      task: { type: 'STRING', description: 'The task title (or part of it) as it is saved' }, person: { type: 'STRING', description: 'Whose task, if it helps find it' }, project: { type: 'STRING', description: 'The project it is on now, if it helps find it' },
+      new_title: { type: 'STRING' }, new_project: { type: 'STRING' }, due: { type: 'STRING', description: 'New due date YYYY-MM-DD' }, hours: { type: 'NUMBER', description: 'New hours' }, priority: { type: 'STRING', enum: ['do', 'quick', 'plan'] }, confirmed: { type: 'BOOLEAN' } }, required: ['task'] } },
+    plan: async (a) => {
+      const me = S.data.me.email; const mine = (S.data.managedProjectIds || []).map(String);
+      const f = vFindTask(a, (t) => String(t.createdBy).toLowerCase() === me || mine.includes(String(t.projectId)) || String(t.assignee).toLowerCase() === me);
+      if (f.res) return f.res;
+      const t = f.t;
+      if (String(t.createdBy).toLowerCase() !== me && !mine.includes(String(t.projectId))) return { error: 'not_allowed', say: 'التاسك دي مديرك هو اللي عاملها، فهو بس اللي يقدر يعدّلها. أطلب منه؟' };
+      const ch = {}; const rows = [['Task', t.title], ['Person', cleanName(userBy(t.assignee).name)]]; const facts = { task: t.title, changes: [] };
+      if (a.new_title && String(a.new_title).trim() && vCleanTitle(a.new_title) !== t.title) { ch.title = vCleanTitle(String(a.new_title).trim()).slice(0, 200); rows.push(['Title', t.title + ' → ' + ch.title]); facts.changes.push({ field: 'title', from: t.title, to: ch.title }); }
+      if (a.due) { const d = vYmd(a.due); if (!d) return { error: 'bad_due_date' }; if (d !== t.due) { ch.due = d; rows.push(['Due', (t.due ? fmtDate(t.due) : '—') + ' → ' + fmtDate(d)]); facts.changes.push({ field: 'due', from: t.due ? vDay(t.due) : null, to: vDay(d) }); } }
+      if (a.hours != null && a.hours !== '') { const h = Math.round(Number(a.hours) * 4) / 4; if (!(h > 0)) return { error: 'bad_hours' }; if (h !== Number(t.hours)) { ch.hours = h; rows.push(['Hours', r1(Number(t.hours) || 0) + ' → ' + r1(h)]); facts.changes.push({ field: 'hours', from: Number(t.hours) || 0, to: h }); } }
+      if (a.priority) { if (!PRIO[a.priority] || a.priority === 'later') return { error: 'bad_priority' }; if (a.priority !== prioOf(t)) { ch.priority = a.priority; rows.push(['Priority', (PRIO[prioOf(t)] ? PRIO[prioOf(t)].ar : '') + ' → ' + PRIO[a.priority].ar]); facts.changes.push({ field: 'priority', from: PRIO[prioOf(t)] ? PRIO[prioOf(t)].ar : '', to: PRIO[a.priority].ar }); } }
+      if (a.new_project) {
+        const pr = vProj(a.new_project); if (!pr) return { error: 'project_not_found', project: a.new_project };
+        if (!vIsLeaf(pr)) return { ask: 'This project has tracks: ask which one.', tracks: S.data.projects.filter((x) => String(x.parent) === String(pr.id)).map((x) => x.name) };
+        if (String(pr.id) !== String(t.projectId)) {
+          if (String(t.assignee).toLowerCase() !== me && !mine.includes(String(pr.id))) return { error: 'not_your_project', project: projectLabel(pr.id) };
+          ch.projectId = pr.id; rows.push(['Project', projectLabel(t.projectId) + ' → ' + projectLabel(pr.id)]); facts.changes.push({ field: 'project', from: projectLabel(t.projectId), to: projectLabel(pr.id) });
+        }
+      }
+      if (!Object.keys(ch).length) return { ask: 'What should change on this task? Nothing changed yet.', task: t.title, now: { project: projectLabel(t.projectId), due: t.due ? vDay(t.due) : null, hours: Number(t.hours) || 0, priority: PRIO[prioOf(t)] ? PRIO[prioOf(t)].ar : '' } };
+      return { key: 'edit#' + t.id + '#' + JSON.stringify(ch), card: { title: 'Edit task', rows }, facts, data: { t, ch } };
+    },
+    exec: async ({ t, ch }) => {
+      const r = await call('updateTask', Object.assign({ taskId: t.id }, ch));
+      // the sheet's answer is the proof: every change must be in it, or nothing is reported as done
+      const miss = Object.keys(ch).filter((k) => !r || String(k === 'hours' ? Number(r[k]) : r[k]) !== String(k === 'hours' ? Number(ch[k]) : ch[k]));
+      if (miss.length) throw new Error('not_changed: ' + miss.join(', '));
+      [S.data.myTasks, S.data.managedTasks, VO.recent].forEach((arr) => (arr || []).forEach((x) => { if (x && x.id === t.id) Object.assign(x, ch); }));
+      S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
+      return { note: 'changed', changed: Object.keys(ch).map((k) => ({ field: k === 'projectId' ? 'project' : k, to: k === 'projectId' ? projectLabel(ch[k]) : k === 'due' ? vDay(ch[k]) : k === 'priority' ? PRIO[ch[k]].ar : ch[k] })), say: 'Say in a few words exactly what changed (from changed).' };
     }
   },
   cancel_card: {
@@ -1019,29 +1175,9 @@ const VTOOLS = {
       task: { type: 'STRING', description: 'Task title or part of it' }, person: { type: 'STRING', description: 'Whose task, if it helps find it' }, project: { type: 'STRING' }, confirmed: { type: 'BOOLEAN' } }, required: ['task'] } },
     plan: async (a) => {
       const me = S.data.me.email; const mine = (S.data.managedProjectIds || []).map(String);
-      const gone = VO.gone || [];
-      const pool = (VO.recent || []).slice().reverse().concat(S.data.myTasks || [], S.data.managedTasks || []).filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i && t.status !== 'canceled_forever' && t.status !== 'dropped' && !gone.includes(t.id))
-        .filter((t) => String(t.assignee).toLowerCase() === me || String(t.createdBy).toLowerCase() === me || mine.includes(String(t.projectId)));
-      const who = a.person ? vEmail(a.person) : ''; const pr = a.project ? vProj(a.project) : null; const q = vNorm(a.task);
-      let hits = pool.filter((t) => (!who || String(t.assignee).toLowerCase() === who) && (!pr || String(t.projectId) === String(pr.id)));
-      const strip = (w) => w.replace(/^(ال|لل|وال|بال|و|ل|ب)/, '');
-      const words = (x) => vNorm(x).split(' ').filter((w) => w.length > 2 && !/^(تاسك|task|بتاع|بتاعة|بتاعت|اللي|عملتها|امسح|شيل|الغي|عن|في|على)$/.test(w)).map(strip);
-      const last = /آخر|اخر|last|دي$|ديه$/.test(q) || !q;
-      const exact = hits.filter((t) => vNorm(t.title) === q);
-      if (exact.length) hits = exact;
-      else if (last && !words(a.task).length) hits = hits.filter((t) => (VO.recent || []).some((r) => r.id === t.id)).slice(0, 1);
-      else {
-        const qw = words(a.task);
-        const score = (t) => { const tw = words(t.title); if (!tw.length || !qw.length) return 0; const common = qw.filter((w) => tw.some((x) => x.includes(w) || w.includes(x))).length; return common / Math.min(tw.length, qw.length); };
-        const scored = hits.map((t) => ({ t, sc: vNorm(t.title).includes(q) || q.includes(vNorm(t.title)) ? 1 : score(t) })).filter((x) => x.sc >= 0.5).sort((x, y) => y.sc - x.sc);
-        hits = scored.length && scored[0].sc >= 0.99 ? scored.filter((x) => x.sc >= 0.99).map((x) => x.t) : scored.map((x) => x.t);
-      }
-      if (!hits.length) {
-        const near = pool.filter((t) => !who || String(t.assignee).toLowerCase() === who).slice(0, 5);
-        return { error: 'task_not_found', say_exactly: near.length ? 'مش لاقيها بالاسم ده بالظبط. أقصد واحدة من دول؟' : 'مش لاقي تاسك بالاسم ده.', candidates: near.map((t) => ({ task: t.title, person: cleanName(userBy(t.assignee).name), due: t.due || null })) };
-      }
-      if (hits.length > 1) return { ask: 'More than one task matches — ask which one (person / project / due).', matches: hits.slice(0, 6).map((t) => ({ task: t.title, person: cleanName(userBy(t.assignee).name), project: projectLabel(t.projectId), due: t.due || null, status: t.status })) };
-      const t = hits[0]; const person = cleanName(userBy(t.assignee).name);
+      const f = vFindTask(a, (t) => String(t.assignee).toLowerCase() === me || String(t.createdBy).toLowerCase() === me || mine.includes(String(t.projectId)));
+      if (f.res) return f.res;
+      const t = f.t; const person = cleanName(userBy(t.assignee).name);
       return { key: 'del#' + t.id, card: { title: 'Remove task', warn: t.status === 'done' ? 'التاسك دي متعلّم عليها Done — ساعاتها هتتشال من الـ load.' : '', rows: [['Task', t.title], ['Person', person], ['Project', projectLabel(t.projectId)], t.due ? ['Due', fmtDate(t.due)] : null].filter(Boolean) },
         facts: { task: t.title, person, project: projectLabel(t.projectId), status: t.status }, data: { t } };
     },
@@ -1100,7 +1236,7 @@ const VTOOLS = {
         out.meetings_week_h = (S.meet && S.meet.hours) || s.meetings; out.meetings_week_count = S.meet ? S.meet.count : undefined;
       }
       out.meetings_today = await vTodayMeetings();
-      if (window.pulse.gmailList) { try { const m = (await vGmailList(V_BRIEF_MAIL)).filter((x) => !vIsAuto(x)); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
+      if (window.pulse.gmailList) { try { const m = await vImportantMail(1, 5); out.important_mail = m.map((x) => ({ from: String(x.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), subject: x.subject })); } catch (e) { /* not allowed yet: skip */ } }
       if (vMgr()) {
         try {
           const dash = await vDash();
@@ -1116,15 +1252,15 @@ const VTOOLS = {
   },
   my_inbox: {
     ok: () => !!window.pulse.gmailList, read: true,
-    d: { description: 'Read the user\'s Gmail (read only): the newest mail that matters. focus: "important" (default — unread mail Gmail marks important or starred, last 2 days), "unread" (all unread, last 2 days), "recent" (the newest real mail in the inbox, read or not, last 7 days — use for «آخر ميل»، «آخر ميل فيه كذا حد»; each item says how many people are on it), "mentions" (someone @-mentioned them or assigned them something in a Google Doc / Sheet / Slides, last 7 days), "search" (Gmail search in query, e.g. from:katatny or subject:SeaPerch).', parameters: { type: 'OBJECT', properties: { focus: { type: 'STRING', enum: ['important', 'unread', 'recent', 'mentions', 'search'] }, query: { type: 'STRING', description: 'Gmail search words (focus=search)' }, days: { type: 'NUMBER' } } } },
+    d: { description: 'Read the user\'s Gmail (read only): the newest mail that matters. focus: "important" (default — unread mail Gmail marks important or starred, last 2 days), "unread" (all unread, last 2 days), "recent" (the newest real mail in the inbox, read or not, last 7 days — use for «آخر ميل»، «آخر ميل فيه كذا حد»; each item says how many people are on it), "mentions" (someone @-mentioned them or assigned them something in a Google Doc / Sheet / Slides, last 7 days), "search" (Gmail search in query, e.g. from:katatny or subject:SeaPerch).', parameters: { type: 'OBJECT', properties: { person: { type: 'STRING', description: 'Only mail from this teammate (their name as the user said it)' }, focus: { type: 'STRING', enum: ['important', 'unread', 'recent', 'mentions', 'search'] }, query: { type: 'STRING', description: 'Gmail search words (focus=search)' }, days: { type: 'NUMBER' } } } },
     viz: (r) => ({ kind: 'mail', title: r.title, items: r.emails.slice(0, 8) }),
     run: async (a) => {
+      const mp = vMailPerson(a.person); if (mp && mp.res) return mp.res;
+      if (mp) { a.focus = 'search'; a.query = ('from:' + mp.email + ' ' + String(a.query || '').replace(/from:\S+/g, '')).trim(); a.days = a.days || 14; }
       const f = a.focus || 'important'; const days = Math.min(Math.max(Number(a.days) || (f === 'mentions' || f === 'recent' ? 7 : 2), 1), 30);
       const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, recent: `in:inbox newer_than:${days}d -category:promotions -category:social -from:(noreply OR no-reply OR drive-shares-noreply OR comments-noreply)` + V_AUTO_Q, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
-      // Gmail also marks newsletters and product mail in Updates/Forums as important: there, only starred mail counts
-      const impQ = (x) => `is:unread ${x} newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q;
       let list = f === 'important'
-        ? await vWithGmail(async () => { const a1 = await vGmailList({ q: impQ('is:starred'), max: 15 }); const a2 = await vGmailList({ q: impQ('is:important -category:updates -category:forums'), max: 15 }); const seen = new Set(a1.map((m) => m.id)); return a1.concat(a2.filter((m) => !seen.has(m.id))).slice(0, 15); })
+        ? await vWithGmail(() => vImportantMail(days, 15))
         : await vWithGmail(() => vGmailList({ q, max: 15 }));
       let fellBack = false; // nothing Gmail marks important: show plain unread from real people, never newsletters, and say so
       if (f === 'important' && !list.length) { fellBack = true; list = await vGmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social -category:updates -category:forums` + V_AUTO_Q, max: 10 }); }
@@ -1234,6 +1370,7 @@ const VTOOLS = {
       const z = S.data.settings.sizes; const mine = (S.data.managedProjectIds || []).map(String);
       const raw = (a.tasks || []).filter((t) => t && String(t.title || '').trim()).slice(0, 20);
       if (!raw.length) return { ask: 'Which tasks? I need at least a title for each.' };
+      { const sw = vSwappedTitle(raw.map((x) => x.title)); if (sw) return sw; }
       const list = [];
       for (const t of raw) {
         const many = vPeopleFor(t.person || a.person); if (many.length > 1) return { ask: 'More than one person has this name. Ask which one, saying their full names; never pick one yourself.', who: t.person || a.person, options: many.map((u) => cleanName(u.name)) };
@@ -1293,7 +1430,7 @@ const VTOOLS = {
       S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
       // the load after saving is what the card already worked out (the team numbers refresh quietly behind)
       const after = emails.map((e) => { const L = vLoadOf(e); const add = list.filter((t) => t.email === e).reduce((s2, t) => s2 + Number(t.hours || 0), 0); const pct = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; return { name: cleanName(userBy(e).name), load_now_pct: pct, over: pct > 100 || undefined }; });
-      return { note: `${list.length} task${list.length > 1 ? 's' : ''} saved` + (atts.length ? ' (🎙️ voice note)' : ''), saved: list.map((t) => ({ task: t.title, person: t.person, due: t.due })), load_after_save: after, say: 'Confirm it is saved in a few words and give each person\'s load now; warn if anyone is over 100%. Offer one next step (e.g. a reminder before the due date).' };
+      return { reminder_offer: vReminderOffer(list), note: `${list.length} task${list.length > 1 ? 's' : ''} saved` + (atts.length ? ' (🎙️ voice note)' : ''), saved: list.map((t) => ({ task: t.title, person: t.person, due: t.due })), load_after_save: after, say: 'Confirm it is saved in a few words and give each person\'s load now; warn if anyone is over 100%. Offer one next step (e.g. a reminder before the due date).' };
     }
   },
   add_my_task: {
@@ -1304,6 +1441,7 @@ const VTOOLS = {
     plan: async (a) => {
       const rawList = Array.isArray(a.tasks) && a.tasks.length ? a.tasks : (a.title ? [{ title: a.title, project: a.project, date: a.date, due: a.due, already_done: a.already_done, actual_hours: a.actual_hours, size: a.size, hours: a.hours, priority: a.priority, note: a.note }] : []);
       if (!rawList.length) return { ask: 'إيه التاسكات اللي عايز تسجلها؟' };
+      { const sw = vSwappedTitle(rawList.map((x) => x.title)); if (sw) return sw; }
       const missingProj = rawList.some((x) => !(x.project || a.project));
       if (missingProj) {
         const recent = {}; (S.data.myTasks || []).forEach((t) => { recent[t.projectId] = (recent[t.projectId] || 0) + 1; });
@@ -1314,6 +1452,8 @@ const VTOOLS = {
       // the same clear questions, one at a time, in this order: start → (finished?) → due → hours → priority
       rawList.forEach((x) => { if (x.already_done === undefined && a.already_done === undefined && Number(x.actual_hours || a.actual_hours) > 0) x.already_done = true; });
       const one = rawList.length === 1 ? '' : ' (ask it once for all the tasks; if their answers differ, ask per task)';
+      // a task with its hours and a due date today or later, and no word that it is finished, starts today: no start question
+      { const t0 = todayYmd(); rawList.forEach((x) => { if (x.date || a.date) return; const due = vYmd(x.due || a.due); const done = x.already_done ?? a.already_done; if (done === true) return; if ((due && due >= t0) || (Number(x.hours || a.hours) > 0 && done === false)) { x.date = t0; if (done === undefined) x.already_done = false; } }); }
       if (rawList.some((x) => !(x.date || a.date))) return { say_exactly: V_ASK.start, note: one.trim() || undefined, then: 'today → date=today, already_done=false. An old task → its date (ask which day if not said) and already_done=true.', now_local: vNowLocal() };
       const today0 = todayYmd();
       if (rawList.some((x) => x.already_done === undefined && a.already_done === undefined && (vYmd(x.date || a.date) || today0) < today0)) return { say_exactly: V_ASK.done };
@@ -1366,7 +1506,7 @@ const VTOOLS = {
       vRemember(made, list.map((t) => t.title), list);
       render();
       let mine = null; if (vMgr() && S.dash) { const L = vLoadOf(S.data.me.email); const add = list.reduce((s2, t) => s2 + Number(t.alreadyDone ? t.actualHours : 0), 0); mine = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; S.dashStale = true; loadDash().catch(() => {}); }
-      return { note: `${list.length} task${list.length > 1 ? 's' : ''} added`, saved: list.map((t) => ({ task: t.title, project: t.projName, done: t.alreadyDone })), my_load_now_pct: role() === 'coordinator' ? undefined : mine, say: 'Confirm in a few words what was saved (and the load now if given). Offer one next step.' };
+      return { reminder_offer: vReminderOffer(list.filter((t) => !t.alreadyDone)), note: `${list.length} task${list.length > 1 ? 's' : ''} added`, saved: list.map((t) => ({ task: t.title, project: t.projName, done: t.alreadyDone })), my_load_now_pct: role() === 'coordinator' ? undefined : mine, say: 'Confirm in a few words what was saved (and the load now if given). Offer one next step.' };
     }
   },
   update_my_task: {
@@ -1442,11 +1582,21 @@ const VTOOLS = {
   },
   read_email: {
     ok: () => !!window.pulse.gmailThread, read: true,
-    d: { description: 'Read one email in full (the newest message of a thread) so you can tell the user exactly what it says. thread = the thread id from my_inbox; or about = sender / subject words.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, about: { type: 'STRING' } } } },
+    d: { description: 'Read one email in full (the newest message of a thread) so you can tell the user exactly what it says. thread = the thread id from my_inbox; or about = sender / subject words.', parameters: { type: 'OBJECT', properties: { thread: { type: 'STRING' }, person: { type: 'STRING', description: 'A teammate\'s name exactly as the user said it («محمد عصام»، «زياد»): their newest mail to the user' }, about: { type: 'STRING', description: 'Subject or other words (not the person\'s name)' } } } },
     viz: (r) => (r.error ? null : { kind: 'mail', title: 'Email · ' + (r.subject || ''), items: [{ from: r.from, subject: r.subject, when: r.when, gist: String(r.text || '').slice(0, 260), thread: r.thread }] }),
     run: async (a) => {
       let thread = String(a.thread || '').trim();
-      if (!thread) { const w = String(a.about || '').trim(); if (!w) return { ask: 'Which email?' }; const hit = await vWithGmail(() => window.pulse.gmailList({ q: w + ' newer_than:30d', max: 2 })); if (!hit.length) return { error: 'no_email_found: ' + w }; thread = hit[0].thread; }
+      if (!thread) {
+        let w = String(a.about || '').trim(); const who = vMailPerson(a.person || (!a.person && w ? w : ''));
+        if (who && who.res) return who.res;
+        if (!w && !who) return { ask: 'Which email?' };
+        if (who && !a.person) w = '';
+        const qs = who ? [('from:' + who.email + ' ' + w).trim(), 'from:' + who.email] : [w];
+        let hit = [];
+        for (const q of qs) { hit = await vWithGmail(() => window.pulse.gmailList({ q: q + ' newer_than:30d', max: 2 })); if (hit.length) break; }
+        if (!hit.length) return { error: 'no_email_found', person: who ? who.name : undefined, about: w || undefined, note: 'Say you did not find a mail' + (who ? ' from ' + who.name : '') + ' in the last 30 days. Nothing else.' };
+        thread = hit[0].thread;
+      }
       const th = await vWithGmail(() => window.pulse.gmailThread({ thread, full: true }));
       const m = (th.messages || []).slice(-1)[0]; if (!m) return { error: 'empty_thread' };
       return { thread, from: String(m.from).replace(/<[^>]+>/, '').replace(/"/g, '').trim(), to: m.to, cc: m.cc, subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', messages_in_thread: (th.messages || []).length, people_on_thread: vThreadPeople(th.messages || []), text: m.body || m.snippet };
@@ -1771,7 +1921,7 @@ function vDecls() {
 }
 
 // Things that write to the sheet are saved only when the person presses Confirm on the card (they can fix fields there first).
-const VBUTTON_ONLY = /* cards that run exactly as shown (with edits) on a spoken yes */ ['undo_last', 'delete_task', 'assign_tasks', 'add_my_task', 'update_my_task', 'request_leave', 'log_extra_hours', 'decide_request'];
+const VBUTTON_ONLY = /* cards that run exactly as shown (with edits) on a spoken yes */ ['undo_last', 'delete_task', 'edit_task', 'assign_tasks', 'add_my_task', 'update_my_task', 'request_leave', 'log_extra_hours', 'decide_request'];
 async function vRun(name, args) {
   const T = VTOOLS[name];
   if (!T || !T.ok()) return { error: 'not_available_for_this_user' };
@@ -1808,7 +1958,7 @@ async function vRun(name, args) {
   return { status: 'needs_confirmation', summary: plan.facts, note: 'A confirmation card is on screen. Read the summary in one short Egyptian Arabic sentence (mention any warning) and ask "أنفّذ؟". Call again with confirmed=true only after a clear yes.' };
 }
 // a spoken yes: the tool call is already running, so the line shows on screen at once (the voice then confirms the result)
-function vWorkingLine() { const l = VO.lines[VO.lines.length - 1]; if (!(l && l.who === 'ai' && /ثواني/.test(l.text || ''))) vLine('ai', 'تمام، ثواني بنفّذ.'); }
+function vWorkingLine(text) { const l = VO.lines[VO.lines.length - 1]; if (!(l && l.who === 'ai' && /ثواني/.test(l.text || ''))) vLine('ai', text || 'تمام، ثواني بنفّذ.'); }
 // Nothing was saved: say so in the tool result itself, so the voice can never read a question as a save.
 function vNotSaved(plan, wasYes) {
   const o = Object.assign({ status: 'not_saved', saved: false }, plan);
@@ -1917,7 +2067,27 @@ function vCleanTitle(raw) {
   s = vFixDigits(s).replace(/\s+/g, ' ').trim();
   // one kind of digit per title: if the title uses Arabic digits, Latin ones that slipped in become Arabic too
   if (/[\u0660-\u0669]/.test(s)) s = s.replace(/[0-9]/g, (d) => String.fromCharCode(0x660 + Number(d)));
+  // «تاسك اسمها …»، «التاسك بتاعة …»، "task: …" are how people say it, not part of the title
+  const bare = s.replace(/^(?:ال)?(?:تاسكا?ت?|تاسكه|تاسكة|task)\s*(?:(?:اسمها|اسمه|بعنوان|عنوانها|بتاعة|بتاعت|بتاع|عن|إن|ان)\s+)?[:\-–]?\s*/i, '').trim();
+  if (bare !== s && bare.length >= 3) s = bare;
   return s;
+}
+// The voice sometimes writes an existing English task title in place of what the user said in Arabic. Catch it once.
+function vSwappedTitle(titles) {
+  const since = Date.now() - 10 * 60000;
+  const mine = (VO.lines || []).filter((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since).map((l) => String(l.text || '')).join(' ');
+  if (!/[\u0600-\u06FF]/.test(mine)) return null;
+  const said = vNorm(mine); const ok = VO.titleAsk && Date.now() - VO.titleAsk.at < 10 * 60000 ? VO.titleAsk.titles : [];
+  const old = (S.data.myTasks || []).concat(S.data.managedTasks || []);
+  for (const t of titles) {
+    const x = String(t || '').trim(); if (!x || /[\u0600-\u06FF]/.test(x) || ok.includes(vNorm(x))) continue;
+    const same = old.find((o) => vNorm(o.title) === vNorm(x)); if (!same) continue;
+    const words = vNorm(x).split(' ').filter((w) => w.length > 2);
+    if (words.some((w) => said.includes(w))) continue;
+    VO.titleAsk = { titles: ok.concat(vNorm(x)), at: Date.now() };
+    return { ask: 'The title you wrote is an existing task the user never said. Ask in one short Egyptian question: «تقصد التاسك الموجودة «' + same.title + '»، ولا أكتبها بكلامك؟». If they want their words, call again with their own words as the title. Nothing is saved yet.' };
+  }
+  return null;
 }
 function vFixTitles(a) {
   if (a.title) a.title = vCleanTitle(a.title);
@@ -1928,9 +2098,11 @@ function vFixTitles(a) {
 const V_SAVE_CLAIM = /(^|[^ء-ي])[وف]?(ات(سج+ّ?ل|نف+ّ?ذ|ضاف|حفظ)(ت|وا|و|ت(ها|هم))?|(سج+ّ?لت|ضفت|حفظت)(ها|هم|هالك|هملك|لك|ه))(?![ء-يش])/;
 const V_NOT = /(ما|مش|لسه|محدش|متقلقش|مفيش(\s+\S+)?)(\s+(أي|اي|حاجة|حاجه|حد|تاسك|تاسكات|شيء))*\s*$/;
 const V_YES_ASK = /(أ|ا)(نف+ّ?ذ|سج+ّ?ل|ضيف|بعت)(ها|هم|ه)?(\s+(خلاص|كده|دلوقتي))?\s*[؟?]/;
-const V_TASK_TALK = /سج+ّ?ل|ضيف|ضيّف|تاسك|نف+ّ?ذ|وز+ّ?ع|اد+ّ?ي|task/i;
-function vClaimsSave(t) {
-  const re = new RegExp(V_SAVE_CLAIM.source, 'g'); let m;
+const V_TASK_TALK = /سج+ّ?ل|ضيف|ضيّف|تاسك|نف+ّ?ذ|وز+ّ?ع|اد+ّ?ي|عد+ّ?ل|غي+ّ?ر|انقل|نقل|task/i;
+// «عدلتها / غيرتها / نقلتها / خليتها» said as done: only true after update_card or edit_task really changed something
+const V_EDIT_CLAIM = /(^|[^ء-ي])[وف]?(ات(عد+ّ?ل|غي+ّ?ر|نقل)(ت|وا|و)?|(عد+ّ?لت|غي+ّ?رت|نقلت|خل+ّ?يت)(ها|هم|ه|لك|هالك)?)(?![ء-يش])/;
+function vClaimsSave(t, src) {
+  const re = new RegExp((src || V_SAVE_CLAIM).source, 'g'); let m;
   while ((m = re.exec(t))) { if (!V_NOT.test(t.slice(Math.max(0, m.index - 22), m.index + m[1].length))) return true; }
   return false;
 }
@@ -1942,6 +2114,12 @@ function vCheckTurn() {
   const lastMe = [...VO.lines].reverse().find((l) => l.who === 'me');
   const taskTalk = card || (VO.lastActAt && Date.now() - VO.lastActAt < 10 * 60000) || V_TASK_TALK.test((lastMe && lastMe.text) || '');
   if (!taskTalk) return;
+  if (vClaimsSave(said, V_EDIT_CLAIM) && !(VO.lastSaveAt > VO.lastUserAt) && !(VO.lastEditAt > VO.lastUserAt)) {
+    VO.guardFor = VO.lastUserAt;
+    VO.lines.push({ who: 'tool', text: 'لسه ما اتعدّلش حاجة، ثواني' }); VO.cur = {}; vRender();
+    vSendText('[App check: NOTHING WAS CHANGED. No edit ran after the user\'s last message. Say in one short Egyptian sentence that it is not changed yet, then ' + (card ? 'call update_card now with what the user asked (several tasks: one changes item each), and say only what its changed list says.' : 'call edit_task now for the saved task with what the user asked (confirmed=false), and say only what it returns.') + ' Never say عدلت / غيرت / نقلت unless a tool returned card_updated or done.]');
+    return;
+  }
   if (vClaimsSave(said) && !(VO.lastSaveAt > VO.lastUserAt)) {
     VO.guardFor = VO.lastUserAt;
     VO.lines.push({ who: 'tool', text: 'لسه ما اتسجلش حاجة، ثواني' }); VO.cur = {}; vRender();
