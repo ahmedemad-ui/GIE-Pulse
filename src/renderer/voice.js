@@ -2234,7 +2234,9 @@ const vAskedHours = (title) => { const a = (VO.hAsked || {})[vNorm(title)]; retu
 // («ساعتين وتلاتة») can cover the tasks that have no amount of their own, once each; «كلهم ساعتين» covers all.
 function vKeepSaidHours(list, shared) {
   const H = vHeardHours(); const own = new Map(); const free = {}; const each = new Set();
-  const words = (title) => vNorm(title).split(' ').filter((w) => w.length > 2 && !/^(تاسك|تاسكات|عشان|بتاعة|بتاع)$/.test(w));
+  const words0 = (title) => vNorm(title).split(' ').filter((w) => w.length > 2 && !/^(تاسك|تاسكات|عشان|بتاعة|بتاع)$/.test(w));
+  // only the words that tell this task from the others («تجربة صوت ٤٤ الحجز» → «الحجز»)
+  const words = (title) => { const own = words0(title); const rest = new Set(list.filter((y) => y.title !== title).flatMap((y) => words0(y.title))); return own.filter((w) => !rest.has(w)); };
   H.said.forEach((ln) => {
     const marks = [];
     list.forEach((x, n) => words(x.title).forEach((w) => { let p = ln.text.indexOf(w); while (p >= 0) { marks.push({ n, at: p }); p = ln.text.indexOf(w, p + 1); } }));
