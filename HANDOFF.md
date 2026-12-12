@@ -511,3 +511,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 ## 12 Dec — Pulse Voice: unread newsletters no longer called "important mail"
 - Bug: «إيه أهم الإيميلات النهارده؟» with nothing Gmail-important fell back to plain unread, still titled "Important mail", so a marketing mail (Apollo) was read out as important.
 - Fix (voice.js read_mail tool only): the fallback also drops Updates/Forums categories, is titled "Unread mail", and returns a note telling the model not to call them important.
+
+## Pulse Voice: important mail skips Gmail's Updates/Forums (Dec 12)
+- Live test: «إيه أهم الإيميلات النهارده؟» listed an Apollo product mail as important. Gmail itself labels it IMPORTANT but files it in Updates.
+- my_inbox focus=important now merges two searches: unread starred mail (any tab) + unread important mail outside Updates/Forums. The fallback to plain unread already skips Updates/Forums.
+- Only voice.js changed. Sign-in files untouched.

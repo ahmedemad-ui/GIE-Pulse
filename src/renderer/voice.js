@@ -1121,7 +1121,11 @@ const VTOOLS = {
     run: async (a) => {
       const f = a.focus || 'important'; const days = Math.min(Math.max(Number(a.days) || (f === 'mentions' || f === 'recent' ? 7 : 2), 1), 30);
       const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, recent: `in:inbox newer_than:${days}d -category:promotions -category:social -from:(noreply OR no-reply OR drive-shares-noreply OR comments-noreply)` + V_AUTO_Q, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
-      let list = await vWithGmail(() => vGmailList({ q, max: 15 }));
+      // Gmail also marks newsletters and product mail in Updates/Forums as important: there, only starred mail counts
+      const impQ = (x) => `is:unread ${x} newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q;
+      let list = f === 'important'
+        ? await vWithGmail(async () => { const a1 = await vGmailList({ q: impQ('is:starred'), max: 15 }); const a2 = await vGmailList({ q: impQ('is:important -category:updates -category:forums'), max: 15 }); const seen = new Set(a1.map((m) => m.id)); return a1.concat(a2.filter((m) => !seen.has(m.id))).slice(0, 15); })
+        : await vWithGmail(() => vGmailList({ q, max: 15 }));
       let fellBack = false; // nothing Gmail marks important: show plain unread from real people, never newsletters, and say so
       if (f === 'important' && !list.length) { fellBack = true; list = await vGmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social -category:updates -category:forums` + V_AUTO_Q, max: 10 }); }
       if (f === 'important' || f === 'unread' || f === 'recent') list = list.filter((m) => !vIsAuto(m));
