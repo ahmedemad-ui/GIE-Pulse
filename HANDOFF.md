@@ -501,3 +501,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 ## 12 Dec — Pulse Voice: due weekday survives a follow-up answer
 - Live test: «…التسليم الأحد» then the answer «أبو السعود» → card due Mon 14 while Pulse said Sunday. `vSaidDueDow` only read the newest user line, so the short answer hid the day.
 - Now it takes the newest user line since the last saved card (max 10 min) that mentions the due (تسليم/ديدلاين/due). Only voice.js changed.
+
+## 12 Dec — Pulse Voice: no false "not saved" nudge right after a cancel
+- Bug: after the user cancelled a card, Pulse said «مفيش أي حاجة اتسجلت». The save-claim guard read that as a save claim (negation only allowed one word after مفيش, 12-char window), then pushed the model to "call the right tool", so it rebuilt the cancelled card. Nothing was saved, but the card came back.
+- Fix (voice.js only): V_NOT accepts filler words (أي/حاجة/حد/تاسك…) between the negation and the verb; window widened to 22 chars; `VO.lastCancelAt` is set on both cancel paths (cancel tool + Cancel button) and vCheckTurn skips the guard when the user's last action was a cancel.
+- Unit-checked: real claims («اتسجلوا يا ريس», «التاسك اتسجلت لزياد») still caught; negated lines not.
+- Sign-in code untouched (WebSession.gs, build-web.js, bridge.js).

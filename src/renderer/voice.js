@@ -980,7 +980,7 @@ const VTOOLS = {
     d: { description: 'Cancel the confirmation card that is open on screen when the user says no to it ("لأ"، "الغيها"، "سيبك منها"، "مش عايزها"، "متبعتش"). Nothing is saved or sent.' },
     run: () => {
       const p = VO.pending; if (!p || p.card.state !== 'pending') return { status: 'no_open_card' };
-      p.card.state = 'cancelled'; VO.pending = null; VO.prioAsked = 0; vRender();
+      p.card.state = 'cancelled'; VO.pending = null; VO.prioAsked = 0; VO.lastCancelAt = Date.now(); vRender();
       return { status: 'cancelled', note: 'Say in a few words that you cancelled it and nothing was saved or sent.' };
     }
   },
@@ -1921,17 +1921,18 @@ function vFixTitles(a) {
 // After every spoken answer: the app checks the words. A save claimed with no save since the user spoke, or a yes asked
 // for with no card on screen, is caught here (once per user message) and the voice is told to fix it.
 const V_SAVE_CLAIM = /(^|[^ء-ي])[وف]?(ات(سج+ّ?ل|نف+ّ?ذ|ضاف|حفظ)(ت|وا|و|ت(ها|هم))?|(سج+ّ?لت|ضفت|حفظت)(ها|هم|هالك|هملك|لك|ه))(?![ء-يش])/;
-const V_NOT = /(ما|مش|لسه|مفيش(\s+\S+)?|محدش|متقلقش)\s*$/;
+const V_NOT = /(ما|مش|لسه|محدش|متقلقش|مفيش(\s+\S+)?)(\s+(أي|اي|حاجة|حاجه|حد|تاسك|تاسكات|شيء))*\s*$/;
 const V_YES_ASK = /(أ|ا)(نف+ّ?ذ|سج+ّ?ل|ضيف|بعت)(ها|هم|ه)?(\s+(خلاص|كده|دلوقتي))?\s*[؟?]/;
 const V_TASK_TALK = /سج+ّ?ل|ضيف|ضيّف|تاسك|نف+ّ?ذ|وز+ّ?ع|اد+ّ?ي|task/i;
 function vClaimsSave(t) {
   const re = new RegExp(V_SAVE_CLAIM.source, 'g'); let m;
-  while ((m = re.exec(t))) { if (!V_NOT.test(t.slice(Math.max(0, m.index - 12), m.index + m[1].length))) return true; }
+  while ((m = re.exec(t))) { if (!V_NOT.test(t.slice(Math.max(0, m.index - 22), m.index + m[1].length))) return true; }
   return false;
 }
 function vCheckTurn() {
   const said = (VO.turnAi || '').trim(); VO.turnAi = '';
   if (!said || !VO.ready || !VO.lastUserAt || VO.guardFor === VO.lastUserAt) return;
+  if (VO.lastCancelAt > VO.lastUserAt) return; // the user just cancelled: never push the voice to rebuild that card
   const card = VO.pending && VO.pending.card.state === 'pending';
   const lastMe = [...VO.lines].reverse().find((l) => l.who === 'me');
   const taskTalk = card || (VO.lastActAt && Date.now() - VO.lastActAt < 10 * 60000) || V_TASK_TALK.test((lastMe && lastMe.text) || '');
@@ -1977,7 +1978,7 @@ function vEditRows(L, kind) {
 async function vCardClick(id, yes) {
   const p = VO.pending; if (!p || p.card.id !== id) return;
   if (!yes) {
-    p.card.state = 'cancelled'; VO.pending = null; VO.prioAsked = 0; vRender();
+    p.card.state = 'cancelled'; VO.pending = null; VO.prioAsked = 0; VO.lastCancelAt = Date.now(); vRender();
     if (VO.ready) vSendText('[On screen: the user pressed Cancel. It was not done.]');
     return;
   }
