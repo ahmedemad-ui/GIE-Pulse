@@ -564,3 +564,4 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Closing a task (Done on the card, or by voice) already saves the real time as actualHours, and the load already uses actualHours for done tasks and the planned hours for open ones. Nothing changed there.
 - Opening: VO.greetHold. From the tap until the greeting «أيوه يا أحمد، عامل إيه؟» has played and the ready sound rang, the mic sends silence (also in full-duplex mode), so his first words are never half-heard. Ends early on a mic tap or a typed message; safety timer 12 s. Existing silence handling (half-duplex, 450 ms quiet, ring 15) unchanged.
 - Sign-in files untouched.
+- Follow-up (same night): a task he says he already finished no longer gets a made-up time (the model sent «1 h» on its own). vKeepSaidHours now drops actual_hours/hours on done tasks unless he said them; nothing said = Medium (3 h), editable on the card.

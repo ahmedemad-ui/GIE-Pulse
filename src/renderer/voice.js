@@ -2267,12 +2267,14 @@ function vKeepSaidHours(list, shared) {
     return false;
   };
   list.forEach((x) => {
-    if (x.already_done === true) return;
+    // a finished task: keep a time only if he said it (never a made-up «1 h»); nothing said = Medium
+    if (x.already_done === true) { ['actual_hours', 'hours'].forEach((k) => { const v = Number(x[k]) > 0 ? vQ4(x[k]) : 0; if (v && !ok(x, v)) delete x[k]; }); if (x.size && !H.size && !vAskedHours(x.title)) delete x.size; return; }
     const v = Number(x.hours) > 0 ? vQ4(x.hours) : 0;
     if (v && !ok(x, v)) { delete x.hours; if (x.size && !H.size) delete x.size; }
     else if (!v && x.size && !H.size && !vAskedHours(x.title)) delete x.size;
   });
   if (shared && Number(shared.hours) > 0) { const v = vQ4(shared.hours); if (!(each.has(v) || free[v] > 0 || [...own.values()].some((st) => st.has(v)) || list.some((x) => vAskedHours(x.title)))) delete shared.hours; }
+  if (shared && Number(shared.actual_hours) > 0) { const v = vQ4(shared.actual_hours); if (!(each.has(v) || free[v] > 0 || [...own.values()].some((st) => st.has(v)) || list.some((x) => vAskedHours(x.title)))) delete shared.actual_hours; }
   if (shared && shared.size && !H.size) delete shared.size;
 }
 // The hours question names the task(s), e.g. «وتاسك «الحجز» هتاخد كام ساعة؟». Remembers it asked.
