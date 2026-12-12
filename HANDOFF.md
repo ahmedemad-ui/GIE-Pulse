@@ -477,3 +477,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - `vFixDone` (add_my_task, in vRun): for a task dated today or later, if nothing the user said since the last card (max 10 min) says it is finished (خلصت/عملتها/امبارح/done…) and the app did not just ask «خلصتها خلاص؟», already_done becomes false and actual_hours moves to hours. Old tasks (date before today) are left alone.
 - `vFixDigits` / `vFixTitles`: digits from other scripts in task titles (also in update_card) become plain digits. Arabic-Indic and Latin digits stay as typed.
 - Not touched: sign-in files, backend, Gemini settings. No version bump.
+
+## 12 Dec — Pulse Voice: a finished task asks how long it really took
+- Found live (plan item A8): «سجلي تاسك … خلصتها امبارح» with no hours. The voice filled in a guess («عادةً بتاخد ساعتين») as the hours it took, instead of asking.
+- `vDropGuessedActual` (voice.js, runs after `vFixDone` for `add_my_task`): for a finished task (already_done, or dated before today), when the user said no hours since the last card and the app did not ask about hours, the voice's hours / actual_hours / size are dropped, so the app asks «خدت معاك كام ساعة فعلاً؟».
+- Prompt: «ثواني بنفّذ» only when a card is on screen and the user said yes; while preparing a card, «ثواني» only (it was saying «بنفّذ» before any card existed).
+- Not touched: sign-in files (bridge.js, build-web.js, WebSession.gs), backend, voice model/audio. No version bump.

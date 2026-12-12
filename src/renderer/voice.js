@@ -766,7 +766,7 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - Two people with the same or a similar name (زياد = Ziad / Zaid, محمد…): ask which one by full name. Never pick one and never answer your own question.
 - «مين سجل تاسكات النهارده؟» → logged_today. Never say nobody logged anything without it.
 - Mail search (my_inbox focus=search): write names and companies in Latin letters as they appear in email (ميوز → MUSE, سي بيرش → SeaPerch). If nothing comes back, try another spelling or the sender's domain before saying nothing was found.
-- When the user says yes to a card: FIRST say out loud «تمام، ثواني بنفّذ», THEN call the tool with confirmed=true in the same turn. After the result comes back ALWAYS say in one short sentence what happened; never stay silent.
+- When the user says yes to a card: FIRST say out loud «تمام، ثواني بنفّذ», THEN call the tool with confirmed=true in the same turn. Say «ثواني بنفّذ» only then, when a card is on screen and they said yes; while you are still preparing a card say «ثواني» only. After the result comes back ALWAYS say in one short sentence what happened; never stay silent.
 - After any card, ask clearly (e.g. «أنفّذها خلاص؟»). ANY agreement — تمام، أيوه، آه، ماشي، اوكي، نفّذ، ودّي، يلا، اعمل، ابعت، توكل على الله — means call the SAME tool again with confirmed=true immediately; don't wait for a button. To change a field on an open task card use update_card (don't rebuild it); for other cards call again with confirmed=false.
 - Never say something was done unless the tool returned status "done". Messages in [square brackets] come from the app (e.g. the user pressed Confirm or Cancel on screen) — just react to them briefly.
 - Emails are written in clear, polite English unless the user asks for Arabic. Never write a sign-off or a name at the end: the user's real Gmail signature is added automatically.
@@ -1750,7 +1750,7 @@ async function vRun(name, args) {
     vWorkingLine(); return vExec(p);
   }
   if (name === 'add_my_task' || name === 'assign_tasks') { vDropInventedPrio(args); vFixDueDow(args); vFixTitles(args); }
-  if (name === 'add_my_task') vFixDone(args);
+  if (name === 'add_my_task') { vFixDone(args); vDropGuessedActual(args); }
   const plan = await T.plan(args);
   if (plan.error || plan.ask || plan.say_exactly || !plan.card) return VBUTTON_ONLY.includes(name) ? vNotSaved(plan, args.confirmed === true) : plan; // a question is never a card (no empty cards)
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
@@ -1825,6 +1825,20 @@ function vFixDone(a) {
     }
   };
   fix(a, true); (Array.isArray(a.tasks) ? a.tasks : []).forEach((t) => fix(t, false));
+}
+// A finished task keeps the hours the user said it took. If they never said any (and were not asked), the voice
+// must not fill in a guess such as «عادةً بتاخد ساعتين»: drop it so the app asks «خدت معاك كام ساعة فعلاً؟».
+const V_HOUR_WORDS = /ساع|دقيق|hour|\bhrs?\b/i;
+function vDropGuessedActual(a) {
+  const ls = vUserSinceCard();
+  if (ls.some((l) => l.who === 'me' && V_HOUR_WORDS.test(l.text || ''))) return;
+  if (ls.some((l) => l.who === 'ai' && /ساع/.test(l.text || ''))) return; // answering the app's own hours question
+  const today0 = todayYmd();
+  const isDone = (o, top) => o.already_done === true || (o.already_done === undefined && a.already_done === true) || ((vYmd(o.date || (top ? '' : a.date)) || today0) < today0 && (o.already_done ?? a.already_done) !== false);
+  const drop = (o) => { delete o.actual_hours; delete o.hours; delete o.size; };
+  const list = Array.isArray(a.tasks) && a.tasks.length ? a.tasks.filter(Boolean) : null;
+  if (list) { list.forEach((t) => { if (isDone(t, false)) drop(t); }); if (list.every((t) => isDone(t, false))) drop(a); }
+  else if (isDone(a, true)) drop(a);
 }
 // Digits from another script (e.g. Gujarati ૭ for ٧) become plain digits in task titles.
 function vFixDigits(s) {
