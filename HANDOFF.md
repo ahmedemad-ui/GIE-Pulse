@@ -565,3 +565,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Opening: VO.greetHold. From the tap until the greeting «أيوه يا أحمد، عامل إيه؟» has played and the ready sound rang, the mic sends silence (also in full-duplex mode), so his first words are never half-heard. Ends early on a mic tap or a typed message; safety timer 12 s. Existing silence handling (half-duplex, 450 ms quiet, ring 15) unchanged.
 - Sign-in files untouched.
 - Follow-up (same night): a task he says he already finished no longer gets a made-up time (the model sent «1 h» on its own). vKeepSaidHours now drops actual_hours/hours on done tasks unless he said them; nothing said = Medium (3 h), editable on the card.
+
+## 12 Dec, 11:50 PM — Pulse Voice: says which week new tasks count on (web only, no version bump)
+- Ahmed asked (after «٥ تاسكات بس الحمل زي ما هو»): after saving tasks by voice, Pulse says which week they count on and how many hours they added, e.g. «اتسجلوا على الأسبوع الجاي، وزادوا ١٤ ساعة عليه».
+- `voice.js`: new `vWeekSplit(list)` mirrors the server's spread in `summary_()` (open task hours spread over Sun–Thu work days from today/start to due; only weekend days → the due week; done task → its day's week). `vWeekNote(list)` builds the sentence; `add_my_task` and `assign_tasks` results now carry `week_note`, and the "load now" after a save adds only this week's share.
+- Not done (on purpose): no server change, no next-week load %. Sign-in files untouched.

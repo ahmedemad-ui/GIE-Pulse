@@ -683,6 +683,34 @@ function vSpokenObj(o) {
 }
 // The reminder before a due date: the working day before it (Friday/Saturday go back to Thursday) at 9:00, worked out here
 // so the voice never counts days itself. Nothing to offer if that moment has passed.
+// Which week new tasks land on (12 Dec 2026, Ahmed asked): mirrors the server — an open task's hours are spread
+// over the Sun–Thu work days from today (or its start) to its due date; only weekend days → the due week; a done task → its day's week.
+function vWkStart(y) { const d = new Date(y + 'T12:00:00'); d.setDate(d.getDate() - d.getDay()); return ymd(d); }
+function vWeekSplit(list) {
+  const today = todayYmd(); const cur = vWkStart(today); const n = new Date(cur + 'T12:00:00'); n.setDate(n.getDate() + 7); const nxt = ymd(n);
+  const out = { earlier: 0, this_week: 0, next_week: 0, later: 0 };
+  const put = (wk, h) => { out[wk < cur ? 'earlier' : wk === cur ? 'this_week' : wk === nxt ? 'next_week' : 'later'] += h; };
+  list.forEach((t) => {
+    if (t.alreadyDone) { put(vWkStart(t.taskDate || today), Number(t.actualHours) || 0); return; }
+    const full = Number(t.hours) || 0; if (!full) return;
+    const start = t.taskDate && t.taskDate > today ? t.taskDate : today; const end = t.due && t.due > start ? t.due : start;
+    const days = []; for (let d = new Date(start + 'T12:00:00'); ymd(d) <= end; d.setDate(d.getDate() + 1)) if (d.getDay() <= 4) days.push(ymd(d));
+    if (!days.length) put(vWkStart(end), full); else days.forEach((y) => put(vWkStart(y), full / days.length));
+  });
+  Object.keys(out).forEach((k) => { out[k] = Math.round(out[k] * 4) / 4; });
+  return out;
+}
+const vArN = (n) => Number(n).toLocaleString('ar-EG', { maximumFractionDigits: 2 });
+const vHrs = (h) => (h === 1 ? 'ساعة واحدة' : h === 2 ? 'ساعتين' : Number.isInteger(h) && h <= 10 ? vArN(h) + ' ساعات' : vArN(h) + ' ساعة');
+// one short sentence Pulse says after a save, e.g. «اتسجلوا على الأسبوع الجاي، وزادوا ١٤ ساعة عليه»
+function vWeekNote(list) {
+  const w = vWeekSplit(list); const many = list.length > 1;
+  const names = { earlier: 'أسبوع فات', this_week: 'الأسبوع ده', next_week: 'الأسبوع الجاي', later: 'الأسابيع اللي بعد الجاي' };
+  const parts = Object.keys(names).filter((k) => w[k] > 0);
+  if (!parts.length) return null;
+  if (parts.length === 1) { const k = parts[0]; return `${many ? 'اتسجلوا' : 'اتسجلت'} على ${names[k]}، و${many ? 'زادوا' : 'زادت'} ${vHrs(w[k])} عليه`; }
+  return `${many ? 'اتوزعوا' : 'اتوزعت'}: ` + parts.map((k) => `${vHrs(w[k])} على ${names[k]}`).join(' و');
+}
 function vReminderOffer(list) {
   const dues = (list || []).map((t) => vYmd(t && t.due)).filter(Boolean).sort(); if (!dues.length) return undefined;
   const d = new Date(dues[0] + 'T09:00:00'); d.setDate(d.getDate() - 1);
@@ -779,7 +807,7 @@ BE SMART WITH TASKS
 - Leave the project out when it is obvious; the app infers it. If it asks, it gives you the likely ones — offer those.
 - When details are missing the app may return "usual" values for that kind of task: propose them in one question («عادةً بتاخد تلات ساعات ومهم مش عاجل، أمشيها كده؟ وميعادها إمتى؟»). One question, not three.
 - Remember this conversation: "زيها بالظبط بس لعلي"، "نفس التاسك اللي فاتت بس يوم الأحد"، "وكمان لزياد" → reuse the details from the last task you handled and change only what they said.
-- After a save the result tells you the real load: say it ("اتسجلت، وحجاج بقى ٢١٪ الأسبوع ده") and warn if anyone is over 100%. Then, if the result has reminder_offer, offer it with its say text exactly; on a yes call set_reminder with at = reminder_offer.at and text = reminder_offer.text (never work out the day yourself). No reminder_offer → don't offer a reminder.
+- After a save the result has week_note (which week the tasks count on and how many hours they added): always say it, e.g. «اتسجلوا على الأسبوع الجاي، وزادوا ١٤ ساعة عليه». It also tells you the real load this week: say it ("وحجاج بقى ٢١٪ الأسبوع ده"); if they all went on next week, say this week's load did not change because of that and warn if anyone is over 100%. Then, if the result has reminder_offer, offer it with its say text exactly; on a yes call set_reminder with at = reminder_offer.at and text = reminder_offer.text (never work out the day yourself). No reminder_offer → don't offer a reminder.
 - "الغي آخر حاجة"، "رجّع اللي عملته" (right after creating it) → undo_last. "امسح / شيل تاسك كذا" (any older task, theirs or on a project they manage) → delete_task with the title (and the person if they said it). "عدّل / غيّر / انقل تاسك كذا" (saved task) → edit_task.
 - "إيه اللي متأخر؟"، "مين مخلصش حاجة من يومين؟"، "إيه اللي واقف في سي بيرش؟" → overdue_tasks (project optional). "مين فاضي؟" → who_has_room. Answer in 2–3 short lines: the worst first, then offer to move or follow up.
 
@@ -1520,8 +1548,8 @@ const VTOOLS = {
       vRemember(made, list.map((t) => t.title), list);
       S.dashStale = true; loadDash().then(() => render()).catch(() => {}); render();
       // the load after saving is what the card already worked out (the team numbers refresh quietly behind)
-      const after = emails.map((e) => { const L = vLoadOf(e); const add = list.filter((t) => t.email === e).reduce((s2, t) => s2 + Number(t.hours || 0), 0); const pct = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; return { name: cleanName(userBy(e).name), load_now_pct: pct, over: pct > 100 || undefined }; });
-      return { reminder_offer: vReminderOffer(list), note: `${list.length} task${list.length > 1 ? 's' : ''} saved` + (atts.length ? ' (🎙️ voice note)' : ''), saved: list.map((t) => ({ task: t.title, person: t.person, due: t.due })), load_after_save: after, say: 'Confirm it is saved in a few words and give each person\'s load now; warn if anyone is over 100%. Offer one next step (e.g. a reminder before the due date).' };
+      const after = emails.map((e) => { const L = vLoadOf(e); const add = vWeekSplit(list.filter((t) => t.email === e)).this_week; const pct = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; return { name: cleanName(userBy(e).name), load_now_pct: pct, over: pct > 100 || undefined }; });
+      return { reminder_offer: vReminderOffer(list), note: `${list.length} task${list.length > 1 ? 's' : ''} saved` + (atts.length ? ' (🎙️ voice note)' : ''), saved: list.map((t) => ({ task: t.title, person: t.person, due: t.due })), load_after_save: after, week_note: vWeekNote(list), say: 'Confirm it is saved in a few words: say week_note in your own short words (which week the tasks count on and how many hours they added), then each person\'s load this week; warn if anyone is over 100%. Offer one next step (e.g. a reminder before the due date).' };
     }
   },
   add_my_task: {
@@ -1601,8 +1629,8 @@ const VTOOLS = {
       const made = await call('createTasks', { list: list.map((t) => ({ projectId: t.projectId, title: t.title, size: t.size, hours: t.hours, taskDate: t.taskDate, alreadyDone: t.alreadyDone, actualHours: t.actualHours || '', assignee: S.data.me.email, due: t.due, desc: t.desc, attachments: [], priority: t.priority })) });
       vRemember(made, list.map((t) => t.title), list);
       render();
-      let mine = null; if (vMgr() && S.dash) { const L = vLoadOf(S.data.me.email); const add = list.reduce((s2, t) => s2 + Number(t.alreadyDone ? t.actualHours : 0), 0); mine = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; S.dashStale = true; loadDash().catch(() => {}); }
-      return { reminder_offer: vReminderOffer(list.filter((t) => !t.alreadyDone)), note: `${list.length} task${list.length > 1 ? 's' : ''} added`, saved: list.map((t) => ({ task: t.title, project: t.projName, done: t.alreadyDone })), my_load_now_pct: role() === 'coordinator' ? undefined : mine, say: 'Confirm in a few words what was saved (and the load now if given). Offer one next step.' };
+      let mine = null; if (vMgr() && S.dash) { const L = vLoadOf(S.data.me.email); const add = vWeekSplit(list).this_week; mine = L.cap ? Math.round((L.total + add) / L.cap * 100) : L.pct; S.dashStale = true; loadDash().catch(() => {}); }
+      return { reminder_offer: vReminderOffer(list.filter((t) => !t.alreadyDone)), note: `${list.length} task${list.length > 1 ? 's' : ''} added`, saved: list.map((t) => ({ task: t.title, project: t.projName, done: t.alreadyDone })), my_load_now_pct: role() === 'coordinator' ? undefined : mine, week_note: vWeekNote(list), say: 'Confirm in a few words what was saved: say week_note in your own short words (which week it counts on and how many hours it added), and the load this week if given. Offer one next step.' };
     }
   },
   update_my_task: {
