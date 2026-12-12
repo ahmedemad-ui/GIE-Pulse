@@ -935,7 +935,7 @@ const VTOOLS = {
       const L = p.card.edit; let t = L.length === 1 ? L[0] : null;
       if (!t && a.task) { const n = Number(a.task); t = n >= 1 && n <= L.length ? L[n - 1] : L.find((x) => String(x.title).toLowerCase().includes(String(a.task).toLowerCase())); }
       if (!t) return { ask: 'Which task on the card?', tasks: L.map((x, i) => (i + 1) + '. ' + x.title) };
-      if (a.title && String(a.title).trim()) t.title = String(a.title).trim().slice(0, 200);
+      if (a.title && String(a.title).trim()) t.title = vFixDigits(String(a.title).trim()).slice(0, 200);
       if (vYmd(a.due)) t.due = vYmd(a.due);
       if (vYmd(a.date)) t.taskDate = vYmd(a.date);
       if (Number(a.hours) > 0) { const h = Math.round(Number(a.hours) * 4) / 4; if (p.card.editKind === 'mine' && t.alreadyDone) t.actualHours = h; else { t.hours = h; t.size = sizeFor(h); } }
@@ -1749,7 +1749,8 @@ async function vRun(name, args) {
     if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { ask: 'The due date is still empty on the card. Ask for it (then use update_card), nothing saved yet.' };
     vWorkingLine(); return vExec(p);
   }
-  if (name === 'add_my_task' || name === 'assign_tasks') { vDropInventedPrio(args); vFixDueDow(args); }
+  if (name === 'add_my_task' || name === 'assign_tasks') { vDropInventedPrio(args); vFixDueDow(args); vFixTitles(args); }
+  if (name === 'add_my_task') vFixDone(args);
   const plan = await T.plan(args);
   if (plan.error || plan.ask || plan.say_exactly || !plan.card) return VBUTTON_ONLY.includes(name) ? vNotSaved(plan, args.confirmed === true) : plan; // a question is never a card (no empty cards)
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
@@ -1801,6 +1802,41 @@ function vFixDueDow(a) {
   const fix = (o) => { const y = vYmd(o && o.due); if (!y) return; const d = new Date(y + 'T12:00:00'); if (d.getDay() === dow) return;
     const off = Math.abs(Math.round((d - want) / 864e5)); if (off >= 1 && off <= 3) o.due = ymd(want); };
   fix(a); (Array.isArray(a.tasks) ? a.tasks : []).forEach(fix);
+}
+// What the user said since the last card (at most 10 minutes back).
+function vUserSinceCard() {
+  const since = Date.now() - 10 * 60000; let k = VO.lines.length - 1;
+  while (k >= 0 && VO.lines[k].who !== 'card') k--;
+  return VO.lines.slice(k + 1).filter((l) => (l.at || 0) >= since || !l.at);
+}
+// A task for today or later is "already done" only if the user said so. The voice sometimes reads
+// «كل واحدة ساعة» as hours already spent, which saves open tasks as done and skips the priority question.
+const V_DONE_WORDS = /خلصت|خلّصت|خلصتها|خلصتهم|خلصناها|خلصانة|خلصانه|عملتها|عملتهم|اتعملت|اتعملوا|امبارح|إمبارح|أمبارح|من يومين|اللي فات|finished|completed|\bdone\b/i;
+function vFixDone(a) {
+  const ls = vUserSinceCard();
+  if (ls.some((l) => l.who === 'me' && V_DONE_WORDS.test(l.text || ''))) return;
+  if (ls.some((l) => l.who === 'ai' && /خلصتها خلاص|كام ساعة فعلاً/.test(l.text || ''))) return; // they answered the app's own "finished?" question
+  const today0 = todayYmd();
+  const fix = (o, top) => {
+    if (!o) return; const d = vYmd(o.date || (top ? '' : a.date)) || today0; if (d < today0) return;
+    if (o.already_done === true || Number(o.actual_hours) > 0) {
+      if (!(Number(o.hours) > 0) && Number(o.actual_hours) > 0) o.hours = Number(o.actual_hours);
+      delete o.actual_hours; o.already_done = false;
+    }
+  };
+  fix(a, true); (Array.isArray(a.tasks) ? a.tasks : []).forEach((t) => fix(t, false));
+}
+// Digits from another script (e.g. Gujarati ૭ for ٧) become plain digits in task titles.
+function vFixDigits(s) {
+  return String(s == null ? '' : s).replace(/\p{Nd}/gu, (c) => {
+    if (/[0-9\u0660-\u0669\u06F0-\u06F9]/.test(c)) return c;
+    const cp = c.codePointAt(0); let z = cp; while (z > cp - 9 && /\p{Nd}/u.test(String.fromCodePoint(z - 1))) z--;
+    return String(cp - z);
+  });
+}
+function vFixTitles(a) {
+  if (a.title) a.title = vFixDigits(a.title);
+  (Array.isArray(a.tasks) ? a.tasks : []).forEach((t) => { if (t && t.title) t.title = vFixDigits(t.title); });
 }
 // After every spoken answer: the app checks the words. A save claimed with no save since the user spoke, or a yes asked
 // for with no card on screen, is caught here (once per user message) and the voice is told to fix it.

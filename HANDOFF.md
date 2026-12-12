@@ -471,3 +471,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Prompt: the example no longer carries a date; due day name and date both come from the calendar list in the prompt.
 - App guard `vFixDueDow` (run in vRun for add_my_task / assign_tasks, after vDropInventedPrio): when the user's newest line (last 10 min) names exactly one weekday right after a deadline word (تسليم/ديدلاين/deadline/due), and the voice's due is 1–3 days off that weekday, the due moves to the next date on that weekday (today counts). Other dates are left alone.
 - Not touched: sign-in (WebSession.gs, build-web.js, bridge.js), Gemini model/VAD/audio, backend. No version bump (web only).
+
+## 12 Dec — Pulse Voice: open tasks never saved as done; odd digits in titles (voice.js only)
+- Found live: «سجلي خمس تاسكات ليا … النهارده، كل واحدة ساعة» came back as 5 tasks marked ✓ Done with "Took 1 h" (the voice put the hours in actual_hours), which also skipped the priority question. Task 7's title had a Gujarati ૭.
+- `vFixDone` (add_my_task, in vRun): for a task dated today or later, if nothing the user said since the last card (max 10 min) says it is finished (خلصت/عملتها/امبارح/done…) and the app did not just ask «خلصتها خلاص؟», already_done becomes false and actual_hours moves to hours. Old tasks (date before today) are left alone.
+- `vFixDigits` / `vFixTitles`: digits from other scripts in task titles (also in update_card) become plain digits. Arabic-Indic and Latin digits stay as typed.
+- Not touched: sign-in files, backend, Gemini settings. No version bump.
