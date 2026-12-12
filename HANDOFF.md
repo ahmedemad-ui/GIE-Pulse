@@ -488,3 +488,7 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Live test (5 tasks for 3 people): the voice model put its own control tokens and thinking into a title («تجربة<ctrl95>…<ctrl94>thought ٢٤») and mixed digits («٢2»).
 - `vCleanTitle` (voice.js, used by `vFixTitles` and `update_card`): strips `<ctrlNN>` / thought tags and, when they cut the title, takes the title from the user's own words in the last 15 minutes (first word + the same number); if a title has Arabic digits, Latin digits in it become Arabic too.
 - Sign-in code (WebSession.gs, build-web.js, bridge.js) not touched.
+
+## 12 Dec — Pulse Voice: no second card after Confirm is pressed
+- Live test: after pressing Confirm on a 5-task card, the voice called `assign_tasks` again with confirmed=true while it was saving; the app built a second, identical pending card and told the voice "nothing was saved" (a yes on it would have made duplicates).
+- `vExec` keeps `VO.lastExec`; `vRun` now answers `saving_now` / `done` (no new card) when the same card (`vSameCard`, same titles) is being saved or was saved in the last 90 s.

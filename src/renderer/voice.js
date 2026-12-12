@@ -1749,6 +1749,11 @@ async function vRun(name, args) {
     if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { ask: 'The due date is still empty on the card. Ask for it (then use update_card), nothing saved yet.' };
     vWorkingLine(); return vExec(p);
   }
+  // Confirm was just pressed on screen (or a yes already ran this card): it is saving or saved. Never build a second card for it.
+  const L = VO.lastExec;
+  if (VBUTTON_ONLY.includes(name) && L && L.name === name && !(p && p.card.state === 'pending') && vSameCard(args, L.card) && (L.card.state === 'working' || (args.confirmed === true && Date.now() - L.at < 90000))) {
+    return { status: L.card.state === 'working' ? 'saving_now' : L.card.state, saved: L.card.state === 'done', note: L.card.state === 'working' ? 'The user already pressed Confirm and the card is being saved right now. Do NOT call this tool again and do NOT make a new card. Wait for the saved result message.' : 'That card was already ' + (L.card.state === 'done' ? 'saved' : L.card.state) + ' a moment ago. Do NOT call this tool again and do NOT make a new card; say the result in one short sentence.' };
+  }
   if (name === 'add_my_task' || name === 'assign_tasks') { vDropInventedPrio(args); vFixDueDow(args); vFixTitles(args); }
   if (name === 'add_my_task') { vFixDone(args); vDropGuessedActual(args); }
   const plan = await T.plan(args);
@@ -1909,11 +1914,19 @@ function vCheckTurn() {
     vSendText('[App check: there is NO card on screen, so nothing can be confirmed yet. Do not ask for a yes. Call the right tool now with everything the user said (confirmed=false, leave priority out unless the user said it) and say only what it returns.]');
   }
 }
+// Is this call about the card that was just confirmed? (same task titles, or no titles given)
+const vCmpTitle = (x) => vCleanTitle(x).replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660));
+function vSameCard(a, card) {
+  const t = [a.title].concat((Array.isArray(a.tasks) ? a.tasks : []).map((x) => x && x.title)).filter(Boolean).map((x) => vCmpTitle(x));
+  if (!t.length || !card || !Array.isArray(card.edit)) return true;
+  const had = card.edit.map((x) => vCmpTitle(x.title));
+  return t.some((x) => had.includes(x));
+}
 async function vExec(p) {
   VO.prioAsked = 0;
   if (p.card.edit && p.card.edit.length) p.card.rows = vEditRows(p.card.edit, p.card.editKind).concat((p.card.rows || []).filter((r) => r && !/^Task( \d+)?$/.test(String(r[0]))));
   p.card.state = 'working'; vRender();
-  VO.pending = null;
+  VO.pending = null; VO.lastExec = { name: p.name, at: Date.now(), card: p.card };
   try {
     const r = await VTOOLS[p.name].exec(p.plan.data);
     p.card.state = 'done'; p.card.result = (r && r.note) || ''; VO.lastSaveAt = Date.now(); vRender();
