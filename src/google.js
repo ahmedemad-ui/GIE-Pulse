@@ -400,8 +400,8 @@ async function gmailList({ q, max }) {
   const h = { Authorization: 'Bearer ' + t.access_token };
   const get = async (u) => { const r = await fetch(u, { headers: h }); const j = await r.json().catch(() => ({})); if (r.status === 403 && /scope|insufficient/i.test(JSON.stringify(j))) throw new Error('needs_gmail'); if (!r.ok) throw new Error(j.error?.message || 'gmail_error'); return j; };
   const list = await get(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${Math.min(Number(max) || 15, 25)}&q=${encodeURIComponent(q || 'is:unread newer_than:2d')}`);
-  const msgs = await Promise.all((list.messages || []).map((m) => get(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`).catch(() => null)));
-  return msgs.filter(Boolean).map((m) => { const hd = (n) => ((m.payload && m.payload.headers) || []).find((x) => x.name === n)?.value || ''; return { id: m.id, thread: m.threadId, from: hd('From'), subject: hd('Subject'), date: hd('Date'), snippet: m.snippet || '', unread: (m.labelIds || []).includes('UNREAD'), important: (m.labelIds || []).includes('IMPORTANT'), starred: (m.labelIds || []).includes('STARRED') }; });
+  const msgs = await Promise.all((list.messages || []).map((m) => get(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Date`).catch(() => null)));
+  return msgs.filter(Boolean).map((m) => { const hd = (n) => ((m.payload && m.payload.headers) || []).find((x) => x.name === n)?.value || ''; return { id: m.id, thread: m.threadId, from: hd('From'), to: hd('To'), cc: hd('Cc'), subject: hd('Subject'), date: hd('Date'), snippet: m.snippet || '', unread: (m.labelIds || []).includes('UNREAD'), important: (m.labelIds || []).includes('IMPORTANT'), starred: (m.labelIds || []).includes('STARRED') }; });
 }
 
 // Pulse Voice replies: who is on the newest message of a thread, so a reply goes back to the real people, inside the same thread.

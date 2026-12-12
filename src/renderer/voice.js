@@ -705,6 +705,7 @@ UNDERSTANDING NAMES
 EMAIL
 - "إيه أهم الإيميلات"، "جالي إيميل مهم؟"، "حد بعتلي حاجة؟" → my_inbox (important). "حد عملي منشن"، "حد عمل تاج عليا في شيت/دوك" → my_inbox focus=mentions. Mail from a person/topic → focus=search.
 - Summarise like a smart assistant: who wants what, any deadline, what needs a reply first. Offer a next step (reply, turn it into a task, remind later).
+- «آخر ميل جالي»، «آخر ميل فيه كذا حد» → ONE call: my_inbox focus=recent (pick the newest item whose people is 3 or more when they say كذا حد), then read_email on it. Never search three times in a row; never reply to a Google Docs / Drive share notice. While a tool runs say nothing like «بجهز…»; after it, answer.
 - "اقراه"، "فيه إيه بالظبط"، "اقرالي الإيميل ده" → read_email with its thread id, then read it out naturally in Arabic: a faithful short version of what it says (translate if it is English), not word for word unless they ask. Then offer to reply.
 - When you read a reply card back, name the people it goes to exactly as the tool gives them (To and Cc) — never the name from the subject line.
 
@@ -954,7 +955,7 @@ const VTOOLS = {
   },
   logged_today: {
     ok: () => true, read: true,
-    viz: (r) => ({ kind: 'list', title: 'Logged ' + (r.day_label || '') + ' · ' + r.count, items: r.people.slice(0, 10).map((x) => ['📝', x.name, x.tasks.length + ' · ' + x.tasks.slice(0, 2).join('، ')]) }),
+    viz: (r) => ({ kind: 'list', empty: 'No one logged tasks yet', title: 'Logged ' + (r.day_label || '') + ' · ' + r.count, items: r.people.slice(0, 10).map((x) => ['📝', x.name, x.tasks.length + ' · ' + x.tasks.slice(0, 2).join('، ')]) }),
     d: { description: 'Who logged tasks on a day (default today) and which: for "مين سجل تاسكات النهارده؟"، "مين سجل لنفسه؟"، "زياد سجل إيه امبارح؟". Covers the tasks the user can see (their own and the projects they manage). self_logged = people who logged tasks for themselves; assigned = tasks someone gave to someone else.', parameters: { type: 'OBJECT', properties: { day: { type: 'STRING', description: 'YYYY-MM-DD (default today)' }, person: { type: 'STRING' } } } },
     run: async (a) => {
       const day = vYmd(a.day) || todayYmd(); const who = a.person ? vEmail(a.person) : '';
@@ -1084,17 +1085,17 @@ const VTOOLS = {
   },
   my_inbox: {
     ok: () => !!window.pulse.gmailList, read: true,
-    d: { description: 'Read the user\'s Gmail (read only): the newest mail that matters. focus: "important" (default — unread mail Gmail marks important or starred, last 2 days), "unread" (all unread, last 2 days), "mentions" (someone @-mentioned them or assigned them something in a Google Doc / Sheet / Slides, last 7 days), "search" (Gmail search in query, e.g. from:katatny or subject:SeaPerch).', parameters: { type: 'OBJECT', properties: { focus: { type: 'STRING', enum: ['important', 'unread', 'mentions', 'search'] }, query: { type: 'STRING', description: 'Gmail search words (focus=search)' }, days: { type: 'NUMBER' } } } },
+    d: { description: 'Read the user\'s Gmail (read only): the newest mail that matters. focus: "important" (default — unread mail Gmail marks important or starred, last 2 days), "unread" (all unread, last 2 days), "recent" (the newest real mail in the inbox, read or not, last 7 days — use for «آخر ميل»، «آخر ميل فيه كذا حد»; each item says how many people are on it), "mentions" (someone @-mentioned them or assigned them something in a Google Doc / Sheet / Slides, last 7 days), "search" (Gmail search in query, e.g. from:katatny or subject:SeaPerch).', parameters: { type: 'OBJECT', properties: { focus: { type: 'STRING', enum: ['important', 'unread', 'recent', 'mentions', 'search'] }, query: { type: 'STRING', description: 'Gmail search words (focus=search)' }, days: { type: 'NUMBER' } } } },
     viz: (r) => ({ kind: 'mail', title: r.title, items: r.emails.slice(0, 8) }),
     run: async (a) => {
-      const f = a.focus || 'important'; const days = Math.min(Math.max(Number(a.days) || (f === 'mentions' ? 7 : 2), 1), 30);
-      const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
+      const f = a.focus || 'important'; const days = Math.min(Math.max(Number(a.days) || (f === 'mentions' || f === 'recent' ? 7 : 2), 1), 30);
+      const q = { important: `is:unread (is:important OR is:starred) newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q, unread: `is:unread newer_than:${days}d -category:promotions -category:social`, recent: `in:inbox newer_than:${days}d -category:promotions -category:social -from:(noreply OR no-reply OR drive-shares-noreply OR comments-noreply)` + V_AUTO_Q, mentions: `from:(comments-noreply@docs.google.com OR drive-shares-dm-noreply@google.com OR drive-shares-noreply@google.com) newer_than:${days}d`, search: `${String(a.query || '').slice(0, 200)} newer_than:${days}d` }[f] || '';
       let list = await vWithGmail(() => vGmailList({ q, max: 15 }));
       if (f === 'important' && !list.length) list = await vGmailList({ q: `is:unread newer_than:${days}d -category:promotions -category:social` + V_AUTO_Q, max: 10 });
-      if (f === 'important' || f === 'unread') list = list.filter((m) => !vIsAuto(m));
+      if (f === 'important' || f === 'unread' || f === 'recent') list = list.filter((m) => !vIsAuto(m));
       const who = (x) => String(x).replace(/<[^>]+>/, '').replace(/"/g, '').trim() || x;
-      return { title: { important: 'Important mail', unread: 'Unread mail', mentions: 'Mentions in Docs & Sheets', search: 'Mail · ' + (a.query || '') }[f], count: list.length,
-        emails: list.map((m) => ({ from: who(m.from), from_email: (vAddrs(m.from)[0] || {}).email || '', subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', gist: m.snippet.slice(0, 220), unread: m.unread, important: m.important || m.starred, thread: m.thread })) };
+      return { title: { important: 'Important mail', unread: 'Unread mail', recent: 'Latest mail', mentions: 'Mentions in Docs & Sheets', search: 'Mail · ' + (a.query || '') }[f], count: list.length,
+        emails: list.map((m) => ({ from: who(m.from), from_email: (vAddrs(m.from)[0] || {}).email || '', subject: m.subject, when: m.date ? new Date(m.date).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '', gist: m.snippet.slice(0, 220), people: vAddrs([m.from, m.to, m.cc].filter(Boolean).join(',')).length || undefined, unread: m.unread, important: m.important || m.starred, thread: m.thread })) };
     }
   },
   my_time_off: {
@@ -1209,7 +1210,7 @@ const VTOOLS = {
         list.push({ email, person: cleanName(userBy(email).name), projectId: pr.id, projName: projectLabel(pr.id), title: String(t.title).trim().slice(0, 200), hours, size: hours ? (!custom && z[t.size] ? t.size : sizeFor(hours)) : '', due: vYmd(t.due), priority: PRIO[t.priority] && t.priority !== 'later' ? t.priority : '', desc: String(t.description || '').slice(0, 2000) });
       }
       // usual hours fill in by themselves (the card shows them and they can change); the box is suggested, never blank
-      const fn = firstName(userBy(list[0].email).name);
+      const fn = (vSay(userBy(list[0].email).name) || '').split(' ')[0] || firstName(userBy(list[0].email).name);
       const nd = list.filter((t) => !t.due); const nh = list.filter((t) => !t.hours); let np = list.filter((t) => !t.priority);
       if (np.length && vPrioAskedLately()) { np.forEach((t) => { t.priority = vSuggestPrio(t.title, t.due); t.prioSuggested = true; }); np = []; }
       if (nd.length || nh.length || np.length) {
@@ -1745,12 +1746,12 @@ async function vRun(name, args) {
   if (VBUTTON_ONLY.includes(name) && args.confirmed === true && p && p.name === name && p.card.state === 'pending') {
     // the user said yes to what is on screen (including anything they changed by voice or by tap): do exactly that card
     if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { ask: 'The due date is still empty on the card. Ask for it (then use update_card), nothing saved yet.' };
-    return vExec(p);
+    vWorkingLine(); return vExec(p);
   }
   const plan = await T.plan(args);
   if (plan.error || plan.ask || plan.say_exactly || !plan.card) return plan; // a question is never a card (no empty cards)
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
-    return vExec(p); // the user confirmed what is on screen: do exactly that card
+    vWorkingLine(); return vExec(p); // the user confirmed what is on screen: do exactly that card
   }
   const wasYes = args.confirmed === true;
   if (p && p.card.state === 'pending') p.card.state = 'replaced';
@@ -1762,6 +1763,8 @@ async function vRun(name, args) {
   if (VBUTTON_ONLY.includes(name)) return { status: 'needs_confirmation', summary: plan.facts, note: 'A card is on screen and NOTHING IS SAVED YET (never say سجلت / اتسجلت / عملت now — say «جهزتلك الكارت»). Read it back in one short Egyptian Arabic sentence (mention any warning, and say the due day by its weekday from summary) and ask clearly: «أنفّذها خلاص؟». Any agreement (تمام، أيوه، ماشي، اوكي، نفّذ، ودّي، يلا، توكل على الله…) → call the same tool with confirmed=true right away. A change → update_card. Never say it is done until a call returns status done.' };
   return { status: 'needs_confirmation', summary: plan.facts, note: 'A confirmation card is on screen. Read the summary in one short Egyptian Arabic sentence (mention any warning) and ask "أنفّذ؟". Call again with confirmed=true only after a clear yes.' };
 }
+// a spoken yes: the tool call is already running, so the line shows on screen at once (the voice then confirms the result)
+function vWorkingLine() { const l = VO.lines[VO.lines.length - 1]; if (!(l && l.who === 'ai' && /ثواني/.test(l.text || ''))) vLine('ai', 'تمام، ثواني بنفّذ.'); }
 async function vExec(p) {
   VO.prioAsked = 0;
   if (p.card.edit && p.card.edit.length) p.card.rows = vEditRows(p.card.edit, p.card.editKind).concat((p.card.rows || []).filter((r) => r && !/^Task( \d+)?$/.test(String(r[0]))));
@@ -1848,7 +1851,7 @@ function vVizHtml(v) {
   if (v.kind === 'person') { const mx = Math.max(100, ...v.weeks); return `<article class="vviz"><div class="vvt">${esc(v.name)} <span>${esc(v.title || '')}</span></div><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vspark">${v.weeks.map((w, i) => `<i title="${w}%" style="height:${Math.max(6, w / mx * 100)}%;background:${i === v.weeks.length - 1 ? vTone(w) : '#3A4A46'}"></i>`).join('')}</div><div class="vmini"><span>${v.open} open</span><span>${v.waiting} waiting</span></div></div>${v.projects.length ? `<div class="vchipsrow">${v.projects.map((p) => `<span>${esc(p.project)} · ${r1(p.hours)} h</span>`).join('')}</div>` : ''}</article>`; }
   if (v.kind === 'mail') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<a class="vmail" href="https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.thread)}" target="_blank" rel="noopener"><span class="vmdot${m.important ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(m.subject || '(no subject)')}</span></a>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
   if (v.kind === 'chat') return `<article class="vviz"><div class="vvt">${esc(v.title)} · ${v.items.length}</div>${v.items.length ? v.items.map((m) => `<div class="vmail"><span class="vmdot${m.mentions_you ? ' imp' : ''}"></span><b dir="auto">${esc(m.from)}</b><em>${esc(m.when)}</em><span class="vms" dir="auto">${esc(String(m.text).slice(0, 140))}</span></div>`).join('') : '<div class="vli"><em>Nothing new 🎉</em></div>'}</article>`;
-  if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>Nothing waiting 🎉</em></div>'}</article>`;
+  if (v.kind === 'list') return `<article class="vviz"><div class="vvt">${esc(v.title)}</div>${v.items.length ? v.items.map(([i, a, b]) => `<div class="vli"><span>${i}</span><b>${esc(a)}</b><em>${esc(b)}</em></div>`).join('') : '<div class="vli"><em>' + esc(v.empty || 'Nothing waiting 🎉') + '</em></div>'}</article>`;
   if (v.kind === 'me') return `<article class="vviz"><div class="vperson"><div class="vbig" style="color:${vTone(v.pct)}">${v.pct}%</div><div class="vmini"><span>${r1(v.hours)} / ${v.cap} h</span><span>${v.done} done · ${v.open} open${v.waiting ? ' · ' + v.waiting + ' waiting' : ''}</span></div></div></article>`;
   if (v.kind === 'meet') return `<article class="vviz">
     <div class="vvt">📅 ${esc(v.title || 'Meeting')} <span>· ${esc(v.when || '')}</span></div>
