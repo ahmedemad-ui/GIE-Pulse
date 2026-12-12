@@ -536,3 +536,10 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Cause (most likely): when the gate opens, the ring is sent in one burst. 36 chunks (~0.75 s) carried more room noise and the tail of Pulse's own voice ahead of his words. Back to 15 chunks (~1/3 s), the value that worked before. Nothing else in Rule 6 changed.
 - Language: Pulse's answers are forced to Egyptian Arabic by the system text. The connection has no language setting for what it hears: `inputAudioTranscription.languageCodes` is documented only for the transcribe-live model, and an unsupported field can stop the voice from opening, so it was not added.
 - Sign-in code untouched.
+
+## 12 Dec, 9:30 PM — Pulse Voice: 4 fixes from the iPhone test (web only, no version bump)
+- Screen stays on: `vWake()` holds a screen wake lock while Talk to Pulse is live (same as Meeting), takes it again when the app comes back to the front, and lets go on close, idle pause or a failed reconnect.
+- «سجّل لي…» from a head: assign_tasks with no person now defaults to the user when his last words say the tasks are his (`V_SELF`: سجل لي، سجّلي، ضيفلي، أنا المسؤول…). Before, the tool answered "Who should do it?" right after the voice said it was preparing the card. Prompt lines added for the same.
+- A yes is never a cancel: `vIsYes` + `vYesAfter` (a short yes, with no no/change words in it, right after Pulse asked «أنفّذ؟»). cancel_card on such a yes runs the card instead; and if the voice ends its turn without running it (it took «تمام يا باشا» as thanks), the yes presses Confirm after 1.5 s. Prompt line: on an open card تمام/ماشي/اه/يلا/نفّذ are a yes, never small talk.
+- Transcript: the end of Pulse's sentence that arrives just after a card now joins its sentence (was a loose «مهم مش عاجل.»); a line cut off when you talk ends with «…» («مساء الفل يا…»); Pulse lines take the full width so short ones sit on the same side as the long ones (`.vl.ai`).
+- Sign-in code untouched. Rule 6 audio settings untouched.

@@ -110,7 +110,15 @@ function vClose() {
   VO.greeted = false;
 }
 // Ends the live session (mic + socket + speaker) but keeps the panel.
+// Keeps the phone screen on while Pulse Voice is live (same as Meeting): a dimmed or locked iPhone stops the mic.
+async function vWake(on) {
+  VO.wakeOn = !!on;
+  if (!on) { const w = VO.wake; VO.wake = null; try { if (w) await w.release(); } catch (e) { /* already released */ } return; }
+  if (navigator.wakeLock && !VO.wake && !document.hidden) { try { VO.wake = await navigator.wakeLock.request('screen'); VO.wake.addEventListener('release', () => { VO.wake = null; }); } catch (e) { /* not allowed here */ } }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && VO.wakeOn) vWake(true); });
 function vEnd(code, why) {
+  vWake(false);
   clearInterval(VO.idleT); VO.idleT = 0;
   const ws = VO.ws; VO.ws = null; VO.ready = false;
   if (ws) { try { ws.onclose = null; ws.close(code || 1000, why || ''); } catch (e) { /* closed */ } }
@@ -121,7 +129,7 @@ function vEnd(code, why) {
 async function vStart() {
   if (VO.state === 'connecting') return;
   try { vPrime(); } catch (e) { /* made again below */ }
-  VO.note = ''; vState('connecting');
+  VO.note = ''; vState('connecting'); vWake(true);
   VO.handle = null; VO.pend = []; VO.pendVoice = false; VO.saidEarly = false; VO.goAway = false;
   try {
     if (vMgr() && (!S.dash || S.dashStale)) loadDash().catch(() => {}); // team numbers ready before the first question
@@ -214,8 +222,19 @@ function vIsEcho(text) {
 function vLine(who, text) {
   if (!text) return;
   let l = VO.cur[who];
+  if (!l && who === 'ai') {
+    // the last words of Pulse's sentence can arrive just after a card or a tool line was put on screen:
+    // they finish that sentence (above the card) instead of standing alone as a loose line («مهم مش عاجل.»)
+    let i = VO.lines.length - 1; while (i >= 0 && VO.lines[i].who !== 'ai' && VO.lines[i].who !== 'me') i--;
+    const prev = i >= 0 && i < VO.lines.length - 1 ? VO.lines[i] : null;
+    if (prev && prev.who === 'ai' && !prev.cut && Date.now() - (prev.upd || prev.at) < 3000 && !/[.!?؟…:]\s*$/.test(prev.text)) {
+      const m = text.match(/^[^.!?؟…]*[.!?؟…]+\s*/); const head = m ? m[0] : text;
+      prev.text += head; prev.upd = Date.now(); text = text.slice(head.length);
+      if (!text) { vRender(); return; }
+    }
+  }
   if (!l) { l = { who, text: '', at: Date.now() }; VO.lines.push(l); VO.cur = {}; VO.cur[who] = l; }
-  l.text += text;
+  l.text += text; l.upd = Date.now();
   vRender();
 }
 function vRender() {
@@ -256,6 +275,7 @@ function vLineHtml(l) {
   // the live caption sometimes comes back in the wrong alphabet (Hindi, Chinese, or German like "nach Feierabend");
   // it heard you fine, so a line of yours with no Arabic at all is shown as "heard" rather than nonsense
   if (l.who === 'me' && (VFOREIGN.test(t) || !/[\u0600-\u06FF]/.test(t))) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
+  if (l.who === 'ai' && l.cut && !/[.!?؟…]$/.test(t)) t += '…'; // Pulse was cut off mid-sentence (you started talking)
   return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>`;
 }
 // Task cards are small forms: the voice fills them, the person fixes anything by tap, then presses تمام.
@@ -540,13 +560,13 @@ async function vResume() {
   for (let i = 0; i < tries; i++) {
     try { await vConnect(VO.handle || null); VO.resuming = false; VO.goAway = false; VO.lastAct = Date.now(); return; } catch (e) { /* once more */ }
   }
-  VO.resuming = false;
+  VO.resuming = false; vWake(false);
   vStopOut(); vStopMic(); clearInterval(VO.idleT); const b = $('#vBtn'); if (b) b.classList.remove('live'); vState('ended');
 }
 function vMsg(m) {
   const sc = m.serverContent;
   if (sc) {
-    if (sc.interrupted) vStopOut();
+    if (sc.interrupted) { vStopOut(); if (VO.cur.ai) { VO.cur.ai.cut = true; vRender(); } }
     if (sc.inputTranscription && sc.inputTranscription.text) { if (VO.note && VO.state !== 'error') { VO.note = ''; vState(VO.state); } vLine('me', sc.inputTranscription.text); VO.lastUserAt = Date.now();
       const ml = VO.cur.me; if (ml && !ml.echo && vIsEcho(ml.text)) { ml.echo = true; vRender(); } }
     if (sc.modelTurn || (sc.outputTranscription && sc.outputTranscription.text)) VO.heard = true;
@@ -788,6 +808,9 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - NEVER tell the user something is done, saved, sent or added unless the tool returned status "done". If it returned needs_confirmation / not_done_yet / failed, say so honestly.
 - Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - If the user says no to an open card («لأ»، «الغيها»، «متبعتش»، «سيبك منها») → call cancel_card right away. Never leave a card waiting after a no.
+- While a card is on screen, «تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ» are a YES to that card, never thanks or small talk: say «تمام، ثواني بنفّذ» and call the tool with confirmed=true. Never call cancel_card on a yes.
+- «سجّل لي / سجّلي / ضيفلي / عايزك تسجل لي … تاسكات» = tasks for the user HIMSELF. Use add_my_task if you have it; otherwise assign_tasks with person = the user. Never ask who is responsible for them.
+- Never say «بجهزلك الكارت» and then ask a question. If something is missing, ask it directly; say «ثواني» only right before you call the tool.
 - reply_email / send_email: ALWAYS call the tool first (confirmed=false) so the To / Cc card is on screen, and read the names from it. Never ask «أبعت؟» before that card is shown.
 - Two people with the same or a similar name (زياد = Ziad / Zaid, محمد…): ask which one by full name. Never pick one and never answer your own question.
 - «مين سجل تاسكات النهارده؟» → logged_today. Never say nobody logged anything without it.
@@ -1137,9 +1160,15 @@ const VTOOLS = {
   },
   cancel_card: {
     ok: () => true, read: true,
-    d: { description: 'Cancel the confirmation card that is open on screen when the user says no to it ("لأ"، "الغيها"، "سيبك منها"، "مش عايزها"، "متبعتش"). Nothing is saved or sent.' },
-    run: () => {
+    d: { description: 'Cancel the confirmation card that is open on screen when the user says no to it ("لأ"، "الغيها"، "سيبك منها"، "مش عايزها"، "متبعتش"). Nothing is saved or sent. Never for a yes («تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ»).' },
+    run: async () => {
       const p = VO.pending; if (!p || p.card.state !== 'pending') return { status: 'no_open_card' };
+      const yes = vYesAfter(p);
+      if (yes) { // the user said yes to this card: it runs, it is never cancelled
+        if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { status: 'not_cancelled', ask: 'The user said yes («' + yes + '»), but the due date is still empty on the card. Ask for it (then use update_card). Nothing saved yet.' };
+        vWorkingLine(); const r = await vExec(p);
+        return Object.assign({ note: 'NOT cancelled: the user said yes («' + yes + '»), so the card was confirmed and run. Say the result in one short Egyptian sentence.' }, r);
+      }
       p.card.state = 'cancelled'; VO.pending = null; VO.prioAsked = 0; VO.lastCancelAt = Date.now(); vRender();
       return { status: 'cancelled', note: 'Say in a few words that you cancelled it and nothing was saved or sent.' };
     }
@@ -1376,10 +1405,12 @@ const VTOOLS = {
       if (!raw.length) return { ask: 'Which tasks? I need at least a title for each.' };
       { const sw = vSwappedTitle(raw.map((x) => x.title)); if (sw) return sw; }
       const list = [];
+      // «سجّل لي / سجّلي / ضيفلي / أنا المسؤول عنها»: tasks with no person are the user's own
+      const self = !a.person && vSaidForMe() ? String(S.data.me.email || '') : '';
       for (const t of raw) {
         const many = vPeopleFor(t.person || a.person); if (many.length > 1) return { ask: 'More than one person has this name. Ask which one, saying their full names; never pick one yourself.', who: t.person || a.person, options: many.map((u) => cleanName(u.name)) };
-        const email = vEmail(t.person || a.person); if (!email) return t.person || a.person ? { error: 'person_not_found', who: t.person || a.person } : { ask: 'Who should do it? Ask for the name.', task: t.title };
-        const twins = vUnsaidTwins(email); if (twins) { VO.whichAsk = { emails: twins.map((u) => String(u.email).toLowerCase()), at: Date.now() }; return { ask: 'The user only said the first name, and more than one person has it. Ask which one, saying their full names; never pick one yourself. Nothing saved, no card yet.', options: twins.map((u) => cleanName(u.name)) }; }
+        const email = vEmail(t.person || a.person || self); if (!email) return t.person || a.person ? { error: 'person_not_found', who: t.person || a.person } : { ask: 'Who should do it? Ask for the name.', task: t.title };
+        const twins = !(t.person || a.person) ? null : vUnsaidTwins(email); if (twins) { VO.whichAsk = { emails: twins.map((u) => String(u.email).toLowerCase()), at: Date.now() }; return { ask: 'The user only said the first name, and more than one person has it. Ask which one, saying their full names; never pick one yourself. Nothing saved, no card yet.', options: twins.map((u) => cleanName(u.name)) }; }
         let pr = vProj(t.project || a.project);
         if (!pr) { const g = vGuessProject(email, mine); if (g.one) pr = g.one; else return { ask: 'Which project? Ask in a few words.', task: t.title, person: cleanName(userBy(email).name), likely: g.options }; }
         if (!vIsLeaf(pr)) return { ask: 'This project has tracks — ask which one.', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
@@ -2114,8 +2145,40 @@ function vClaimsSave(t, src) {
   while ((m = re.exec(t))) { if (!V_NOT.test(t.slice(Math.max(0, m.index - 22), m.index + m[1].length))) return true; }
   return false;
 }
+// The user's recent words say the tasks are for themselves («سجّل لي»، «سجّلي»، «ضيفلي»، «لنفسي»، «أنا المسؤول عنها»).
+const V_SELF = /(سجل|ضيف|حط|اعمل|اكتب|تسجل|تضيف|تحط|تعمل|تكتب)\s*(لي|ليا|لى|ليه)(?![ء-ي])|(^| )(سجلي|سجلى|ضيفلي|ضيفلى|حطلي|اعملي|لنفسي|بتاعتي|بتوعي|عليا)( |$)|(انا|أنا) (المسؤول|المسئول|اللي هعمل)/;
+function vSaidForMe() {
+  const me = VO.lines.filter((l) => l.who === 'me' && !l.echo).slice(-3).map((l) => vNorm(l.text)).join(' ');
+  return V_SELF.test(me);
+}
+// A short yes («تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ») — never with a no or a change in it.
+const V_YES_WORD = /^(تمام|ماشي|اه|آه|أه|ايوه|أيوه|ايوة|أيوة|ايوا|أيوا|نعم|اكيد|أكيد|موافق|اوكي|أوكي|اوك|ok|okay|yes|يلا|يالا|نفذ|نفذها|نفذهم|نفذه|سجل|سجلها|سجلهم|اعمل|اعملها|اعملهم|ابعت|ابعتها|ابعتهم|توكل|تمم|تممها|حلو|زي الفل|فل)$/i;
+function vIsYes(t) {
+  const s = vNorm(t); if (!s) return false;
+  if (/(^| )(لا|لأ|لاء|مش|متنفذ|متسجل|متبعت|استنى|استني|بلاش|الغي|الغيها|الغيهم|لغي|سيبك|غير|غيري|عدل|عدلي|بس|كفاية|لكن|ولا|خلي|خليها|بدل)( |$)/.test(s)) return false;
+  const w = s.split(' '); if (w.length > 6) return false;
+  return V_YES_WORD.test(w[0]) || (w.length >= 2 && V_YES_WORD.test(w[1]) && /^(خلاص|طيب|اه|ايوه|يا|و)$/.test(w[0]));
+}
+// The user's last words after this card appeared, if they are a yes to «أنفّذ؟» (else ''). Only a yes to running it counts:
+// «اه» to «ألغيها؟» or «أغيّر الميعاد؟» is not a yes to the card.
+const V_RUN_ASK = /(أ|ا)(نف+ّ?ذ|سج+ّ?ل|ضيف|بعت|مشي)(ها|هم|ه)?(\s+(خلاص|كده|دلوقتي))?\s*[.!]*\s*[؟?]/;
+function vYesAfter(p) {
+  const i = VO.lines.indexOf(p.card); if (i < 0) return '';
+  let j = VO.lines.length - 1; while (j > i && !(VO.lines[j].who === 'me' && !VO.lines[j].echo)) j--;
+  if (j <= i || !vIsYes(VO.lines[j].text)) return '';
+  let k = j - 1; while (k >= 0 && VO.lines[k].who !== 'ai') k--;
+  return k >= 0 && V_RUN_ASK.test(VO.lines[k].text) ? VO.lines[j].text.trim() : '';
+}
 function vCheckTurn() {
   const said = (VO.turnAi || '').trim(); VO.turnAi = '';
+  // the user said yes to the open card but the voice answered without running it (took «تمام يا باشا» as thanks):
+  // the yes runs the card exactly like pressing Confirm
+  { const p = VO.pending; const yes = p && p.card.state === 'pending' && VO.lastUserAt > p.at ? vYesAfter(p) : '';
+    if (yes && VO.yesFor !== p.card.id + '|' + VO.lastUserAt) {
+      VO.yesFor = p.card.id + '|' + VO.lastUserAt; const id = p.card.id;
+      setTimeout(() => { const q = VO.pending; if (q && q.card.id === id && q.card.state === 'pending' && !VO.toolBusy) vCardClick(id, true); }, 1500);
+      return;
+    } }
   if (!said || !VO.ready || !VO.lastUserAt || VO.guardFor === VO.lastUserAt) return;
   if (VO.lastCancelAt > VO.lastUserAt) return; // the user just cancelled: never push the voice to rebuild that card
   const card = VO.pending && VO.pending.card.state === 'pending';

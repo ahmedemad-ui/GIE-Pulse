@@ -594,7 +594,7 @@ body.mode-extra .band .ecg{opacity:.5}
 .vwave{display:block;width:100%;height:74px;flex:none}
 .vlog{flex:1;overflow:auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;scrollbar-color:#2C3A37 transparent}
 .vl{max-width:92%;font:400 15px/1.6 var(--ar);white-space:pre-wrap;word-break:break-word}
-.vl.ai{color:#EEF1E9;align-self:flex-start}
+.vl.ai{color:#EEF1E9;align-self:stretch;max-width:none}
 .vl.me{align-self:flex-end;background:rgba(201,242,106,.09);border:1px solid rgba(201,242,106,.18);color:#DDE8C7;font-size:14px;padding:7px 12px;border-radius:14px 14px 4px 14px}
 .vhints{display:flex;flex-direction:column;gap:10px;color:#93A19C;font-size:13px;line-height:1.55;margin-top:auto}
 .vhints p{margin:0}.vhints .ar{font-family:var(--ar)}
