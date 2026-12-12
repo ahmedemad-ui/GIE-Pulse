@@ -77,7 +77,7 @@ function renderProject() {
   const marsadStrip = mp ? `
     <div class="card float proj-marsad" style="padding:16px 20px">
       <div class="proj-marsad-stats">
-        ${[['Teams', mp.teams], ['People', mp.people || '—'], ['Girls', mp.girlsPct != null ? mp.girlsPct + '%' : '—'], ['Pending', mp.pending || 0]].map(([l, v]) => `<div class="proj-stat"><div class="mono" style="font-size:24px;font-weight:700">${esc(v)}</div><div style="font-size:12.5px;color:var(--ink-2)">${l}</div></div>`).join('')}
+        ${[[marsadPaidBased(mp) ? 'Paid teams' : 'Teams', mp.teams], ['People', mp.people || '—'], ['Girls', mp.girlsPct != null ? mp.girlsPct + '%' : '—'], [marsadPaidBased(mp) ? 'Not paid yet' : 'Pending', mp.pending || 0]].map(([l, v]) => `<div class="proj-stat"><div class="mono" style="font-size:24px;font-weight:700">${esc(v)}</div><div style="font-size:12.5px;color:var(--ink-2)">${l}</div></div>`).join('')}
       </div>
       <div class="proj-marsad-cta">
         <div><b>Kits, filtration &amp; full details</b><span class="muted" style="display:block;font-size:12px">Open or download MARSAD</span></div>
@@ -334,7 +334,7 @@ function renderDepartment() {
     ${longCard}
     <div class="grid g4">
       <div class="card float ${tone(avg)}"><span class="label">Average load · ${S.dashGroup === 'pm' ? 'managers' : S.dashGroup === 'co' ? 'coordinators' : 'everyone'}</span><div class="big tone-t" style="margin-top:8px">${avg}%</div><div style="font-size:13px;color:var(--ink-2)">${avgH} h per person of ${wk ? cap : cap * 4} h</div></div>
-      <div class="card float"><span class="label">Over capacity</span><div class="big" style="margin-top:8px;color:var(--over-t)">${over}<span style="font-size:18px;color:var(--ink-2)"> / ${shown.length}</span></div><div style="font-size:13px;color:var(--ink-2)">people above their hours</div></div>
+      <div class="card float"><span class="label">Over capacity</span><div class="big" style="margin-top:8px${over ? ';color:var(--over-t)' : ''}">${over}<span style="font-size:18px;color:var(--ink-2)"> / ${shown.length}</span></div><div style="font-size:13px;color:var(--ink-2)">people above their hours</div></div>
       ${head ? `<div class="card float"><span class="label">Took longer than planned</span><div class="big" style="margin-top:8px">${S.dash.longerShare || 0}%</div><div style="font-size:13px;color:var(--ink-2)">of finished tasks · 4 weeks</div></div>` : ''}
       <div class="card float"><span class="label">Meetings</span><div class="big" style="margin-top:8px">${meet} h</div><div style="font-size:13px;color:var(--ink-2)">${wk ? 'this week' : 'last 4 weeks'} · Google Calendar</div></div>
     </div>
@@ -404,8 +404,12 @@ function marsadForProject(pr) {
   if (!nm) return null;
   return list.find((m) => !m.error && (m.name.toLowerCase().includes(nm) || nm.includes(m.name.toLowerCase().replace(/s$/, '')))) || null;
 }
+// Robotics competitions count a team once it has paid (as MARSAD does); idea competitions count every registration.
+function marsadPaidBased(p) { return /^(seaperch|minesweepers|metal-monsters)/i.test(String(p.id || '')) || /seaperch|minesweeper|metal monster/i.test(String(p.name || '')); }
 function renderNumbers() {
-  $('#titlebar').innerHTML = `<div><p>Live overview from MARSAD · main competitions</p><h1>Dashboard &amp; numbers</h1></div>
+  const upd = S.marsad && S.marsad.updated ? new Date(S.marsad.updated) : null;
+  const updTxt = upd && !isNaN(upd) ? ' · updated ' + upd.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  $('#titlebar').innerHTML = `<div><p>Live overview from MARSAD · main competitions${updTxt}</p><h1>Dashboard &amp; numbers</h1></div>
     <div class="row" style="gap:8px"><button class="btn ghostlight" type="button" id="numRefresh">Refresh</button><button class="btn light" type="button" id="numMore">Open more numbers ↗</button></div>`;
   $('#numRefresh').onclick = () => { S.marsad = null; loadMarsad(true); };
   $('#numMore').onclick = openMarsadApp;
@@ -432,11 +436,11 @@ function renderNumbers() {
       if (p.error) return `<article class="card lift num-card"><div class="between"><b>${esc(p.name)}</b><span class="pill">Paused</span></div><p class="muted" style="margin:8px 0 0;font-size:12.5px">Data unavailable right now.</p></article>`;
       return `<article class="card lift num-card">
         <div class="between"><b style="font-size:16px">${esc(p.name)}</b><span class="pill" style="background:var(--calm-bg);color:var(--calm-t)">Open</span></div>
-        <div class="row" style="align-items:baseline;gap:10px;margin:12px 0 8px"><span class="mono" style="font-size:32px;font-weight:800">${p.teams}</span><span class="muted" style="font-size:13px">registered${p.weekNew ? ` · <b style="color:var(--calm-t)">+${p.weekNew}</b> this week` : ''}</span></div>
+        <div class="row" style="align-items:baseline;gap:10px;margin:12px 0 8px"><span class="mono" style="font-size:32px;font-weight:800">${p.teams}</span><span class="muted" style="font-size:13px">${marsadPaidBased(p) ? 'paid teams' : 'registered'}${p.weekNew ? ` · <b style="color:var(--calm-t)">+${p.weekNew}</b> this week` : ''}</span></div>
         <div class="num-stats">
           <div><span>Girls</span><b>${p.girlsPct == null ? '—' : p.girlsPct + '%'}</b></div>
           <div><span>People</span><b>${p.people || '—'}</b></div>
-          <div><span>Pending</span><b>${p.pending || 0}</b></div>
+          <div><span>${marsadPaidBased(p) ? 'Not paid yet' : 'Pending'}</span><b>${p.pending || 0}</b></div>
         </div>
       </article>`;
     }).join('')}</div>

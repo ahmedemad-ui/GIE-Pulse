@@ -135,7 +135,7 @@ function offlineBar() {
   let b = $('#offBar');
   const off = S.offline; // only a real failed call counts (Android's navigator.onLine is not reliable)
   if (!off) { if (b) b.remove(); return; }
-  if (!b) { b = document.createElement('div'); b.id = 'offBar'; b.className = 'offbar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+  if (!b) { b = document.createElement('div'); b.id = 'offBar'; b.className = 'offbar'; b.setAttribute('role', 'status'); document.body.prepend(b); } // first in the page, so on a phone it sits above the top bar instead of over it
   const at = S.data && S.data._savedAt ? new Date(S.data._savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
   const why = S.offWhy || 'nonet';
   const T = {

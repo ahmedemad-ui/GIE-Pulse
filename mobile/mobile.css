@@ -91,3 +91,12 @@ body:has(#mSplash) .pulse-dock,body:has(#mSplash) .vnudge,body:has(#mSplash) .vd
   .vnudge{left:10px;right:10px;max-width:none;bottom:calc(80px + env(safe-area-inset-bottom))}
   .vdock{left:8px;right:8px;width:auto;max-width:none;bottom:calc(80px + env(safe-area-inset-bottom));height:min(72vh,580px)}
 }
+/* Phone: the sign-in / no-internet notice sits at the top of the page, above the top bar, instead of covering it */
+@media (max-width:760px){
+  .offbar{position:relative;top:auto;left:auto;transform:none;width:100%;border-radius:0;justify-content:flex-start;gap:4px 10px;padding:calc(8px + env(safe-area-inset-top)) 14px 9px;font-size:12px;line-height:1.35;box-shadow:none}
+  .offbar>span{flex:1 1 100%}
+  .offbar .offerr{display:none}
+  body:has(#offBar) .band{padding-top:0}
+}
+/* the top band never slides sideways (its moving heartbeat line is wider than the screen) */
+html.mobile .band{overflow:clip}
