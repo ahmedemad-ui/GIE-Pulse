@@ -465,3 +465,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
   - `vCheckTurn` (runs at the end of each spoken answer): if the voice claims a save (اتسجلت / اتنفذت / سجلتهالك…) and no save finished since the user's last message, the screen shows «لسه ما اتسجلش حاجة، ثواني» and the voice is told to say it's not saved and call the tool. If it asks for a yes («أنفّذها؟») with no card on screen, it is told to call the tool so the card shows. Once per user message.
   - Prompt, task step 5: call the tool first, never pick the priority, ask «أنفّذها خلاص؟» only when the card is on screen.
 - **Not touched:** sign-in (`mobile/bridge.js`, `web/build-web.js`, `backend/WebSession.gs`), backend, Gemini settings. Web/PWA only, no version bump.
+
+## 12 Dec — Pulse Voice: the due weekday the user says wins (voice.js only)
+- Found live: «والتسليم يوم الأحد» on Sat 12 Dec gave due 2026-12-14 (Monday). The prompt's example line anchored "الأحد الجاي" to 14 Dec, which is a Monday in 2026.
+- Prompt: the example no longer carries a date; due day name and date both come from the calendar list in the prompt.
+- App guard `vFixDueDow` (run in vRun for add_my_task / assign_tasks, after vDropInventedPrio): when the user's newest line (last 10 min) names exactly one weekday right after a deadline word (تسليم/ديدلاين/deadline/due), and the voice's due is 1–3 days off that weekday, the due moves to the next date on that weekday (today counts). Other dates are left alone.
+- Not touched: sign-in (WebSession.gs, build-web.js, bridge.js), Gemini model/VAD/audio, backend. No version bump (web only).

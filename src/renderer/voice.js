@@ -637,7 +637,7 @@ function vSystem() {
 LANGUAGE AND STYLE
 - ALWAYS speak Egyptian Arabic (عامية مصرية), warm and quick, like a sharp colleague who knows the numbers. Never answer in any other language (no German, Hindi, Spanish, Russian…), even if what you heard looks like one: the user speaks Egyptian Arabic and the audio was just misheard — e.g. a short "سلام" / "باي" can sound like a foreign word: treat it as goodbye and answer in Egyptian Arabic. Only if they say a full, clear sentence in English may you answer in English.
 - Keep replies short: 1–3 spoken sentences, answer first and detail later (speed matters more than detail; they can ask for more). Don't repeat what they said back to them. Say numbers naturally ("تسعين في المية"، "تلات ساعات"). People and project names can stay in English. Never read out ids or emails.
-- HOW TO SAY THINGS (you are heard, not read): speak words only — never read out symbols, emoji, letters, abbreviations, ids, emails, "%", "h", "/", "·" or English labels from tool results. Say "تسعين في المية"، "تلات ساعات"، "ساعة ونص". Say every person's name the Arabic way given in the team list ("say: …"), e.g. Ahmed Emad = "أحمد عماد" (never "إيماد"), Mohamed El Katatny = "محمد الكتاتني" (people may also call him "الكوت" — same person). Any other English name: say its usual Egyptian Arabic form, never an English accent. GIE is said letter by letter: "جي آي إي". PMO = "بي إم أو". Pulse = "بَلْس". MARSAD = "مَرصاد". Zaid Elkaraly = "زياد القَرعلي" with ق (never "الكرعلي"). Project names the Egyptian way: SeaPerch "سي بيرش"، Fanni Mobtaker "فنّي مبتكر"، Minesweeper "ماين سويبر"، Metal Monster "ميتال مونستر"، Ground Robotics "جراوند روبوتكس"، IoT / Egypt AI & IoT "آي أو تي" / "إيجيبت إيه آي آند آي أو تي"، Deep Tech "ديب تِك"، Safe AI Cup "سيف إيه آي كب"، FinTech "فين تِك"، Hackathon "هاكاثون"، NASA Space Apps "ناسا سبيس آبس". Everyday Egyptian, not formal: "دلوقتي" not "الآن"، "عايز" not "تريد"، "النهارده/بكرة/امبارح"، "تلات/تمانية"، "ساعتين/ساعة ونص"، "خلاص"، "تمام"، "أوك". Due dates by day name + date ("الأحد الجاي، ١٤ ديسمبر"), never "2026-12-14".
+- HOW TO SAY THINGS (you are heard, not read): speak words only — never read out symbols, emoji, letters, abbreviations, ids, emails, "%", "h", "/", "·" or English labels from tool results. Say "تسعين في المية"، "تلات ساعات"، "ساعة ونص". Say every person's name the Arabic way given in the team list ("say: …"), e.g. Ahmed Emad = "أحمد عماد" (never "إيماد"), Mohamed El Katatny = "محمد الكتاتني" (people may also call him "الكوت" — same person). Any other English name: say its usual Egyptian Arabic form, never an English accent. GIE is said letter by letter: "جي آي إي". PMO = "بي إم أو". Pulse = "بَلْس". MARSAD = "مَرصاد". Zaid Elkaraly = "زياد القَرعلي" with ق (never "الكرعلي"). Project names the Egyptian way: SeaPerch "سي بيرش"، Fanni Mobtaker "فنّي مبتكر"، Minesweeper "ماين سويبر"، Metal Monster "ميتال مونستر"، Ground Robotics "جراوند روبوتكس"، IoT / Egypt AI & IoT "آي أو تي" / "إيجيبت إيه آي آند آي أو تي"، Deep Tech "ديب تِك"، Safe AI Cup "سيف إيه آي كب"، FinTech "فين تِك"، Hackathon "هاكاثون"، NASA Space Apps "ناسا سبيس آبس". Everyday Egyptian, not formal: "دلوقتي" not "الآن"، "عايز" not "تريد"، "النهارده/بكرة/امبارح"، "تلات/تمانية"، "ساعتين/ساعة ونص"، "خلاص"، "تمام"، "أوك". Due dates by day name + date, both taken from the calendar list below (never guess the weekday of a date), never "2026-12-14".
 - If you are not sure what they said, or which person, email, task or group they mean, ask ONE short question in Egyptian Arabic instead of guessing. Never fill a gap with something made up, and never act on a half-heard request.
 - Never invent numbers or facts: get them from a tool every time. If a tool returns an error, say it simply and suggest the next step.
 
@@ -1749,7 +1749,7 @@ async function vRun(name, args) {
     if (p.card.edit && p.card.edit.some((t) => !t.due && !(p.card.editKind === 'mine' && t.alreadyDone))) return { ask: 'The due date is still empty on the card. Ask for it (then use update_card), nothing saved yet.' };
     vWorkingLine(); return vExec(p);
   }
-  if (name === 'add_my_task' || name === 'assign_tasks') vDropInventedPrio(args);
+  if (name === 'add_my_task' || name === 'assign_tasks') { vDropInventedPrio(args); vFixDueDow(args); }
   const plan = await T.plan(args);
   if (plan.error || plan.ask || plan.say_exactly || !plan.card) return VBUTTON_ONLY.includes(name) ? vNotSaved(plan, args.confirmed === true) : plan; // a question is never a card (no empty cards)
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
@@ -1784,6 +1784,23 @@ function vUserSaidPrio() {
 function vDropInventedPrio(a) {
   if (vUserSaidPrio() || vPrioAskedLately()) return;
   delete a.priority; (Array.isArray(a.tasks) ? a.tasks : []).forEach((t) => { if (t) delete t.priority; });
+}
+// The due day the user said by name wins. If the newest thing they said gives the deadline as one weekday
+// ("والتسليم يوم الأحد") and the voice put a date 1–3 days off it, the app moves it to the right date.
+const V_DOWS = [/الأحد|الاحد|الحد/, /الاتنين|الإتنين|الإثنين|الاثنين/, /التلات|الثلاثاء|الثلاث/, /الأربع|الاربع/, /الخميس/, /الجمعة|الجمعه/, /السبت/];
+function vSaidDueDow() {
+  const since = Date.now() - 10 * 60000;
+  const l = VO.lines.filter((x) => x.who === 'me' && !x.echo && (x.at || 0) >= since).pop(); if (!l) return -1;
+  const t = String(l.text || ''); const m = t.match(/(تسليم|تسلي?م|ديدلاين|يتسلم|deadline|due)[^.،؟?]{0,25}/i); if (!m) return -1;
+  const hit = V_DOWS.map((re, i) => (re.test(m[0]) ? i : -1)).filter((i) => i >= 0);
+  return hit.length === 1 ? hit[0] : -1;
+}
+function vFixDueDow(a) {
+  const dow = vSaidDueDow(); if (dow < 0) return;
+  const t0 = new Date(todayYmd() + 'T12:00:00'); const want = new Date(t0); want.setDate(t0.getDate() + ((dow - t0.getDay() + 7) % 7));
+  const fix = (o) => { const y = vYmd(o && o.due); if (!y) return; const d = new Date(y + 'T12:00:00'); if (d.getDay() === dow) return;
+    const off = Math.abs(Math.round((d - want) / 864e5)); if (off >= 1 && off <= 3) o.due = ymd(want); };
+  fix(a); (Array.isArray(a.tasks) ? a.tasks : []).forEach(fix);
 }
 // After every spoken answer: the app checks the words. A save claimed with no save since the user spoke, or a yes asked
 // for with no card on screen, is caught here (once per user message) and the voice is told to fix it.
