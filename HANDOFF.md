@@ -492,3 +492,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 ## 12 Dec — Pulse Voice: no second card after Confirm is pressed
 - Live test: after pressing Confirm on a 5-task card, the voice called `assign_tasks` again with confirmed=true while it was saving; the app built a second, identical pending card and told the voice "nothing was saved" (a yes on it would have made duplicates).
 - `vExec` keeps `VO.lastExec`; `vRun` now answers `saving_now` / `done` (no new card) when the same card (`vSameCard`, same titles) is being saved or was saved in the last 90 s.
+
+## 12 Dec — Pulse Voice: ask which Ziad (or Mohamed) when only the first name was said
+- Live test: «سجل لزياد تاسك…» built a card for Zaid Elkaraly without asking, though the prompt says to ask. The model turned the bare first name into one full name, so `vPeopleFor` saw an exact match.
+- New `vUnsaidTwins(email)` in voice.js: if more than one teammate shares the assignee's first name and the user's own words (last 10 min, since the last saved card) never said the surname or a nickname prefix (e.g. «الكوت»), `assign_tasks` returns an ask with the full names; no card. Arabic prefixes ل/لل/و/ب are stripped. Once the user answers that question, the pick is accepted (`VO.whichAsk`).
+- Only assign_tasks changed. Sign-in files untouched.

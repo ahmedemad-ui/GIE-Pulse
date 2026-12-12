@@ -809,6 +809,36 @@ function vPeopleFor(x) {
   if (k2 && hit.length > 1) { const narrow = hit.filter((v) => vSkel(nm(v).split(' ').slice(1).join(' ')).startsWith(k2.slice(0, 2))); if (narrow.length) hit = narrow; }
   return hit;
 }
+// The model may turn a bare "زياد" into one full name. If the user's own words never named which one
+// (surname, nickname, or an answer to the "which one?" question), return everyone with that first name.
+function vUnsaidTwins(email) {
+  const e = String(email || '').toLowerCase(); if (!e || (S.data.me && e === String(S.data.me.email).toLowerCase())) return null;
+  const us = (S.data.users || []).filter((u) => !/\.demo@/.test(String(u.email))); const nm = (u) => cleanName(u.name).toLowerCase();
+  const me = us.find((u) => String(u.email).toLowerCase() === e); if (!me) return null;
+  const parts = nm(me).split(' '); const k1 = vSkel(parts[0]); const sur = vSkel(parts.slice(1).join(' '));
+  if (!k1 || !sur) return null;
+  const same = us.filter((u) => vSkel(nm(u).split(' ')[0]) === k1); if (same.length < 2) return null;
+  const since = Math.max(Date.now() - 10 * 60000, (VO.lastExec && VO.lastExec.at) || 0);
+  const mine = (Array.isArray(VO.lines) ? VO.lines : []).filter((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since);
+  const W = vAskedWhich(e, mine);
+  if (W) return null;
+  const words = mine.map((l) => String(l.text || '')).join(' ').split(/[\s،,.؟?!:]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    for (let n = 1; n <= 3 && i + n <= words.length; n++) {
+      const w = words.slice(i, i + n).join(' ');
+      for (const k of [vSkel(w), vSkel(w.replace(/^(?:ول|لل|ل|و|ب)(?=[\u0600-\u06FF]{3})/, ''))]) {
+        if (k && (k === sur || (k.length >= 3 && sur.startsWith(k)))) return null;
+      }
+    }
+    if (words[i].toLowerCase() === e.split('@')[0]) return null;
+  }
+  return [me].concat(same.filter((u) => u !== me));
+}
+// the user already answered our "which one?" for this person
+function vAskedWhich(email, mine) {
+  const w = VO.whichAsk; if (!w || !w.emails.includes(email) || Date.now() - w.at > 10 * 60000) return false;
+  return mine.some((l) => (l.at || 0) > w.at);
+}
 function vEmail(x) {
   const q = String(x || '').trim().toLowerCase(); if (!q) return '';
   if (q === 'me' || q === 'myself' || q === 'انا' || q === 'أنا') return S.data.me.email;
@@ -1203,6 +1233,7 @@ const VTOOLS = {
       for (const t of raw) {
         const many = vPeopleFor(t.person || a.person); if (many.length > 1) return { ask: 'More than one person has this name. Ask which one, saying their full names; never pick one yourself.', who: t.person || a.person, options: many.map((u) => cleanName(u.name)) };
         const email = vEmail(t.person || a.person); if (!email) return t.person || a.person ? { error: 'person_not_found', who: t.person || a.person } : { ask: 'Who should do it? Ask for the name.', task: t.title };
+        const twins = vUnsaidTwins(email); if (twins) { VO.whichAsk = { emails: twins.map((u) => String(u.email).toLowerCase()), at: Date.now() }; return { ask: 'The user only said the first name, and more than one person has it. Ask which one, saying their full names; never pick one yourself. Nothing saved, no card yet.', options: twins.map((u) => cleanName(u.name)) }; }
         let pr = vProj(t.project || a.project);
         if (!pr) { const g = vGuessProject(email, mine); if (g.one) pr = g.one; else return { ask: 'Which project? Ask in a few words.', task: t.title, person: cleanName(userBy(email).name), likely: g.options }; }
         if (!vIsLeaf(pr)) return { ask: 'This project has tracks — ask which one.', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
