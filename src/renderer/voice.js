@@ -1826,9 +1826,11 @@ function vDropInventedPrio(a) {
 // ("والتسليم يوم الأحد") and the voice put a date 1–3 days off it, the app moves it to the right date.
 const V_DOWS = [/الأحد|الاحد|الحد/, /الاتنين|الإتنين|الإثنين|الاثنين/, /التلات|الثلاثاء|الثلاث/, /الأربع|الاربع/, /الخميس/, /الجمعة|الجمعه/, /السبت/];
 function vSaidDueDow() {
-  const since = Date.now() - 10 * 60000;
-  const l = VO.lines.filter((x) => x.who === 'me' && !x.echo && (x.at || 0) >= since).pop(); if (!l) return -1;
-  const t = String(l.text || ''); const m = t.match(/(تسليم|تسلي?م|ديدلاين|يتسلم|deadline|due)[^.،؟?]{0,25}/i); if (!m) return -1;
+  // the newest thing the user said about the due day — a later short answer (e.g. «أبو السعود») does not erase it
+  const since = Math.max(Date.now() - 10 * 60000, (VO.lastExec && VO.lastExec.at) || 0);
+  const re = /(تسليم|تسلي?م|ديدلاين|يتسلم|deadline|due)[^.،؟?]{0,25}/i;
+  const l = VO.lines.filter((x) => x.who === 'me' && !x.echo && (x.at || 0) >= since && re.test(String(x.text || ''))).pop(); if (!l) return -1;
+  const m = String(l.text || '').match(re); if (!m) return -1;
   const hit = V_DOWS.map((re, i) => (re.test(m[0]) ? i : -1)).filter((i) => i >= 0);
   return hit.length === 1 ? hit[0] : -1;
 }

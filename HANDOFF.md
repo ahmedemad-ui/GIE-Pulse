@@ -497,3 +497,7 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Live test: «سجل لزياد تاسك…» built a card for Zaid Elkaraly without asking, though the prompt says to ask. The model turned the bare first name into one full name, so `vPeopleFor` saw an exact match.
 - New `vUnsaidTwins(email)` in voice.js: if more than one teammate shares the assignee's first name and the user's own words (last 10 min, since the last saved card) never said the surname or a nickname prefix (e.g. «الكوت»), `assign_tasks` returns an ask with the full names; no card. Arabic prefixes ل/لل/و/ب are stripped. Once the user answers that question, the pick is accepted (`VO.whichAsk`).
 - Only assign_tasks changed. Sign-in files untouched.
+
+## 12 Dec — Pulse Voice: due weekday survives a follow-up answer
+- Live test: «…التسليم الأحد» then the answer «أبو السعود» → card due Mon 14 while Pulse said Sunday. `vSaidDueDow` only read the newest user line, so the short answer hid the day.
+- Now it takes the newest user line since the last saved card (max 10 min) that mentions the due (تسليم/ديدلاين/due). Only voice.js changed.
