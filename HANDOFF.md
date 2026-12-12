@@ -483,3 +483,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - `vDropGuessedActual` (voice.js, runs after `vFixDone` for `add_my_task`): for a finished task (already_done, or dated before today), when the user said no hours since the last card and the app did not ask about hours, the voice's hours / actual_hours / size are dropped, so the app asks «خدت معاك كام ساعة فعلاً؟».
 - Prompt: «ثواني بنفّذ» only when a card is on screen and the user said yes; while preparing a card, «ثواني» only (it was saying «بنفّذ» before any card existed).
 - Not touched: sign-in files (bridge.js, build-web.js, WebSession.gs), backend, voice model/audio. No version bump.
+
+## 12 Dec — Pulse Voice: clean leaked tokens and mixed digits out of task titles
+- Live test (5 tasks for 3 people): the voice model put its own control tokens and thinking into a title («تجربة<ctrl95>…<ctrl94>thought ٢٤») and mixed digits («٢2»).
+- `vCleanTitle` (voice.js, used by `vFixTitles` and `update_card`): strips `<ctrlNN>` / thought tags and, when they cut the title, takes the title from the user's own words in the last 15 minutes (first word + the same number); if a title has Arabic digits, Latin digits in it become Arabic too.
+- Sign-in code (WebSession.gs, build-web.js, bridge.js) not touched.

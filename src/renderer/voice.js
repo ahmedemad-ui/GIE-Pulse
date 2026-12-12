@@ -935,7 +935,7 @@ const VTOOLS = {
       const L = p.card.edit; let t = L.length === 1 ? L[0] : null;
       if (!t && a.task) { const n = Number(a.task); t = n >= 1 && n <= L.length ? L[n - 1] : L.find((x) => String(x.title).toLowerCase().includes(String(a.task).toLowerCase())); }
       if (!t) return { ask: 'Which task on the card?', tasks: L.map((x, i) => (i + 1) + '. ' + x.title) };
-      if (a.title && String(a.title).trim()) t.title = vFixDigits(String(a.title).trim()).slice(0, 200);
+      if (a.title && String(a.title).trim()) t.title = vCleanTitle(String(a.title).trim()).slice(0, 200);
       if (vYmd(a.due)) t.due = vYmd(a.due);
       if (vYmd(a.date)) t.taskDate = vYmd(a.date);
       if (Number(a.hours) > 0) { const h = Math.round(Number(a.hours) * 4) / 4; if (p.card.editKind === 'mine' && t.alreadyDone) t.actualHours = h; else { t.hours = h; t.size = sizeFor(h); } }
@@ -1848,9 +1848,37 @@ function vFixDigits(s) {
     return String(cp - z);
   });
 }
+// The voice model sometimes leaks its own control tokens and thinking into a title ("تجربة<ctrl95>وعدلت …<ctrl94>thought ٢٤")
+// or mixes two kinds of digits ("٢2"). Clean that up; when a leak cut the title, take the user's own words for it.
+const V_LEAK = /<\/?(ctrl\d+|thought|thinking|think)>/i;
+const V_DIGIT_SET = ['0٠۰', '1١۱', '2٢۲', '3٣۳', '4٤۴', '5٥۵', '6٦۶', '7٧۷', '8٨۸', '9٩۹'];
+function vTitleFromUser(first, digits) {
+  if (!first) return '';
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const num = digits ? '(?<!\\p{Nd})' + String(digits).split('').map((d) => '[' + V_DIGIT_SET[Number(d)] + ']').join('') + '(?!\\p{Nd})' : '';
+  const re = new RegExp(esc(first) + (num ? '[^،,.؟?\\n]{0,40}?' + num : '[^،,.؟?\\n]{0,40}'), 'u');
+  const since = Date.now() - 15 * 60000;
+  const mine = (typeof VO !== 'undefined' && Array.isArray(VO.lines) ? VO.lines : []).filter((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since).reverse();
+  for (const l of mine) { const m = String(l.text || '').match(re); if (m) return m[0].trim(); }
+  return '';
+}
+function vCleanTitle(raw) {
+  let s = String(raw == null ? '' : raw);
+  if (V_LEAK.test(s)) {
+    const parts = s.split(/<\/?(?:ctrl\d+|thought|thinking|think)>/i);
+    const head = parts[0].trim(); const tail = parts[parts.length - 1].replace(/^\s*(thought|thinking|think)\b\s*/i, '').trim();
+    const tailDigits = (vFixDigits(tail).match(/[0-9\u0660-\u0669\u06F0-\u06F9]+\s*$/) || [''])[0].trim();
+    const ascii = tailDigits.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
+    s = vTitleFromUser(head.split(/\s+/)[0], ascii) || [head, tail].filter(Boolean).join(' ');
+  }
+  s = vFixDigits(s).replace(/\s+/g, ' ').trim();
+  // one kind of digit per title: if the title uses Arabic digits, Latin ones that slipped in become Arabic too
+  if (/[\u0660-\u0669]/.test(s)) s = s.replace(/[0-9]/g, (d) => String.fromCharCode(0x660 + Number(d)));
+  return s;
+}
 function vFixTitles(a) {
-  if (a.title) a.title = vFixDigits(a.title);
-  (Array.isArray(a.tasks) ? a.tasks : []).forEach((t) => { if (t && t.title) t.title = vFixDigits(t.title); });
+  if (a.title) a.title = vCleanTitle(a.title);
+  (Array.isArray(a.tasks) ? a.tasks : []).forEach((t) => { if (t && t.title) t.title = vCleanTitle(t.title); });
 }
 // After every spoken answer: the app checks the words. A save claimed with no save since the user spoke, or a yes asked
 // for with no card on screen, is caught here (once per user message) and the voice is told to fix it.
