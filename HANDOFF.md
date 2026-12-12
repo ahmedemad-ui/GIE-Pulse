@@ -507,3 +507,7 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Fix (voice.js only): V_NOT accepts filler words (أي/حاجة/حد/تاسك…) between the negation and the verb; window widened to 22 chars; `VO.lastCancelAt` is set on both cancel paths (cancel tool + Cancel button) and vCheckTurn skips the guard when the user's last action was a cancel.
 - Unit-checked: real claims («اتسجلوا يا ريس», «التاسك اتسجلت لزياد») still caught; negated lines not.
 - Sign-in code untouched (WebSession.gs, build-web.js, bridge.js).
+
+## 12 Dec — Pulse Voice: unread newsletters no longer called "important mail"
+- Bug: «إيه أهم الإيميلات النهارده؟» with nothing Gmail-important fell back to plain unread, still titled "Important mail", so a marketing mail (Apollo) was read out as important.
+- Fix (voice.js read_mail tool only): the fallback also drops Updates/Forums categories, is titled "Unread mail", and returns a note telling the model not to call them important.
