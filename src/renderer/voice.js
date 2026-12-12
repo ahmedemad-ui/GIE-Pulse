@@ -317,7 +317,8 @@ function vMicOn() {
     // Noise gate: only real speech goes to Gemini. The floor learns the room (fans, a hall full of people);
     // while Pulse is talking the bar is much higher, so its own voice from the speaker or the audience doesn't
     // cut it off — a clear voice near the mic still interrupts. Below the bar, silence is sent (keeps timing).
-    // The last ~0.75 s is kept and sent when the gate opens, so a soft first word (before the voice gets loud) is never clipped.
+    // The last ~1/3 s is kept and sent when the gate opens, so a soft first word is never clipped. Keep it at 15 chunks:
+    // 36 (~0.75 s) made Gemini hear his Arabic as "another language" on the iPhone (12 Dec), since the burst carried more noise and echo before the words.
     let gateOpen = false, hot = 0, lastLoud = 0; const ring = []; VO.floor = VO.floor || 0.004;
     proc.onaudioprocess = (e) => {
       const inp = e.inputBuffer.getChannelData(0);
@@ -351,7 +352,7 @@ function vMicOn() {
       if (lvl > bar) { hot++; lastLoud = now; } else { hot = 0; if (gateOpen && lvl > bar * 0.7) lastLoud = now; }
       if (!gateOpen && hot >= 3) { gateOpen = true; ring.forEach((c) => vMicOut(c)); ring.length = 0; }
       if (gateOpen && now - lastLoud > 550) gateOpen = false;
-      if (gateOpen) { vMicOut(pcm); VO.pendVoice = VO.pendVoice || !VO.ready; } else { ring.push(pcm); while (ring.length > 36) ring.shift(); vMicOut(new Int16Array(n)); }
+      if (gateOpen) { vMicOut(pcm); VO.pendVoice = VO.pendVoice || !VO.ready; } else { ring.push(pcm); while (ring.length > 15) ring.shift(); vMicOut(new Int16Array(n)); }
     };
     src.connect(proc);
     const silent = ctx.createGain(); silent.gain.value = 0; proc.connect(silent); silent.connect(ctx.destination);
