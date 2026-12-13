@@ -579,7 +579,7 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - 5 (own tasks then Zaid's in one talk): «عايزك تسجل لي تاسكات لزياد» was read as his own tasks («أحمد يسلّمها إمتى؟»). `vSaidForMe` now only reads lines since the last save and ignores «لي» when another person is named (`vNamesOther`); the prompt says the same. Priority, hours and title checks (`vUserSaidPrio`, `vHeardHours`, `vSwappedTitle`) look only at the request since the last save (`vBatchSince`), so the first batch no longer leaks into the second.
 - Not done: no version bump, no desktop release, no Drive. Audio/model/VAD settings and sign-in files untouched. The duplicate 2 tasks on Zaid Elkaraly from the real test are still in the data; Ahmed decides.
 
-## 13 Dec (2nd round) — Pulse Voice: project asked first + «سجّل لي» on every profile (branch `claude/pulse-voice-project-first`, not merged, not on web)
+## 13 Dec (2nd round) — Pulse Voice: project asked first + «سجّل لي» on every profile (branch `claude/pulse-voice-project-first`, merged to main 13 Dec on Ahmed's word, released in 0.9.38)
 - Ahmed's test after the 5 fixes went live: (1) with no project said, Pulse asked its own «أضيفهم وأحدد ميعادهم وأولويتهم؟» and then the project in odd words; (2) «عايزك تسجل لي ست تاسكات» was transcribed «ست تذاكر» and Pulse asked who is responsible.
 - Project first: the app already checked the project before due date and priority, but handed the model a free-form "Which project?" to word itself. Now both `assign_tasks` and `add_my_task` return a fixed `say_exactly` from new `vProjAsk()` («التاسك/التاسكات دي على أنهي مشروع؟ SeaPerch ولا IoT؟»). The prompt states the order (project → due → priority) and forbids asking those questions itself.
 - «سجّل لي»: prompt says a misheard word after the count (تذاكر / تكتات / حاجات) still means tasks, and with a count but no titles Pulse asks only «قولّي هما إيه؟», never who is responsible. `vNamesOther` is now `vOthersNamed`: only a name said for someone counts («لزياد القرعلي»، «للقرعلي»، «على زياد»، «عشان حجاج»), so «سجّلي تاسك أكلم زياد» stays his own. When the model leaves the person out of `assign_tasks` and he named exactly one teammate that way, that teammate is used; two (زياد alone) → ask which by full name. His own due question is «ميعاد التسليم إمتى؟» instead of «أحمد يسلّمها إمتى؟».
@@ -592,3 +592,11 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - «سجّلي / تسجّلي / عايزك تسجلي / تضيفلي / تحطلي / تكتبلي / سجليلي» now count as tasks for himself (`V_SELF` in voice.js). Before, «عايزك تسجلي» did not match, so Pulse asked who is responsible. Checked on 3 profiles with 14 «for me» wordings and 5 «for someone else» wordings (fake data harness): all right.
 - Spoken lines are no longer shown as text: every line he SAID shows only «🎙️ سمعتك», in every language (Ahmed's call: the caption mishears, Pulse works from the audio). A line he TYPED keeps its text (`typed` flag set in `vTyped`). `vLineHtml` only.
 - When Pulse says «بنفّذ» / «بسجّل», a small grey line under it says «⏳ التنفيذ بياخد من ٣٠ لـ ٥٠ ثانية، خليك معايا» (`.vl.ai.vwait` in styles.css). The 30–50 s is Ahmed's figure; a real save was not timed from here.
+
+## 0.9.38 released (13 Dec 2026, on Ahmed's word)
+- Contents: the 13 Dec Pulse Voice rounds (5 fixes from the Zaid test, project asked first, «سجّل لي / تسجلي» = his own tasks on every profile, spoken lines shown as «سمعتك», 30–50 s note under «بنفّذ»).
+- Data: the 40 open voice-test tasks Ahmed had created (28 on himself, 12 on Zaid Elkaraly) set to canceled_forever, reason "Voice test cleanup". Tasks made by anyone else untouched.
+- Builds: Release workflow → GIE-Pulse-downloads v0.9.38 (exe, dmg, apk); web via pages.yml.
+- Drive: builds go to "Apps - Developed by Ahmed Emad" → GIE Pulse on the GIE Drive (never the AFC drive). Ahmed's rule from 13 Dec: every uploaded file carries its upload date in the name (e.g. `GIE-Pulse-0.9.38-2026-12-13-Setup.exe`); older Pulse builds in that folder go to trash.
+- Not touched: sign-in files, backend, Gemini model/VAD/audio settings.
+
