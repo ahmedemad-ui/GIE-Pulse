@@ -600,3 +600,9 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Drive: builds go to "Apps - Developed by Ahmed Emad" → GIE Pulse on the GIE Drive (never the AFC drive). Ahmed's rule from 13 Dec: every uploaded file carries its upload date in the name (e.g. `GIE-Pulse-0.9.38-2026-12-13-Setup.exe`); older Pulse builds in that folder go to trash.
 - Not touched: sign-in files, backend, Gemini model/VAD/audio settings.
 
+
+## 13 Dec — Web: reload once when a new version takes over (branch `claude/pulse-web-auto-refresh`, not merged, not on web)
+- Why: Ahmed's iPhone kept showing 0.9.37 behaviour after 0.9.38 went live (spoken text instead of «سمعتك», no 30–50 s line). The service worker is cache-first and nothing reloaded the page, so an app left in the background kept the old code.
+- `web/sw-register.js` only: when a new service worker takes over (`controllerchange`, not on the very first install) the page reloads once, and only when Pulse Voice is closed (`VO.open`), no meeting is recording (`MT.rec/active/busy`), nothing is being typed and the page is visible; otherwise it retries every 3 s. When the app comes back from the background it asks for a new version (`registration.update()`).
+- Web only: sw-register.js is copied by build-web.js; the desktop (Electron) and Android builds don't load it. No version bump and no new desktop/Android builds needed.
+- Tested outside the repo (stubbed browser): first install no reload; idle → one reload; voice open / meeting / typing → waits, then reloads; back from background → update check. `npm run check` and `node web/build-web.js` pass. Not touched: sign-in files (build-web.js, bridge.js, WebSession.gs), sw.js, backend, voice.
