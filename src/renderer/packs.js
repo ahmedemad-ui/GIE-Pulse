@@ -319,6 +319,8 @@ function ciMerge(inText, tidy) {
 // Projects worked on in the last 7 days with nothing open today still show by name.
 const CI_FREE = 'Ready and available';
 const ciNoTasks = () => !Object.keys(ciGroups()).length;
+// Has projects: manages one, or had a task in the last 30 days. Without any, "Ready and available" is always fine.
+const ciHasProjects = () => (S.data.managedProjectIds || []).length > 0 || ciRecentProjects(30).length > 0;
 // On send: a project name with nothing under it never goes out (even if someone typed it by hand).
 function ciDropEmpty(text) {
   let L = String(text || '').split('\n');
@@ -413,15 +415,18 @@ function ciButton() {
   return `<button class="btn ghostlight cibtn${open ? ' done' : ''}" type="button" id="btnCheck" ${open ? `disabled title="Checked in at ${hm(st.inAt)}"` : st.outAt ? `title="Checked out at ${hm(st.outAt)} — tap to check in again"` : ''}>☀️ Check in</button>`
     + `<button class="btn ghostlight cibtn out${open ? '' : ' done'}" type="button" id="btnCheckOut" ${open ? '' : `disabled title="${st.outAt ? 'Checked out at ' + hm(st.outAt) : 'Check in first'}"`}>🌙 Check out</button>`;
 }
-// A clear message on top of the Check in / Check out window, every time it opens.
-function ciPopup(out, extra) {
-  const msg = out
-    ? (extra ? 'راجع تاسكاتك ومشروعك قبل الـ Check out علشان الـ Extra hours تتحسب على المشروع الصح.' : 'راجع تاسكاتك ومشروعك قبل الـ Check out علشان لو عدّيت ٨ ساعات النهارده الـ Extra hours بتاعتك تتسجل.')
-    : (extra ? 'سجّل تاسكاتك ومشروعك علشان الـ Extra hours تتحسب.' : 'سجّل تاسكاتك ومشروعك علشان لو عدّيت ٨ ساعات النهارده الـ Extra hours بتاعتك تتسجل.');
+// One pop-up on top of the Check in / Check out window, every time it opens. It gives both reasons in one message:
+// the tasks go in the message, and they put the time on the right project for Extra hours (after 6, or past 8 hours that day).
+// Someone with no projects at all can still send "Ready and available".
+function ciPopup(out, extra, noTasks, onAdd) {
+  const why = extra ? 'وعلشان الوقت يتحسب Extra hours على المشروع الصح' : 'وعلشان لو عدّيت ٨ ساعات النهارده الـ Extra hours بتاعتك تتسجل';
+  let msg = (out ? 'راجع تاسكاتك ومشروعك قبل الـ Check out' : 'سجّل تاسكاتك ومشروعك قبل الـ Check in') + ' علشان تطلع في الرسالة، ' + why + '.';
+  if (!out && noTasks) msg += ciHasProjects() ? (extra ? ' بعد الساعة ٦ لازم تضيف تاسكاتك الأول.' : '') : ' ولو مفيش عندك مشاريع، الرسالة هتتبعت Ready and available.';
   const el = document.createElement('div'); el.className = 'cipop'; el.setAttribute('role', 'alertdialog');
-  el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><b>${extra ? 'Extra hours' : out ? 'Check out' : 'Check in'}</b><p>${esc(msg)}</p><button class="btn dark" type="button">تمام</button></div>`;
+  el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><b>${extra ? 'Extra hours' : out ? 'Check out' : 'Check in'}</b><p>${esc(msg)}</p><div class="row" style="gap:8px;justify-content:center">${!out && noTasks && onAdd ? '<button class="btn dark" type="button" data-ciadd>+ Add my task</button>' : ''}<button class="btn${!out && noTasks && onAdd ? '' : ' dark'}" type="button" data-ciok>تمام</button></div></div>`;
   const bye = () => el.remove();
-  el.querySelector('button').onclick = bye; el.addEventListener('click', (e) => { if (e.target === el) bye(); });
+  el.querySelector('[data-ciok]').onclick = bye; el.addEventListener('click', (e) => { if (e.target === el) bye(); });
+  const add = el.querySelector('[data-ciadd]'); if (add) add.onclick = () => { bye(); onAdd(); };
   document.body.appendChild(el); setTimeout(() => { const x = el.querySelector('button'); if (x) x.focus(); }, 50);
   return el;
 }
@@ -432,7 +437,7 @@ async function openCheck(kind) {
   const out = open;
   const extra = out ? !!st.extra : ciExtraNow();
   const word = ciWord(out, extra);
-  const needTasks = extra && !out && ciNoTasks();
+  const needTasks = extra && !out && ciNoTasks() && ciHasProjects();
   const hasHrm = !!(window.pulse && window.pulse.hrm);
   let hrmOn = hasHrm && localStorage.getItem('gp_hrm_sync') !== '0';
   let hrmWebOn = !hasHrm && localStorage.getItem('gp_hrm_web') !== '0';
@@ -440,7 +445,7 @@ async function openCheck(kind) {
   let showCreds = false;
   let text = out && st.in ? ciToOut(st.in) : ciMessage(word);
   modal(`<div class="cihead ${out ? 'out' : ''}"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><div><h2 style="margin:0">${word}</h2><span class="muted" style="font-size:13px">Goes to <b>PMO TEAM</b> on Google Chat, from your account</span></div></div>
-    ${extra ? `<div class="cinote" dir="rtl"><span>${out ? 'الوقت من الـ Check in لحد دلوقتي هيتسجل <b>Extra hours</b> على مشاريع تاسكاتك ويروح للموافقة.' : 'بعد الساعة ٦ الـ Check in بيتحسب <b>Extra hours</b>، ولازم تكون ضايف تاسكاتك علشان الوقت يتحسب على المشروع الصح.'}</span>${needTasks ? '<button class="btn small dark" type="button" id="ciAddTask">+ Add my task</button>' : ''}</div>` : ciNoTasks() ? `<div class="cinote" dir="rtl"><span>مفيش تاسكات متسجلة ليك النهارده، علشان كده الرسالة هتتبعت <b dir="ltr">${CI_FREE}</b>. لو عندك شغل، ضيف تاسك الأول.</span><button class="btn small dark" type="button" id="ciAddTask">+ Add my task</button></div>` : ''}
+    ${extra && !(!out && ciNoTasks() && !needTasks) ? `<div class="cinote" dir="rtl"><span>${out ? 'الوقت من الـ Check in لحد دلوقتي هيتسجل <b>Extra hours</b> على مشاريع تاسكاتك ويروح للموافقة.' : 'بعد الساعة ٦ الـ Check in بيتحسب <b>Extra hours</b>، ولازم تكون ضايف تاسكاتك علشان الوقت يتحسب على المشروع الصح.'}</span>${needTasks ? '<button class="btn small dark" type="button" id="ciAddTask">+ Add my task</button>' : ''}</div>` : ciNoTasks() ? `<div class="cinote" dir="rtl"><span>مفيش تاسكات متسجلة ليك النهارده، علشان كده الرسالة هتتبعت <b dir="ltr">${CI_FREE}</b>. لو عندك شغل، ضيف تاسك الأول.</span><button class="btn small dark" type="button" id="ciAddTask">+ Add my task</button></div>` : ''}
     <textarea class="field citext" id="ciText" dir="auto" rows="12" aria-label="Message">${esc(text)}</textarea>
     ${hasHrm ? `<div class="stack" style="gap:6px;background:var(--paper);padding:10px 12px;border-radius:12px">
       <div class="between" style="gap:8px;flex-wrap:wrap">
@@ -459,7 +464,7 @@ async function openCheck(kind) {
     <div class="between" style="gap:8px;flex-wrap:wrap"><button class="btn link" type="button" id="ciFresh">↻ Rebuild from my tasks</button>
       <div class="row" style="gap:8px"><button class="btn" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="ciSend">Send ${out ? 'check out' : 'check in'}</button></div></div>`,
   (dlg, close) => {
-    ciPopup(out, extra);
+    ciPopup(out, extra, !out && ciNoTasks(), () => { const at = dlg.querySelector('#ciAddTask'); if (at) at.click(); });
     const ta = dlg.querySelector('#ciText'); ta.oninput = () => { text = ta.value; };
     const hcb = dlg.querySelector('#ciHrm');
     if (hcb) hcb.onchange = () => { hrmOn = hcb.checked; try { localStorage.setItem('gp_hrm_sync', hrmOn ? '1' : '0'); } catch (e) {} };

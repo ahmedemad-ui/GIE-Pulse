@@ -640,3 +640,11 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Overtime leave form: pick one or more approved, unused entries ("+ Add more extra hours…"), shows "اخترت X من Y ساعة" (Y = working days × hoursPerDay); or "Or write the project and reason instead" (day, project, approver, reason as before).
 - `submitLeave` takes `extraIds`: only the person's own approved unused entries; fills otDate / reason / approver from them and sets their `leaveId`. A cancelled or declined leave clears it; an approved one keeps it. Picking less than a full day is allowed (the head decides).
 - Tests: `/home/claude/harness/betest2.js` (8), `uitest.js` (12, needs linkedom in harness/dom).
+
+### 13 Dec — Check in / Check out, 5th pass (one pop-up, no projects)
+
+- Message with tasks: normal, lines start with "• " (main still had "* "; removed on this branch).
+- No tasks: "Check in:\nReady and available" (existed on main as CI_FREE; kept).
+- After 6 PM: someone with no projects at all (`ciHasProjects()` = managed projects or tasks in the last 30 days) is not blocked; their message is "Check in extra hours:\nReady and available". Someone with projects must add tasks first (Send and the voice tool refuse).
+- One pop-up (`ciPopup`) every time the Check in or Check out window opens, with both reasons in one message: the tasks go in the message, and they put the time on the right project for Extra hours (morning: "if you pass 8 hours today"; after 6: "counts as Extra hours"). With no tasks it adds "+ Add my task", and the no-projects line. Never two pop-ups; the morning spotlight closes before the window opens.
+- Test: harness citest3.js (10 PASS). No release, no version change.

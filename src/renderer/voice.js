@@ -1782,7 +1782,7 @@ const VTOOLS = {
       if (!out && open) return { error: 'already_checked_in', say: 'قول: «إنت عامل Check in بالفعل. تحب أعملك Check out؟»' };
       const extra = out ? !!st.extra : ciExtraNow();
       const word = ciWord(out, extra);
-      if (extra && !out && ciNoTasks()) return { error: 'extra_hours_need_tasks', say: 'قول: «بعد الساعة ٦ الـ Check in بيتحسب Extra hours، ولازم تضيف تاسكاتك الأول علشان الوقت يتحسب على المشروع. تحب أسجّل التاسك؟»' };
+      if (extra && !out && ciNoTasks() && ciHasProjects()) return { error: 'extra_hours_need_tasks', say: 'قول: «بعد الساعة ٦ الـ Check in بيتحسب Extra hours، ولازم تضيف تاسكاتك الأول علشان الوقت يتحسب على المشروع. تحب أسجّل التاسك؟»' };
       const text = ciDropEmpty(String(a.message || '').trim() || (out && st.in ? ciToOut(st.in) : ciMessage(word)));
       const free = text.trim().endsWith(CI_FREE) && ciNoTasks();
       const hasHrm = !!(window.pulse && window.pulse.hrm);
