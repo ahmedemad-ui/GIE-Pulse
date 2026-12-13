@@ -555,6 +555,11 @@ body.mode-extra .band .ecg{opacity:.5}
 .cibtn.out{border-color:rgba(147,161,210,.6)!important;color:#D6DAF5!important}
 .cibtn.done{opacity:.7}
 .cibtn:disabled{opacity:.45;cursor:not-allowed}
+.cipop{position:fixed;inset:0;z-index:60;background:rgba(17,18,16,.45);display:flex;align-items:center;justify-content:center;padding:20px;animation:fade .2s ease}
+.cipopcard{background:#fff;color:#111210;border-radius:18px;padding:22px 22px 18px;max-width:360px;width:100%;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.cipopcard .ciico{font-size:30px}
+.cipopcard b{font-size:16px}
+.cipopcard p{margin:0 0 6px;font-size:15px;line-height:1.8}
 .cihead{display:flex;gap:12px;align-items:center;margin:-26px -26px 0;padding:22px 26px;border-radius:22px 22px 0 0;background:linear-gradient(135deg,#FFF4D6,#FFE7B0)}
 .cihead.out{background:linear-gradient(135deg,#1D1B57,#2C1F63);color:#F3F1FF}.cihead.out .muted{color:#C9C6F0!important}
 .ciico{font-size:30px}

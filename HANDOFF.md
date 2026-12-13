@@ -623,3 +623,13 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Split over projects is done in quarter hours so the parts add up to the total.
 - Watch: the backend also makes automatic approved overtime from done task hours over 8 a day (`syncDailyOvertime_`). Both can count the same day; not changed, Ahmed to decide.
 - Tests: `/home/claude/harness/citest.js` (text, 14) and `citest2.js` (buttons, 8 h, midnight, 13).
+
+### Same branch, 3rd pass — extra hours worked out on the server at 3 AM
+- Work day = 3 AM to 3 AM Cairo. A check in at 18:00–03:00 is an extra-hours check in.
+- New tab `CheckIns` (id, email, workDate, inAt, outAt, extra, projects, createdAt) and actions `checkIn` / `checkOut` (times are the server's). The app calls them right after the Chat message goes out; the local `gp_ci_*` entry still drives the buttons.
+- `closeWorkDay()` runs daily ~03:05 Cairo (trigger added by `installCloseWorkDay()`, also on the super admin's first open): per person, extra check ins count whole + other check ins count past `hoursPerDay`; one pending ExtraHours row per project (`timer_<email>_<day>_<projectId>`, split by task hours, quarter hours), one notification to the head of PMO. Decided rows are never changed; re-running changes nothing.
+- A check out after the day was closed (still working at 3 AM) recomputes that day at once. Until 08:00 the app still offers Check out for an open check in from the day before. A check in left open is marked `none` at the next check in and never counted.
+- The old automatic overtime from task hours (`syncDailyOvertime_`) is off unless Settings `taskOvertime` = true, so a day is not counted twice.
+- Pop-up on top of the Check in / Check out window each time it opens (Arabic text, "تمام" to close).
+- Client no longer sends extra hours itself. Backend needs a paste + Deploy (New version) by Ahmed, then `setup()` is not needed (tabs are made on first use).
+- Tests: `/home/claude/harness/betest.js` (13), `citest.js` (14).

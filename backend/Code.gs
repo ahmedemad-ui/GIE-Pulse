@@ -23,6 +23,8 @@ const TABS = {
   Notifications: ['id', 'email', 'title', 'body', 'kind', 'refId', 'createdAt', 'read'],
   // extra hours a person worked (logged by them, approved by the head of PMO) -> a balance they can take back as overtime leave
   ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt'],
+  // Check in / Check out times (the "timer"). A work day runs 3 AM to 3 AM Cairo; extra = check in at 6 PM or later.
+  CheckIns: ['id', 'email', 'workDate', 'inAt', 'outAt', 'extra', 'projects', 'createdAt'],
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
   VoiceSamples: ['email', 'mime', 'audio', 'updatedAt', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
   MeetingsLog: ['id', 'title', 'projectId', 'recordedBy', 'recordedAt', 'attendees', 'guests', 'summary', 'decisions', 'statusUpdates', 'actionItems', 'guestCommitments'],
@@ -637,6 +639,27 @@ const ACTIONS = {
       append_('EstimateLog', { taskId: t.id, from: r.fromHours, to, by: user.email, reason: r.reason, at: new Date().toISOString() });
     }
     return true;
+  },
+
+  // ---------- Check in / Check out timer (extra hours are worked out at 3 AM by closeWorkDay) ----------
+  checkIn(user, p) {
+    if (!sheet_('CheckIns')) ensureTab_('CheckIns', TABS.CheckIns);
+    delete MEMO.CheckIns;
+    const now = new Date();
+    rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === user.email && !r.outAt).forEach((r) => update_('CheckIns', r._row, { outAt: 'none' })); // a forgotten one is never counted
+    return append_('CheckIns', { id: uid_(), email: user.email, workDate: workDay_(now), inAt: now.toISOString(), outAt: '', extra: extraTime_(now), projects: JSON.stringify(ciProjects_(p.projects)), createdAt: now.toISOString() });
+  },
+  checkOut(user, p) {
+    if (!sheet_('CheckIns')) return { ok: false };
+    delete MEMO.CheckIns;
+    const open = rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === user.email && !r.outAt).sort((a, b) => String(b.inAt).localeCompare(String(a.inAt)))[0];
+    if (!open) return { ok: false };
+    const now = new Date();
+    const projects = ciMergeProjects_(ciParse_(open.projects), ciProjects_(p.projects));
+    update_('CheckIns', open._row, { outAt: now.toISOString(), projects: JSON.stringify(projects) });
+    // checked out after that day was already closed at 3 AM: work it out now
+    if (String(open.workDate) < workDay_(now)) { try { closeDayFor_(user.email, String(open.workDate)); } catch (e) {} }
+    return { ok: true, workDate: open.workDate };
   },
 
   logExtraWork(user, p) {
@@ -1339,6 +1362,7 @@ function ensureSummaryTrigger_() {
       props.setProperty('dueTrigger', 'v1');
     }
   } catch (e) { /* run dueTomorrowRing setup from the editor */ }
+  try { if (PropertiesService.getScriptProperties().getProperty('closeDayTrigger') !== 'v1') installCloseWorkDay(); } catch (e) { /* run installCloseWorkDay() from the editor */ }
   ensureSummaryTrigger0_();
 }
 function ensureSummaryTrigger0_() {
@@ -1664,6 +1688,9 @@ function removeDemo() {
   });
 }
 function syncDailyOvertime_(email, workDate) {
+  // Extra hours now come from the Check in / Check out timer (closeWorkDay). The old count from task hours stays off
+  // unless the setting taskOvertime is true, so a day is never counted twice.
+  if (!isTrue_(settings_().taskOvertime)) return;
   email = String(email || '').toLowerCase();
   if (!email || !/^\d{4}-\d{2}-\d{2}$/.test(String(workDate || ''))) return;
   const s = settings_();
@@ -1770,4 +1797,81 @@ function cleanupDuplicateDomainUsers() {
   }
   Logger.log('cleanupDuplicateDomainUsers: ' + (merged.length ? merged.join(', ') : 'none'));
   return merged;
+}
+
+
+/* ------------------------------------------------------------------ extra hours from the Check in timer */
+// Work day: 3 AM to 3 AM Cairo time (before 3 AM belongs to the day before).
+function workDay_(d) { return Utilities.formatDate(new Date(new Date(d).getTime() - 3 * 3600000), 'Africa/Cairo', 'yyyy-MM-dd'); }
+// A check in at 6 PM or later (up to 3 AM) is an extra-hours check in.
+function extraTime_(d) { const h = Number(Utilities.formatDate(new Date(d), 'Africa/Cairo', 'H')); return h >= 18 || h < 3; }
+function ciParse_(v) { try { const x = JSON.parse(v || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } }
+function ciProjects_(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 30).map((x) => ({ projectId: String(x.projectId || ''), hours: Number(x.hours) || 0, titles: (Array.isArray(x.titles) ? x.titles : []).slice(0, 30).map((t) => String(t).slice(0, 200)) }))
+    .filter((x) => x.titles.length);
+}
+function ciMergeProjects_(a, b) {
+  const by = {};
+  a.concat(b).forEach((x) => { const k = x.projectId; const y = by[k] = by[k] || { projectId: k, hours: 0, titles: [] };
+    x.titles.forEach((t) => { if (y.titles.indexOf(t) < 0) y.titles.push(t); }); y.hours = Math.max(y.hours, Number(x.hours) || 0); }); // same project twice: keep the larger task total
+  return Object.keys(by).map((k) => by[k]);
+}
+// Split hours over projects by the hours of their tasks (equal when none), in quarter hours that add up to the total.
+function ciSplit_(projects, total) {
+  const list = projects.filter((x) => x.titles && x.titles.length);
+  const units = Math.round(total * 4);
+  if (units <= 0) return [];
+  if (!list.length) return [{ projectId: '', hours: units / 4, titles: [] }];
+  const sum = list.reduce((a, x) => a + (Number(x.hours) || 0), 0);
+  const raw = list.map((x) => units * (sum > 0 ? (Number(x.hours) || 0) / sum : 1 / list.length));
+  const got = raw.map(Math.floor); let left = units - got.reduce((a, x) => a + x, 0);
+  raw.map((r, i) => [r - got[i], i]).sort((x, y) => y[0] - x[0]).forEach((p) => { if (left > 0) { got[p[1]]++; left--; } });
+  return list.map((x, i) => ({ projectId: x.projectId, hours: got[i] / 4, titles: x.titles })).filter((x) => x.hours > 0);
+}
+// One person, one work day: check ins at 6 PM or later count whole; the others count past hoursPerDay (8).
+// Each project gets one pending Extra hours request for the head of PMO; a request already decided is never changed.
+function closeDayFor_(email, day) {
+  email = String(email).toLowerCase();
+  if (!sheet_('ExtraHours')) ensureTab_('ExtraHours', TABS.ExtraHours);
+  delete MEMO.CheckIns; delete MEMO.ExtraHours;
+  const s = settings_(); const limit = Number(s.hoursPerDay) || 8;
+  const list = rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === email && String(r.workDate) === day && r.outAt && r.outAt !== 'none');
+  const len = (r) => Math.max(0, (Date.parse(r.outAt) - Date.parse(r.inAt)) / 3600000);
+  const isX = (r) => r.extra === true || String(r.extra).toUpperCase() === 'TRUE';
+  const normal = list.filter((r) => !isX(r)); const extra = list.filter(isX);
+  const over = Math.max(0, normal.reduce((a, r) => a + len(r), 0) - limit);
+  const late = extra.reduce((a, r) => a + len(r), 0);
+  const proj = (rs) => rs.reduce((a, r) => ciMergeProjects_(a, ciParse_(r.projects)), []);
+  const parts = {};
+  ciSplit_(proj(normal), over).concat(ciSplit_(proj(extra), late)).forEach((x) => {
+    const y = parts[x.projectId] = parts[x.projectId] || { hours: 0, titles: [] }; y.hours += x.hours;
+    x.titles.forEach((t) => { if (y.titles.indexOf(t) < 0) y.titles.push(t); });
+  });
+  const total = Math.round(Object.keys(parts).reduce((a, k) => a + parts[k].hours, 0) * 100) / 100;
+  const now = new Date().toISOString(); let changed = false;
+  const mine = rows_('ExtraHours').filter((r) => String(r.id).indexOf('timer_' + email + '_' + day + '_') === 0);
+  Object.keys(parts).forEach((pid) => {
+    const id = 'timer_' + email + '_' + day + '_' + (pid || 'none'); const x = parts[pid];
+    const reason = 'Check in timer on ' + day + (x.titles.length ? ': ' + x.titles.join(', ') : '');
+    const ex = mine.find((r) => r.id === id);
+    if (ex) { if (ex.status === 'pending' && Number(ex.hours) !== x.hours) { update_('ExtraHours', ex._row, { hours: x.hours, reason: reason.slice(0, 600) }); changed = true; } }
+    else { append_('ExtraHours', { id, email, workDate: day, hours: x.hours, reason: reason.slice(0, 600), projectId: pid, status: 'pending', decidedBy: '', decidedAt: '', note: 'Automatic from Check in / Check out', createdAt: now }); changed = true; }
+  });
+  if (changed && total > 0) heads_().forEach((h) => notify_(h, 'Extra hours · ' + nameOf_(email), total + ' h on ' + day + ' · from Check in / Check out', 'extra', 'timer_' + email + '_' + day));
+  return total;
+}
+// Runs every night at ~3 AM Cairo: closes the work day that just ended for everyone who checked in.
+function closeWorkDay() {
+  if (!sheet_('CheckIns')) return;
+  delete MEMO.CheckIns;
+  const day = workDay_(new Date(Date.now() - 3600000));
+  const emails = {};
+  rows_('CheckIns').filter((r) => String(r.workDate) === day).forEach((r) => { emails[String(r.email).toLowerCase()] = true; });
+  Object.keys(emails).forEach((e) => { try { closeDayFor_(e, day); } catch (err) { console.log('closeWorkDay ' + e + ': ' + err); } });
+}
+// Run once from the editor (or it is added the first time the super admin opens the app).
+function installCloseWorkDay() {
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'closeWorkDay') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('closeWorkDay').timeBased().everyDays(1).atHour(3).nearMinute(5).inTimezone('Africa/Cairo').create();
+  PropertiesService.getScriptProperties().setProperty('closeDayTrigger', 'v1');
 }
