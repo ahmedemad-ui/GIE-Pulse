@@ -666,3 +666,14 @@ Ahmed doesn't want to restrict the team, so nothing counts as extra hours by its
 - Tests: harness betest3.js (12 PASS), citest5.js (7 PASS: question, Yes/No both keep group message + HRM, Back sends nothing, under 8 h no question). betest.js (old automatic behaviour) retired as betest_old_auto.js.
 - Ahmed's answers (08:19): (1) the taken-as-leave tick goes on as soon as the leave request is sent (already so). (2) Under 8 hours: normal check out, no question. (3) Over 8 hours: ask, then everything goes out as normal. (4) A check in after 6 PM is a different case: Extra hours by itself, no question; sent at 3 AM (or at check out when that is after 3 AM). `checkOutAsk` now asks only for a normal check in; `closeDayFor_` always counts after-6 check ins whole and counts the over-8 part only after a Yes. (5) Change nothing else.
 - Not asked for by Ahmed, waiting on his word: the old automatic extra hours from task hours (`syncDailyOvertime_`) is off unless the setting `taskOvertime` is true (to avoid counting a day twice); a check in left open is dropped when the person checks in again (outAt 'none'); the 3 AM trigger installs itself the first time the super admin opens the app after the Deploy.
+
+### 13 Dec — 7th pass: forgotten Check out, greyed buttons
+
+- Old automatic extra hours from task hours (`syncDailyOvertime_`) stays off (Ahmed: «نوقف الحساب القديم»).
+- Forgotten Check out (Ahmed approved): at the next Check in, the app asks the server (`checkOutAsk` now returns `stale`, `inAt`). If a check in from an earlier work day is still open, a pop-up asks «إنت نسيت تعمل Check out امبارح (كنت عامل Check in الساعة ٩:٠٠ ص). خلصت في معادك ولا كان فيه Extra hours؟»
+  - «خلصت في معادي»: closed with no Extra hours (`closeForgotten` finish 'ontime' → outAt 'none', overtime 'no').
+  - «كان فيه Extra hours»: «خلصت الساعة كام؟» → `closeForgotten` finish 'HH:MM' (before 3 AM = the night after; must be after the check in and not in the future). Hours past 8 go to the head of PMO now, then «اتحسبوا …» shows.
+  - An after-6 check in that was left open: only «خلصت الساعة كام؟» (it is extra anyway).
+  - «رجوع»: nothing changes, no Check in. Then the usual Check in window opens. Voice asks the same (`forgot_finish`).
+- The greyed-out button can still be pressed and says why: Check in while checked in → «انت عامل Check in من الساعة ٩:٠٠ ص، اعمل Check out الأول»; Check out before a check in → «انت لسه ما عملتش Check in».
+- Tests: betest3.js (20 PASS), citest6.js (5 PASS).

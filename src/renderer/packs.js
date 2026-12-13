@@ -458,8 +458,9 @@ function ciButton() {
   // two buttons: Check in works when you're not checked in, Check out when you are
   const st = ciRaw(); const open = !!(st.inAt && !st.outAt);
   const hm = (iso) => esc(new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-  return `<button class="btn ghostlight cibtn${open ? ' done' : ''}" type="button" id="btnCheck" ${open ? `disabled title="Checked in at ${hm(st.inAt)}"` : st.outAt ? `title="Checked out at ${hm(st.outAt)} — tap to check in again"` : ''}>☀️ Check in</button>`
-    + `<button class="btn ghostlight cibtn out${open ? '' : ' done'}" type="button" id="btnCheckOut" ${open ? '' : `disabled title="${st.outAt ? 'Checked out at ' + hm(st.outAt) : 'Check in first'}"`}>🌙 Check out</button>`;
+  // the one that doesn't apply looks greyed out but can still be pressed: it says why in one line
+  return `<button class="btn ghostlight cibtn${open ? ' done off' : ''}" type="button" id="btnCheck" ${open ? `aria-disabled="true" title="Checked in at ${hm(st.inAt)}"` : st.outAt ? `title="Checked out at ${hm(st.outAt)} — tap to check in again"` : ''}>☀️ Check in</button>`
+    + `<button class="btn ghostlight cibtn out${open ? '' : ' done off'}" type="button" id="btnCheckOut" ${open ? '' : `aria-disabled="true" title="${st.outAt ? 'Checked out at ' + hm(st.outAt) : 'Check in first'}"`}>🌙 Check out</button>`;
 }
 // One pop-up on top of the Check in / Check out window, every time it opens. It gives both reasons in one message:
 // the tasks go in the message, and they put the time on the right project for Extra hours (after 6, or past 8 hours that day).
@@ -476,10 +477,58 @@ function ciPopup(out, extra, noTasks, onAdd) {
   document.body.appendChild(el); setTimeout(() => { const x = el.querySelector('button'); if (x) x.focus(); }, 50);
   return el;
 }
+// Forgot to Check out on an earlier day: found at the next Check in (on the server, or this device if it can't be reached).
+async function ciForgotten() {
+  try {
+    const r = await call('checkOutAsk', {});
+    if (r) return r.open && r.stale ? { workDate: r.workDate, inAt: r.inAt, extra: !!r.extraSession } : null;
+  } catch (e) { /* offline: this device */ }
+  for (let i = 1; i <= 3; i++) {
+    const d = ymd(new Date(Date.now() - 3 * 36e5 - i * 864e5));
+    try { const x = JSON.parse(localStorage.getItem(ciKeyOf(d)) || '{}'); if (x.inAt && !x.outAt) return { workDate: d, inAt: x.inAt, extra: !!x.extra, local: true }; } catch (e) { /* ignore */ }
+  }
+  return null;
+}
+const ciClock = (iso) => new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+const ciDayWord = (day) => (day === ymd(new Date(Date.now() - 3 * 36e5 - 864e5)) ? 'امبارح' : 'يوم ' + new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00:00')));
+// Asks about it, closes it on the server, then the new Check in goes on as usual. Resolves false if the person went back.
+function ciAskForgotten(f) {
+  return new Promise((done) => {
+    const el = document.createElement('div'); el.className = 'cipop'; el.setAttribute('role', 'alertdialog');
+    const when = ciDayWord(f.workDate);
+    const head = `إنت نسيت تعمل Check out ${when} (كنت عامل ${f.extra ? 'Check in extra hours' : 'Check in'} الساعة ${ciClock(f.inAt)}).`;
+    const timeBox = `<label class="row" style="gap:8px;justify-content:center;margin:6px 0"><span>خلصت الساعة كام؟</span><input type="time" class="field" data-fgtime style="width:auto"></label>`;
+    el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">🌙</span><b>Check out ${esc(when)}</b>
+      <p>${esc(head + (f.extra ? '' : ' خلصت في معادك ولا كان فيه Extra hours؟'))}</p>
+      <div data-fgstep1 class="row" style="gap:8px;justify-content:center;flex-wrap:wrap" ${f.extra ? 'hidden' : ''}><button class="btn dark" type="button" data-fgon>خلصت في معادي</button><button class="btn" type="button" data-fgx>كان فيه Extra hours</button></div>
+      <div data-fgstep2 ${f.extra ? '' : 'hidden'}>${timeBox}<div class="row" style="gap:8px;justify-content:center"><button class="btn dark" type="button" data-fgsave>تمام</button></div></div>
+      <button class="btn link" type="button" data-fgback style="font-size:12px;margin-top:6px">رجوع</button></div>`;
+    const bye = (v) => { el.remove(); done(v); };
+    const mark = () => { try { const k = ciKeyOf(f.workDate); const x = JSON.parse(localStorage.getItem(k) || '{}'); if (x.inAt && !x.outAt) { x.outAt = 'none'; localStorage.setItem(k, JSON.stringify(x)); } } catch (e) { /* ignore */ } };
+    const send = async (finish) => {
+      el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      try {
+        const r = f.local ? null : await call('closeForgotten', { finish });
+        mark(); bye(true);
+        if (r && r.extraHours > 0) ciCounted(r.extraHours);
+      } catch (e) {
+        el.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        toast(/bad_time/.test(e.message || '') ? 'الساعة دي مش مظبوطة: لازم تكون بعد الـ Check in ومش بعد دلوقتي' : 'Not saved: ' + (e.message || e));
+      }
+    };
+    el.querySelector('[data-fgon]').onclick = () => send('ontime');
+    el.querySelector('[data-fgx]').onclick = () => { el.querySelector('[data-fgstep1]').hidden = true; el.querySelector('[data-fgstep2]').hidden = false; const t = el.querySelector('[data-fgtime]'); if (t) t.focus(); };
+    el.querySelector('[data-fgsave]').onclick = () => { const v = el.querySelector('[data-fgtime]').value; if (!/^\d{1,2}:\d{2}$/.test(v || '')) return toast('اكتب الساعة اللي خلصت فيها'); send(v); };
+    el.querySelector('[data-fgback]').onclick = () => bye(false);
+    document.body.appendChild(el);
+  });
+}
 async function openCheck(kind) {
+  const st0 = ciState(); const open0 = !!(st0.inAt && !st0.outAt);
+  if (kind === 'out' && !open0) return toast('انت لسه ما عملتش Check in');
+  if (kind === 'in' && open0) return toast('انت عامل Check in من الساعة ' + ciClock(st0.inAt) + '، اعمل Check out الأول');
+  if (!open0 && !S.viewAs) { const f = await ciForgotten(); if (f && !(await ciAskForgotten(f))) return; }
   const st = ciState(); const open = !!(st.inAt && !st.outAt);
-  if (kind === 'out' && !open) return toast('Check in first');
-  if (kind === 'in' && open) return toast('You are already checked in');
   const out = open;
   const extra = out ? !!st.extra : ciExtraNow();
   const word = ciWord(out, extra);

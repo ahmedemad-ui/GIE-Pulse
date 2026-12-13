@@ -662,7 +662,28 @@ const ACTIONS = {
       .concat([Object.assign({}, open, { outAt: now.toISOString() })]);
     const h = ciDayHours_(list, limit);
     // a check in after 6 PM is extra anyway: no question
-    return { open: true, workDate: day, limit, total: r1_(h.normal.reduce((a, r) => a + ciLen_(r), 0)), over: r1_(h.normalOver), extraSession: ciIsX_(open), ask: !ciIsX_(open) && h.normalOver > 0 };
+    return { open: true, workDate: day, inAt: open.inAt, stale: day < workDay_(now), limit, total: r1_(h.normal.reduce((a, r) => a + ciLen_(r), 0)), over: r1_(h.normalOver), extraSession: ciIsX_(open), ask: !ciIsX_(open) && h.normalOver > 0 };
+  },
+  // Forgot to Check out on an earlier day, asked at the next Check in.
+  // finish 'ontime': closed with no Extra hours. finish 'HH:MM' (Cairo, before 3 AM = the night after): closed at that time;
+  // a normal check in counts its hours past 8 (as a Yes), an after-6 check in counts whole. The request goes now.
+  closeForgotten(user, p) {
+    if (!sheet_('CheckIns')) return { ok: false };
+    ciCols_(); delete MEMO.CheckIns;
+    const open = ciOpen_(user.email); const now = new Date();
+    if (!open || String(open.workDate) >= workDay_(now)) return { ok: false };
+    const day = String(open.workDate);
+    if (p.finish === 'ontime') { update_('CheckIns', open._row, { outAt: 'none', overtime: 'no' }); return { ok: true, workDate: day, extraHours: 0 }; }
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(p.finish || '')); if (!m) throw new Error('bad_time');
+    const hh = Number(m[1]), mm = Number(m[2]); if (hh > 23 || mm > 59) throw new Error('bad_time');
+    const base = new Date(day + 'T12:00:00Z'); if (hh < 3) base.setUTCDate(base.getUTCDate() + 1);
+    const ymdOut = Utilities.formatDate(base, 'UTC', 'yyyy-MM-dd');
+    const off = Utilities.formatDate(new Date(ymdOut + 'T12:00:00Z'), 'Africa/Cairo', 'XXX'); // +02:00 / +03:00
+    const out = new Date(ymdOut + 'T' + String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0') + ':00' + off);
+    if (!(out > new Date(open.inAt)) || out > now) throw new Error('bad_time');
+    update_('CheckIns', open._row, { outAt: out.toISOString(), overtime: ciIsX_(open) ? '' : 'yes' });
+    let sent = 0; try { sent = closeDayFor_(user.email, day); } catch (e) {}
+    return { ok: true, workDate: day, extraHours: sent };
   },
   // overtime: true (Yes, count it) sends the Extra hours request now; false (No, forgot the timer) sends nothing.
   checkOut(user, p) {

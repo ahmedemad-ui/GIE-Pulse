@@ -1774,7 +1774,7 @@ const VTOOLS = {
   },
   check_in_out: {
     ok: () => !!window.pulse.chatSend,
-    d: { description: 'Send daily Check in or Check out message to PMO TEAM on Google Chat AND clock in/out on GIE HRM (employee.gie.xyz automatically on Desktop, opens employee.gie.xyz on Android/Web).', parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['in', 'out'] }, message: { type: 'STRING', description: 'Optional custom message' }, overtime: { type: 'BOOLEAN', description: 'Check out only, after asking: true = really worked past 8 hours, count them as Extra hours; false = forgot the timer, just check out' }, confirmed: { type: 'BOOLEAN' } }, required: ['kind'] } },
+    d: { description: 'Send daily Check in or Check out message to PMO TEAM on Google Chat AND clock in/out on GIE HRM (employee.gie.xyz automatically on Desktop, opens employee.gie.xyz on Android/Web).', parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['in', 'out'] }, message: { type: 'STRING', description: 'Optional custom message' }, forgot_finish: { type: 'STRING', description: 'Check in only, after asking about a forgotten Check out on an earlier day: "ontime" = finished on time, or the finish time "HH:MM" (24h, Cairo) when there were Extra hours' }, overtime: { type: 'BOOLEAN', description: 'Check out only, after asking: true = really worked past 8 hours, count them as Extra hours; false = forgot the timer, just check out' }, confirmed: { type: 'BOOLEAN' } }, required: ['kind'] } },
     plan: async (a) => {
       const out = a.kind === 'out'; const st = ciState();
       const open = !!(st.inAt && !st.outAt);
@@ -1783,6 +1783,15 @@ const VTOOLS = {
       const extra = out ? !!st.extra : ciExtraNow();
       const word = ciWord(out, extra);
       if (extra && !out && ciNoTasks() && ciHasProjects()) return { error: 'extra_hours_need_tasks', say: 'قول: «بعد الساعة ٦ الـ Check in بيتحسب Extra hours، ولازم تضيف تاسكاتك الأول علشان الوقت يتحسب على المشروع. تحب أسجّل التاسك؟»' };
+      let forgot = null;
+      if (!out) {
+        const f = await ciForgotten();
+        if (f && !f.local) {
+          const ff = String(a.forgot_finish || '').trim();
+          if (!(ff === 'ontime' && !f.extra) && !/^\d{1,2}:\d{2}$/.test(ff)) return { error: 'forgot_check_out', say: 'اسأل بالظبط: «إنت نسيت تعمل Check out ' + ciDayWord(f.workDate) + ' (كنت عامل ' + (f.extra ? 'Check in extra hours' : 'Check in') + ' الساعة ' + ciClock(f.inAt) + '). ' + (f.extra ? 'خلصت الساعة كام؟' : 'خلصت في معادك ولا كان فيه Extra hours؟') + '» ولو Extra hours اسأله خلص الساعة كام. وبعدين نادي الأداة تاني بـ forgot_finish (ontime أو الساعة HH:MM).' };
+          forgot = { f, finish: ff };
+        }
+      }
       let overtime;
       if (out) {
         const info = await ciOvertimeInfo(st);
@@ -1797,9 +1806,14 @@ const VTOOLS = {
       return { key: [word, text.length].join('#'),
         card: { title: (out ? '🌙 ' : '☀️ ') + word + ' · PMO TEAM', rows: [['Group', 'PMO TEAM (Google Chat)'], ['HRM', hasHrm ? 'Auto Clock ' + (out ? 'Out' : 'In') + ' on employee.gie.xyz' : 'Opens employee.gie.xyz to Clock ' + (out ? 'Out' : 'In')], ['Message', text.length > 350 ? text.slice(0, 350) + '…' : text]] },
         facts: { action: word, group: 'PMO TEAM', hrm_auto: hasHrm, no_tasks: free || undefined, extra_hours: overtime === undefined ? undefined : (overtime ? 'count them, request goes for approval' : 'not counted') }, say: free ? 'قول: «مفيش تاسكات متسجلة ليك النهارده، فالرسالة هتتبعت Ready and available. أبعتها كده؟»' : undefined,
-        data: { out, text, st, hasHrm, extra, overtime } };
+        data: { out, text, st, hasHrm, extra, overtime, forgot } };
     },
-    exec: async ({ out, text, st, hasHrm, extra, overtime }) => {
+    exec: async ({ out, text, st, hasHrm, extra, overtime, forgot }) => {
+      let fx = null;
+      if (forgot) {
+        fx = await call('closeForgotten', { finish: forgot.finish });
+        try { const k = ciKeyOf(forgot.f.workDate); const x = JSON.parse(localStorage.getItem(k) || '{}'); if (x.inAt && !x.outAt) { x.outAt = 'none'; localStorage.setItem(k, JSON.stringify(x)); } } catch (e) { /* ignore */ }
+      }
       const space = (S.data.settings && S.data.settings.chatSpace) || CHAT_SPACE;
       await vWithChat(() => window.pulse.chatSend({ space, text }));
       const now = new Date().toISOString();
@@ -1813,7 +1827,8 @@ const VTOOLS = {
       }
       render();
       if (out && overtime === true && saved && saved.ok && typeof ciCounted === 'function') ciCounted(saved.extraHours);
-      const xh = out && overtime === true ? (saved && saved.ok ? ' + Extra hours counted (' + (saved.extraHours || 0) + ' h), sent for approval; say «اتحسبوا، وتقدر تشوفهم في Extra hours»' : ' + Extra hours NOT saved') : '';
+      if (fx && fx.extraHours > 0 && typeof ciCounted === 'function') ciCounted(fx.extraHours);
+      const xh = (fx ? ' + forgotten Check out closed' + (fx.extraHours > 0 ? ', ' + fx.extraHours + ' h Extra hours sent for approval' : '') : '') + (out && overtime === true ? (saved && saved.ok ? ' + Extra hours counted (' + (saved.extraHours || 0) + ' h), sent for approval; say «اتحسبوا، وتقدر تشوفهم في Extra hours»' : ' + Extra hours NOT saved') : '');
       return { note: (out ? 'Checked out' : 'Checked in') + (extra ? ' (extra hours check in)' : '') + (hrm === 'clocked' ? ' + HRM clocked' : '') + xh, hrm };
     }
   },
