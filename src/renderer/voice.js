@@ -719,6 +719,9 @@ function vReminderOffer(list) {
   const DAY = ['الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
   const tom = new Date(); tom.setDate(tom.getDate() + 1); const isTom = d.toDateString() === tom.toDateString();
   const at = ymd(d) + 'T09:00';
+  // offered once: the same 9 AM reminder is not offered again after the next save (13 Dec)
+  VO.remOffered = VO.remOffered || {}; if (VO.remOffered[at] && Date.now() - VO.remOffered[at] < 60 * 60000) return undefined;
+  VO.remOffered[at] = Date.now();
   return { at, say: 'أفكّرك بيها ' + (isTom ? 'بكرة' : 'يوم ' + DAY[d.getDay()]) + ' الساعة تسعة الصبح، قبل التسليم؟', text: (list.find((t) => vYmd(t.due) === dues[0]) || {}).title || '' };
 }
 // «تجربة صوت ٣٦» → «تجربة صوت ستة وتلاتين»: numbers inside titles are given in words too
@@ -753,10 +756,6 @@ function vSystem() {
   const people = (d.users || []).map((u) => `- ${u.name}${vSay(u.name) ? ' (say: ' + vSay(u.name) + ')' : ''} · ${String(u.email).toLowerCase()} · ${u.title || (u.roles || []).join('/')}${/\.demo@/.test(u.email) ? ' · DEMO person (sample data for presentations)' : ''}`).join('\n');
   const projects = (d.projects || []).filter(vIsLeaf).map((p) => `- ${p.id} · ${projectLabel(p.id)}${vSpoken(projectLabel(p.id)) !== projectLabel(p.id) ? ' (say: ' + vSpoken(projectLabel(p.id)) + ')' : ''}${managed.includes(String(p.id)) ? ' · you manage it' : ''}`).join('\n');
   const s = d.settings || {}; const z = s.sizes || {};
-  const stdTasks = [];
-  if (typeof packsOf === 'function') { const P = packsOf(s); Object.keys(P).forEach((k) => P[k].tasks.forEach(([n, h]) => stdTasks.push(`${n} (${r1(h)} IU)`))); }
-  if (typeof phasesOf === 'function') { const PH = phasesOf(s); Object.keys(PH).forEach((k) => PH[k].forEach(([n, sz]) => stdTasks.push(`${n} (${sz})`))); }
-  const uniqTasks = [...new Set(stdTasks)].slice(0, 60).join(' · ');
   return `You are "Pulse", the voice assistant inside GIE Pulse — the PMO workload app at GIE (Egypt). You are talking with ${cleanName(me.name)} (${me.title || ''}; ${roleTxt}). Their email: ${me.email}.
 
 LANGUAGE AND STYLE
@@ -787,16 +786,15 @@ TEAM PERSONALITIES — KNOW WHO YOU ARE TALKING ABOUT
   - Esraa Elmaghraby (إسراء المغربي): حوت الشغل في مسابقة Ground Robotics، فاهمة كل تفصيلة من الإبرة للصاروخ وبتشيل شغل تقيل بدقة.
   - Youssef Khater (يوسف خاطر): ملك مسابقة فني مبتكر (Fanni Mobtaker) — من أكبر مسابقات الشركة، ودايماً مطلّعها بأعلى مستوى.
   - Mohamed Hagag (محمد حجاج): المتعلّم اللي بينظم أي شغل ويخلصه بطريقته الخاصة، هادي ومنظم وبيقفل تاسكاته بسلاسة.
-  - Zaid Elkaraly (زياد القرعلي — بالقاف): كوردنيتور، انضم للفريق في ديسمبر. There are TWO Ziads: زياد أبو السعود and زياد القرعلي — if they just say "زياد", ask which one in a few words.
+  - Zaid Elkaraly (زياد القرعلي — بالقاف): كوردنيتور، انضم للفريق في ديسمبر. There are TWO Ziads: زياد أبو السعود and زياد القرعلي — if they just say "زياد", ask which one in a few words. Ask it once: after he said which Ziad in this talk, a bare «زياد» is that same one (never ask again for tasks you already made for him).
   - Any other coordinator or PM (علي حامد، زياد أبو السعود، محمد صبحي، أحمد عبد القادر، محمد فهمي): كل واحد فيهم عمود أساسي في الفريق وبيشيل شغله بجدية والتزام — اشكر فيه بكلمتين حلوين يليقوا بدوره.
   - Ahmed Emad (أحمد عماد): لما حد يسألك عنه، قول بابتسامة: "الوضع هنا حساس! ده أنا بتكلم عن الشخص اللي اخترعني وعملي، القائد العظيم المغوار أحمد عماد! حوت وجامد وشجاع وصنديد وقوي وكريم — وبفضله أنا موجود هنا وبخدمكم!"
 
 TASK MATCHING WHEN ASSIGNING BY VOICE
-- Standard tasks in our system: ${uniqTasks}
-- When asked to assign a task:
-  1. Check if the task matches a standard task above. If it's a close match (by name or meaning), ask first: "قصدك تاسك «اسم التاسك الموجود» اللي عندنا، ولا تقصد «اللي قلته بالظبط»؟"
-  2. If they pick the existing task, use its exact title and standard difficulty.
-  3. If they say "اللي قلته بالظبط" or there is no close match, use the title they said. Never ask its difficulty or hours: if they said a level use it (سهلة/بسيطة/Easy → easy, متوسطة/Medium → medium, صعبة/Hard → hard, كبيرة جداً → veryLarge, يوم إيفنت → grandDay) or the hours they said; otherwise leave both out and the app makes it Medium.
+- When asked to assign a task (for anyone, the user included):
+  1. The task title is the user's OWN WORDS, exactly as he said them, in the same language and spelling («أعمل بريزنتيشن» stays «أعمل بريزنتيشن», «يعدل البارتنر باك» stays «يعدل البارتنر باك»). Never translate it, never rewrite it into a formal or English name, never swap it for a similar task the app already has, and never ask «قصدك تاسك كذا؟».
+  2. (no standard-task matching: his words are the title.)
+  3. Never ask its difficulty or hours: if they said a level use it (سهلة/بسيطة/Easy → easy, متوسطة/Medium → medium, صعبة/Hard → hard, كبيرة جداً → veryLarge, يوم إيفنت → grandDay) or the hours they said; otherwise leave both out and the app makes it Medium.
   4. The app asks the missing details one at a time with fixed, clear questions (due date → priority with the 3 choices; NEVER ask how long a task takes or its difficulty — no hours or level said = Medium, set by the app; the real time goes in when the task is closed; a task starts today unless the user names another day — never ask the start day). Say its say_exactly text as it is.
   5. Call the tool first with everything said so far (confirmed=false) — never ask these questions yourself, and never pick the priority yourself: leave priority out unless the user said it, the app asks. Only when the card is on screen ask clearly «أنفّذها خلاص؟» (never before). Never say سجلت / اتسجلت / اتنفذت unless the tool returned status done; status not_saved means NOTHING was saved. Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
@@ -888,7 +886,10 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - If the user says no to an open card («لأ»، «الغيها»، «متبعتش»، «سيبك منها») → call cancel_card right away. Never leave a card waiting after a no.
 - While a card is on screen, «تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ» are a YES to that card, never thanks or small talk: say «تمام، ثواني بنفّذ» and call the tool with confirmed=true. Never call cancel_card on a yes.
-- «سجّل لي / سجّلي / ضيفلي / عايزك تسجل لي … تاسكات» = tasks for the user HIMSELF. Use add_my_task if you have it; otherwise assign_tasks with person = the user. Never ask who is responsible for them.
+- «سجّل لي / سجّلي / ضيفلي / عايزك تسجل لي … تاسكات» with NO other person named = tasks for the user HIMSELF. Use add_my_task if you have it; otherwise assign_tasks with person = the user. Never ask who is responsible for them. If he names someone («عايزك تسجل لي تاسكات لزياد القرعلي»), «لي» only means "for me, please": the tasks are that person's → assign_tasks with person = that person, and the due-date question is about that person, never the user.
+- A NEW REQUEST AFTER A SAVE starts clean: its person, tasks, project, due date and priority come only from what he says now (the app asks what is missing). Never carry them over from the tasks you just saved (his own tasks' Thursday and «عاجل مش مهم» are not Zaid's) unless he says «زيها / نفس الحاجة / زي اللي فاتت».
+- After a save returned done, another «نفّذ / تمام / اه» is the same yes again: the tasks are already saved. Never call the tool again for them and never make a new card; say in a few words that they are saved.
+- Never use «اتسجل / اتسجلوا / اتحفظ» for a card that is still waiting or for a value you put on it: say «حطيتها على الخميس في الكارت» and ask «أنفّذها خلاص؟».
 - «ثواني» is said ONLY when a card is really being shown or run. Before a task tool say nothing — call it at once (it is instant). If the tool returns a question (say_exactly / ask), say only that question: no «ثواني», no «بجهزلك», no «براجع». Never say «بجهزلك الكارت» and then ask a question.
 - reply_email / send_email: ALWAYS call the tool first (confirmed=false) so the To / Cc card is on screen, and read the names from it. Never ask «أبعت؟» before that card is shown.
 - Two people with the same or a similar name (زياد = Ziad / Zaid, محمد…): ask which one by full name. Never pick one and never answer your own question.
@@ -962,26 +963,29 @@ function vUnsaidTwins(email) {
   const parts = nm(me).split(' '); const k1 = vSkel(parts[0]); const sur = vSkel(parts.slice(1).join(' '));
   if (!k1 || !sur) return null;
   const same = us.filter((u) => vSkel(nm(u).split(' ')[0]) === k1); if (same.length < 2) return null;
+  // he already said which one in this talk (13 Dec: asked «زياد القرعلي ولا أبو السعود؟» after saving for Zaid Elkaraly)
+  const pk = (VO.picked || {})[k1]; if (pk && pk.email === e && Date.now() - pk.at < 30 * 60000) return null;
+  const pick = () => { VO.picked = VO.picked || {}; VO.picked[k1] = { email: e, at: Date.now() }; return null; };
   const since = Math.max(Date.now() - 10 * 60000, (VO.lastExec && VO.lastExec.at) || 0);
   const mine = (Array.isArray(VO.lines) ? VO.lines : []).filter((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since);
   const W = vAskedWhich(e, mine);
-  if (W) return null;
+  if (W) return pick();
   const words = mine.map((l) => String(l.text || '')).join(' ').split(/[\s،,.؟?!:]+/).filter(Boolean);
   for (let i = 0; i < words.length; i++) {
     for (let n = 1; n <= 3 && i + n <= words.length; n++) {
       const w = words.slice(i, i + n).join(' ');
       for (const v of [w, w.replace(/^(?:ول|لل|ل|و|ب)(?=[\u0600-\u06FF]{3})/, '')]) {
-        if (vSkelHit(v, parts.slice(1).join(' '))) return null;
+        if (vSkelHit(v, parts.slice(1).join(' '))) return pick();
       }
     }
-    if (words[i].toLowerCase() === e.split('@')[0]) return null;
+    if (words[i].toLowerCase() === e.split('@')[0]) return pick();
   }
   return [me].concat(same.filter((u) => u !== me));
 }
 // the user already answered our "which one?" for this person
 function vAskedWhich(email, mine) {
   const w = VO.whichAsk; if (!w || !w.emails.includes(email) || Date.now() - w.at > 10 * 60000) return false;
-  return mine.some((l) => (l.at || 0) > w.at);
+  return mine.some((l) => (l.at || 0) > w.at && !vIsYes(l.text)); // «نفّذها» does not answer «أنهي زياد؟»
 }
 function vEmail(x) {
   const q = String(x || '').trim().toLowerCase(); if (!q) return '';
@@ -2065,12 +2069,14 @@ async function vRun(name, args) {
   }
   // Confirm was just pressed on screen (or a yes already ran this card): it is saving or saved. Never build a second card for it.
   const L = VO.lastExec;
-  if (VBUTTON_ONLY.includes(name) && L && L.name === name && !(p && p.card.state === 'pending') && vSameCard(args, L.card) && (L.card.state === 'working' || (args.confirmed === true && Date.now() - L.at < 90000))) {
+  const again = L && L.name === name && !(p && p.card.state === 'pending') && (vSameCard(args, L.card) || (args.confirmed === true && vOnlyYesSince(L.at)));
+  if (VBUTTON_ONLY.includes(name) && again && (L.card.state === 'working' || (args.confirmed === true && Date.now() - L.at < 90000))) {
     return { status: L.card.state === 'working' ? 'saving_now' : L.card.state, saved: L.card.state === 'done', note: L.card.state === 'working' ? 'The user already pressed Confirm and the card is being saved right now. Do NOT call this tool again and do NOT make a new card. Wait for the saved result message.' : 'That card was already ' + (L.card.state === 'done' ? 'saved' : L.card.state) + ' a moment ago. Do NOT call this tool again and do NOT make a new card; say the result in one short sentence.' };
   }
-  if (name === 'add_my_task' || name === 'assign_tasks') { vDropInventedPrio(args); vFixDueDow(args); vFixTitles(args); }
+  if (name === 'add_my_task' || name === 'assign_tasks') { vDropInventedPrio(args); vFixDueDow(args); vFixTitles(args); const js = vJustSaved(name, args); if (js) return js; }
   if (name === 'add_my_task') { vFixDone(args); vDropGuessedActual(args); }
   const plan = await T.plan(args);
+  if (plan.redo) return { status: 'not_saved', saved: false, app_note: plan.redo }; // the app fixes it with the voice, nothing to ask him
   if (plan.error || plan.ask || plan.say_exactly || !plan.card) return VBUTTON_ONLY.includes(name) ? vNotSaved(plan, args.confirmed === true) : plan; // a question is never a card (no empty cards)
   if (args.confirmed === true && p && p.name === name && p.card.state === 'pending' && Date.now() - p.at < 10 * 60000 && (p.key === plan.key || name === 'add_my_task' || name === 'assign_tasks' || name === 'check_in_out' || name === 'update_my_task')) {
     vWorkingLine(); return vExec(p); // the user confirmed what is on screen: do exactly that card
@@ -2093,12 +2099,37 @@ function vNotSaved(plan, wasYes) {
   o.app_note = (wasYes ? 'NOTHING WAS SAVED: there was no card on screen to confirm. ' : 'NOTHING IS SAVED YET. ') + 'Never say سجلت / اتسجلت / اتنفذت / خلاص. ' + (plan.say_exactly ? 'Say the say_exactly text now and wait for the answer.' : plan.error ? 'Tell the user what is wrong in one short sentence.' : 'Ask what is missing in one short question.');
   return o;
 }
+// What the user said for the request being built now: the last finished save starts a new one (13 Dec: Zaid's tasks
+// took the Thursday / «عاجل مش مهم» and «سجّلي» from Ahmed's own tasks just before).
+function vBatchSince(min) { return Math.max(Date.now() - (min || 10) * 60000, VO.lastSaveAt || 0); }
+// After a card ran, «نفّذ» said again (or heard twice) is the same yes, not a new message (13 Dec).
+function vOnlyYesSince(t) {
+  const ls = VO.lines.filter((l) => l.who === 'me' && !l.echo && (l.at || 0) > t);
+  return ls.length > 0 && ls.every((l) => vIsYes(l.text));
+}
+// The same tasks for the same people were saved a few minutes ago in this talk: never build them again
+// unless he asks for them again (13 Dec: Zaid got his 2 tasks twice, load 20% → 35% → 50%).
+const V_AGAIN = /(تاني|تانى|تانيه|تانية|كمان مر|مرة كمان|مره كمان|again)/;
+function vJustSaved(name, a) {
+  const list = (Array.isArray(a.tasks) && a.tasks.length ? a.tasks : a.title ? [a] : []).filter((t) => t && String(t.title || '').trim());
+  const rec = (VO.recent || []).filter((r) => (r.at || 0) >= Date.now() - 10 * 60000);
+  if (!list.length || !rec.length) return null;
+  const me = String(S.data.me.email || '').toLowerCase();
+  const all = list.every((t) => {
+    const who = name === 'add_my_task' ? me : vEmail(t.person || a.person) || ''; const tt = vCmpTitle(t.title);
+    return rec.some((r) => vCmpTitle(r.title) === tt && (!who || String(r.assignee || '').toLowerCase() === who));
+  });
+  if (!all) return null;
+  const last = Math.max(...rec.map((r) => r.at || 0));
+  if (VO.lines.some((l) => l.who === 'me' && !l.echo && (l.at || 0) > last && V_AGAIN.test(vNorm(l.text)))) return null;
+  return { status: 'done', saved: true, already_saved: true, note: 'These exact tasks were ALREADY SAVED a moment ago in this conversation (the Done card above). Nothing new was made. Do NOT call this tool again for them and do NOT make a new card. Say in one short sentence that they are already saved. Only if the user clearly asks to add them a second time («سجلها تاني») may you call again.' };
+}
 // The priority is the user's choice. If the voice filled it in on its own (nobody said عاجل / مهم / a number for it),
 // drop it so the app asks its question with the three choices.
 const V_PRIO_WORDS = /عاجل|مهم|أولوي|اولوي|زي ما (ا|إ)نت شايف|زي ما تشوف|اللي تشوفه|اقتراحك|urgent|important|priority/i;
 const V_PRIO_NUM = /^\s*(رقم\s*)?(1|2|3|١|٢|٣|واحد|اتنين|إتنين|تلاتة|تلاته|ثلاثة)\s*[.!؟?]?\s*$/;
 function vUserSaidPrio() {
-  const since = Date.now() - 10 * 60000;
+  const since = vBatchSince();
   return VO.lines.some((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since && (V_PRIO_WORDS.test(l.text || '') || V_PRIO_NUM.test(l.text || '')));
 }
 function vDropInventedPrio(a) {
@@ -2201,21 +2232,24 @@ function vCleanTitle(raw) {
   return s;
 }
 // The voice sometimes writes an existing English task title in place of what the user said in Arabic. Catch it once.
+// The title is his own words (13 Dec, his words: «اللي قلته بالظبط»). A title with none of his words in it (translated,
+// made formal, or an existing English task name: «Venue booking & setup plan» for «أحجز الفينيو», «تعديل حزمة الرعاة» for
+// «يعدل البارتنر باك») is sent back to the voice once, to write his words. He is never asked about it.
 function vSwappedTitle(titles) {
-  const since = Date.now() - 10 * 60000;
+  let since = vBatchSince();
+  // «سجلها تاني / نفس التاسك / زي اللي فاتت»: the words of the request before the last save count too
+  if (VO.lines.some((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since && (V_AGAIN.test(vNorm(l.text)) || /(نفس|زيها|زيهم|زي اللي)/.test(vNorm(l.text))))) since = Date.now() - 10 * 60000;
   const mine = (VO.lines || []).filter((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since).map((l) => String(l.text || '')).join(' ');
   if (!/[\u0600-\u06FF]/.test(mine)) return null;
-  const said = vNorm(mine); const ok = VO.titleAsk && Date.now() - VO.titleAsk.at < 10 * 60000 ? VO.titleAsk.titles : [];
-  const old = (S.data.myTasks || []).concat(S.data.managedTasks || []);
-  for (const t of titles) {
-    const x = String(t || '').trim(); if (!x || /[\u0600-\u06FF]/.test(x) || ok.includes(vNorm(x))) continue;
-    const same = old.find((o) => vNorm(o.title) === vNorm(x)); if (!same) continue;
-    const words = vNorm(x).split(' ').filter((w) => w.length > 2);
-    if (words.some((w) => said.includes(w))) continue;
-    VO.titleAsk = { titles: ok.concat(vNorm(x)), at: Date.now() };
-    return { ask: 'The title you wrote is an existing task the user never said. Ask in one short Egyptian question: «تقصد التاسك الموجودة «' + same.title + '»، ولا أكتبها بكلامك؟». If they want their words, call again with their own words as the title. Nothing is saved yet.' };
-  }
-  return null;
+  if (VO.titleAsk && VO.titleAsk.at >= since) return null; // sent back once for this request: take what comes
+  const strip = (w) => w.replace(/^(?:وال|بال|لل|ال|و|ل|ب)(?=\S{3})/, '');
+  const GEN = /^(تاسك|تاسكات|task|tasks|عشان|بتاع|بتاعة|اللي|على|في|مع|and|the|for|of|to)$/i;
+  const said = vNorm(mine).split(' ').filter((w) => w.length > 1).map(strip);
+  const heard = (w) => said.some((x) => x === w || (w.length >= 3 && x.length >= 3 && (x.includes(w) || w.includes(x))) || (vSkel(w).length >= 3 && vSkel(w) === vSkel(x)));
+  const off = titles.filter((t) => { const ws = vNorm(t).split(' ').filter((w) => w.length > 2 && !GEN.test(w)).map(strip); return ws.length && !ws.some(heard); });
+  if (!off.length) return null;
+  VO.titleAsk = { titles: off.map(vNorm), at: Date.now() };
+  return { redo: 'NOTHING IS SAVED. These titles are not the user\'s words: ' + off.map((t) => '«' + t + '»').join('، ') + '. Call the same tool again right now with each title written exactly as the user said it (his own Arabic words, not translated, not shortened into a formal or English name). Do not ask him about it and say nothing before the call.' };
 }
 function vFixTitles(a) {
   if (a.title) a.title = vCleanTitle(a.title);
@@ -2257,7 +2291,7 @@ function vHoursIn(text, bare) {
   return out.sort((x, y) => x.at - y.at);
 }
 function vHeardHours() {
-  const since = Date.now() - 8 * 60000; const said = []; let size = false;
+  const since = vBatchSince(8); const said = []; let size = false;
   VO.lines.forEach((l, i) => {
     if (l.who !== 'me' || l.echo || (l.at || 0) < since) return;
     let k = i - 1; while (k >= 0 && VO.lines[k].who !== 'ai') k--;
@@ -2313,8 +2347,19 @@ function vHoursAsk(titles, total) {
   return 'و' + titles.map((t) => `تاسك «${t}»`).join(' و') + ' هياخدوا كام ساعة؟ كل واحدة لوحدها.';
 }
 function vSaidForMe() {
-  const me = VO.lines.filter((l) => l.who === 'me' && !l.echo).slice(-3).map((l) => vNorm(l.text)).join(' ');
-  return V_SELF.test(me);
+  const since = vBatchSince();
+  const me = VO.lines.filter((l) => l.who === 'me' && !l.echo && (l.at || 0) >= since).slice(-3).map((l) => vNorm(l.text)).join(' ');
+  return V_SELF.test(me) && !vNamesOther(me);
+}
+// «عايزك تسجل لي تاسكات لزياد القرعلي»: «لي» is "for me, please" when another teammate is named (13 Dec).
+function vNamesOther(text) {
+  const me = String(S.data.me.email || '').toLowerCase();
+  const words = vNorm(text).split(' ').map((w) => w.replace(/^(?:ول|لل|ل|و|ب)(?=[\u0600-\u06FF]{3})/, '')).filter(Boolean);
+  return (S.data.users || []).some((u) => {
+    if (String(u.email).toLowerCase() === me || /\.demo@/.test(String(u.email))) return false;
+    const parts = cleanName(u.name).toLowerCase().split(' '); const k1 = vSkel(parts[0]); const sur = parts.slice(1).join(' ');
+    return words.some((w) => (k1.length >= 2 && vSkel(w) === k1) || (sur && w.length >= 4 && vSkelHit(w, sur)));
+  });
 }
 // A short yes («تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ») — never with a no or a change in it.
 const V_YES_WORD = /^(تمام|ماشي|اه|آه|أه|ايوه|أيوه|ايوة|أيوة|ايوا|أيوا|نعم|اكيد|أكيد|موافق|اوكي|أوكي|اوك|ok|okay|yes|يلا|يالا|نفذ|نفذها|نفذهم|نفذه|سجل|سجلها|سجلهم|اعمل|اعملها|اعملهم|ابعت|ابعتها|ابعتهم|توكل|تمم|تممها|حلو|زي الفل|فل)$/i;
@@ -2348,6 +2393,10 @@ function vCheckTurn() {
   if (VO.lastCancelAt > VO.lastUserAt) return; // the user just cancelled: never push the voice to rebuild that card
   const card = VO.pending && VO.pending.card.state === 'pending';
   const lastMe = [...VO.lines].reverse().find((l) => l.who === 'me');
+  // the card already ran on his yes (still saving, or saved and he only said «نفّذ» again since): the voice's
+  // «اتسجلوا» is true, so no «لسه ما اتسجلش» line (13 Dec: it showed under the Done card)
+  const X = VO.lastExec; const ran = !!X && (X.card.state === 'working' || (X.card.state === 'done' && Date.now() - X.at < 5 * 60000 && vOnlyYesSince(X.at)));
+  if (ran) return;
   const taskTalk = card || (VO.lastActAt && Date.now() - VO.lastActAt < 10 * 60000) || V_TASK_TALK.test((lastMe && lastMe.text) || '');
   if (!taskTalk) return;
   if (vClaimsSave(said, V_EDIT_CLAIM) && !(VO.lastSaveAt > VO.lastUserAt) && !(VO.lastEditAt > VO.lastUserAt)) {
