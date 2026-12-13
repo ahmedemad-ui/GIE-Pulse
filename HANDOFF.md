@@ -587,3 +587,8 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - 241% load (Ahmed, week of 13 Dec): checked read-only against the sheet. The number is right: 84 h of open tasks on him this week (many repeats from voice tests, e.g. «أكلم البارتنرز» ×3, the 6 new tasks = 2 titles on 3 projects) + 2.5 h meetings + 10 h BD = 96.5 / 40.
 - Transcript: unchanged. Arabic speech is shown as Google's transcription; only non-Arabic noise shows «🎙️ سمعتك» (`vLine` render). The model works from the audio, not from that text.
 - Not done: no merge, no web deploy, no version bump, no Drive. Sign-in files and audio settings untouched.
+
+### 3rd round (same branch, 13 Dec, still not merged, not on web)
+- «سجّلي / تسجّلي / عايزك تسجلي / تضيفلي / تحطلي / تكتبلي / سجليلي» now count as tasks for himself (`V_SELF` in voice.js). Before, «عايزك تسجلي» did not match, so Pulse asked who is responsible. Checked on 3 profiles with 14 «for me» wordings and 5 «for someone else» wordings (fake data harness): all right.
+- Spoken lines are no longer shown as text: every line he SAID shows only «🎙️ سمعتك», in every language (Ahmed's call: the caption mishears, Pulse works from the audio). A line he TYPED keeps its text (`typed` flag set in `vTyped`). `vLineHtml` only.
+- When Pulse says «بنفّذ» / «بسجّل», a small grey line under it says «⏳ التنفيذ بياخد من ٣٠ لـ ٥٠ ثانية، خليك معايا» (`.vl.ai.vwait` in styles.css). The 30–50 s is Ahmed's figure; a real save was not timed from here.

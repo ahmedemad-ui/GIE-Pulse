@@ -294,13 +294,16 @@ function vLineHtml(l) {
   if (l.who === 'tool') return `<div class="vtool${l.done ? ' done' : ''}" dir="rtl"><i></i>${esc(l.text)}</div>`;
   if (l.who === 'file') return `<div class="vfile" dir="auto">📎 ${esc(l.text)}</div>`;
   let t = l.text.trim();
-  // the live caption sometimes comes back in the wrong alphabet (Hindi, Chinese, or German like "nach Feierabend");
-  // it heard you fine, so a line of yours with no Arabic at all is shown as "heard" rather than nonsense
-  if (l.who === 'me' && (VFOREIGN.test(t) || !/[\u0600-\u06FF]/.test(t))) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
+  // What you SAID is never shown as text (13 Dec, Ahmed): the live caption mishears often (wrong words, wrong alphabet)
+  // while Pulse works from the audio itself, so every spoken line shows only «سمعتك», in every language.
+  // A line you TYPED is exact, so it keeps its text, as before.
+  if (l.who === 'me' && (!l.typed || VFOREIGN.test(t) || !/[\u0600-\u06FF]/.test(t))) return `<div class="vl me heard" dir="rtl">🎙️ سمعتك</div>`;
   if (l.hide) return '';
   // Pulse was cut off mid-sentence (you started talking): show only the sentences it finished, never half a sentence
   if (l.who === 'ai' && l.cut && !/[.!?؟…]$/.test(t)) { const m = t.match(/^[\s\S]*[.!?؟…]/); if (!m) return ''; t = m[0]; }
-  return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>`;
+  // When Pulse says it is executing («ثواني بنفّذ» / «بسجّل»), a small line under it says how long a save takes (13 Dec, Ahmed)
+  const wait = l.who === 'ai' && /بنف[ّ]?ذ|بسج[ّ]?ل/.test(t) ? `<div class="vl ai vwait" dir="rtl">⏳ التنفيذ بياخد من ٣٠ لـ ٥٠ ثانية، خليك معايا</div>` : '';
+  return `<div class="vl ${l.who}" dir="auto">${esc(t)}</div>${wait}`;
 }
 // Task cards are small forms: the voice fills them, the person fixes anything by tap, then presses تمام.
 // The level beside the hours uses the same names as the task cards (Medium = the default, 12 Dec).
@@ -521,7 +524,7 @@ async function vTyped(t) {
   if (!VO.ready) { await vStart(); if (!VO.ready) return; }
   const cut = !!(VO.sources && VO.sources.length); if (cut) vStopOut(); // typed while Pulse talks = interrupt, like a mic tap
   VO.chimeDue = 0; vGreetDone();
-  VO.cur = {}; vLine('me', t); VO.cur = {}; VO.lastUserAt = Date.now();
+  VO.cur = {}; vLine('me', t); const tl = VO.lines[VO.lines.length - 1]; if (tl && tl.who === 'me') tl.typed = true; VO.cur = {}; VO.lastUserAt = Date.now();
   vState('thinking');
   vSendText(cut ? '[The user typed this while you were still talking, so you stopped. Do not repeat or finish what you were saying; answer only this:] ' + t : t);
 }
@@ -2276,7 +2279,7 @@ function vClaimsSave(t, src) {
   return false;
 }
 // The user's recent words say the tasks are for themselves («سجّل لي»، «سجّلي»، «ضيفلي»، «لنفسي»، «أنا المسؤول عنها»).
-const V_SELF = /(سجل|ضيف|حط|اعمل|اكتب|تسجل|تضيف|تحط|تعمل|تكتب)\s*(لي|ليا|لى|ليه)(?![ء-ي])|(^| )(سجلي|سجلى|ضيفلي|ضيفلى|حطلي|اعملي|لنفسي|بتاعتي|بتوعي|عليا)( |$)|(انا|أنا) (المسؤول|المسئول|اللي هعمل)/;
+const V_SELF = /(سجل|ضيف|حط|اعمل|اكتب|تسجل|تضيف|تحط|تعمل|تكتب)\s*(لي|ليا|لى|ليه)(?![ء-ي])|(^| )(سجلي|سجلى|تسجلي|تسجلى|سجليلي|ضيفلي|ضيفلى|تضيفلي|تضيفلى|حطلي|حطلى|تحطلي|اعملي|اعملى|تعملي|اكتبلي|تكتبلي|لنفسي|بتاعتي|بتوعي|عليا)( |$)|(انا|أنا) (المسؤول|المسئول|اللي هعمل)/;
 // ---- hours he actually said (12 Dec): Pulse once put hours on a 4th task he never gave hours for.
 // The hours the model sends are kept only when his own words (spoken or typed, last 8 minutes) hold that number;
 // otherwise the app asks for that task's hours by its name. A task already asked about by name is never asked twice.

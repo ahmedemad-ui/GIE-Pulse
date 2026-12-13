@@ -635,6 +635,7 @@ body.mode-extra .band .ecg{opacity:.5}
 .vatt{width:38px;height:42px;flex:none;border-radius:12px;border:0;background:transparent;color:#93A19C;display:grid;place-items:center}
 .vatt:hover{color:#C9F26A;background:#16231F}
 .vl.me.heard{color:#93A19C;font-size:13px}
+.vl.ai.vwait{background:none;border:0;padding:0 4px;margin-top:-4px;color:#93A19C;font-size:12px}
 .vtool{align-self:flex-start;display:flex;align-items:center;gap:8px;font:500 13px var(--ar);color:#F5C85F}
 .vtool i{width:14px;height:14px;border-radius:50%;border:2px solid rgba(245,200,95,.3);border-top-color:#F5C85F;animation:vspin .8s linear infinite}
 @keyframes vspin{to{transform:rotate(360deg)}}
