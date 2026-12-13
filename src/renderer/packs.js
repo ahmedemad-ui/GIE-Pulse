@@ -248,7 +248,7 @@ const ciKey = () => {
 const ciRaw = () => { try { return JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { return {}; } };
 // Before check out, st.in comes back as the morning's check in + any task added or finished since then,
 // so Check out (button or voice) = the same check in text plus what's new today.
-const ciState = () => { const st = ciRaw(); if (st.in && !st.outAt) st.in = ciMerge(st.in, true); return st; };
+const ciState = () => { const st = ciRaw(); if (st.in && !st.outAt) st.in = ciMerge(ciNoStar(st.in), true); return st; };
 const ciSave = (st) => { try { localStorage.setItem(ciKey(), JSON.stringify(st)); } catch (e) { /* ignore */ } };
 // Task lines start with "• " (Google Chat showed "* " as a literal star). Older texts saved with "* " still read as task lines.
 const CI_DOT = '• ';
@@ -322,8 +322,11 @@ const ciNoTasks = () => !Object.keys(ciGroups()).length;
 // Has projects: manages one, or had a task in the last 30 days. Without any, "Ready and available" is always fine.
 const ciHasProjects = () => (S.data.managedProjectIds || []).length > 0 || ciRecentProjects(30).length > 0;
 // On send: a project name with nothing under it never goes out (even if someone typed it by hand).
+// No star anywhere in a Check in / Check out message: a "* " line start (old saved texts, typed or voice) becomes "• ",
+// and any other "*" (like **bold**) is dropped. Runs on every text before it is shown or sent.
+const ciNoStar = (text) => String(text || '').replace(/^(\s*)\*+(?=\s|$)/gm, '$1•').replace(/\*/g, '');
 function ciDropEmpty(text) {
-  let L = String(text || '').split('\n');
+  let L = ciNoStar(text).split('\n');
   const names = new Set((S.data.projects || []).map((p) => projectLabel(p.id)).concat(['Other', 'Meetings']));
   const bare = (l) => { const t = String(l || '').trim(); return t.endsWith(':') && names.has(t.slice(0, -1)); };
   for (let i = L.length - 1; i > 0; i--) {
