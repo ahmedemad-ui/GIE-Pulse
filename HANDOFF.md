@@ -688,3 +688,7 @@ Ahmed doesn't want to restrict the team, so nothing counts as extra hours by its
 - Web: branch `claude/pulse-checkin-extra-hours` fast-forwarded into main and pushed, so pages.yml publishes the web. package.json version unchanged (0.9.38), so no desktop/Android builds and nothing new on Drive.
 - The 3 AM `closeWorkDay` trigger installs itself the first time the super admin opens Pulse (or run `installCloseWorkDay()` once from the editor).
 - Desktop/Android still carry the 0.9.38 builds from before this work; they get it at the next version bump, only on Ahmed's word.
+
+## 0.9.39 released (13 Dec 2026, on Ahmed's word)
+- Contents vs 0.9.38: web auto-refresh when a new version takes over; Check in / Check out as two buttons with one task pop-up, no star in the messages, extra hours after 6 PM, Yes/No past 8 hours at check out (Yes → request to the head of PMO + HRM check out), forgotten check-out question, greyed buttons say why, HRM-failure warning; Extra hours page with leave tick and overtime leave from extra entries; old task-hours auto overtime off. Backend Version 32 (already live).
+- Builds: Release workflow → GIE-Pulse-downloads v0.9.39 (exe, dmg, apk). Drive: GIE Drive "Apps - Developed by Ahmed Emad/GIE Pulse" with -2026-12-13 in the names; 0.9.38 builds to trash.
