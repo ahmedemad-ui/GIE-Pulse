@@ -642,7 +642,8 @@ const ACTIONS = {
   },
 
   // ---------- Check in / Check out timer ----------
-  // Extra hours come only from a Yes at Check out ("did you really work past 8 hours?"); the request goes to the head of PMO at once.
+  // Check in at 6 PM or later: counts as Extra hours whole, sent at 3 AM (or at Check out if that is after 3 AM).
+  // Over 8 hours in the day: the person is asked at Check out; Yes sends the request to the head of PMO at once, No sends nothing.
   checkIn(user, p) {
     if (!sheet_('CheckIns')) ensureTab_('CheckIns', TABS.CheckIns);
     ciCols_(); delete MEMO.CheckIns;
@@ -660,7 +661,8 @@ const ACTIONS = {
     const list = rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === user.email && String(r.workDate) === day && r.outAt && r.outAt !== 'none')
       .concat([Object.assign({}, open, { outAt: now.toISOString() })]);
     const h = ciDayHours_(list, limit);
-    return { open: true, workDate: day, limit, total: r1_(h.total), over: r1_(h.over), extraSession: ciIsX_(open), ask: h.over > 0 };
+    // a check in after 6 PM is extra anyway: no question
+    return { open: true, workDate: day, limit, total: r1_(h.normal.reduce((a, r) => a + ciLen_(r), 0)), over: r1_(h.normalOver), extraSession: ciIsX_(open), ask: !ciIsX_(open) && h.normalOver > 0 };
   },
   // overtime: true (Yes, count it) sends the Extra hours request now; false (No, forgot the timer) sends nothing.
   checkOut(user, p) {
@@ -673,7 +675,8 @@ const ACTIONS = {
     const overtime = p.overtime === true ? 'yes' : p.overtime === false ? 'no' : '';
     update_('CheckIns', open._row, { outAt: now.toISOString(), projects: JSON.stringify(projects), overtime });
     let sent = 0;
-    if (overtime === 'yes') { try { sent = closeDayFor_(user.email, String(open.workDate)); } catch (e) {} }
+    // Yes: send now. Checked out after that day was already closed at 3 AM: work it out now.
+    if (overtime === 'yes' || String(open.workDate) < workDay_(now)) { try { sent = closeDayFor_(user.email, String(open.workDate)); } catch (e) {} }
     return { ok: true, workDate: open.workDate, extraHours: sent };
   },
 
@@ -1869,19 +1872,18 @@ function ciDayHours_(list, limit) {
   const late = extra.reduce((a, r) => a + ciLen_(r), 0);
   return { total: list.reduce((a, r) => a + ciLen_(r), 0), over: over + late, normalOver: over, late, normal, extra };
 }
-// One person, one work day, only when their latest answer at Check out was Yes: check ins at 6 PM or later count whole,
-// the others count past hoursPerDay (8). Each project gets one pending Extra hours request for the head of PMO;
-// a request already decided is never changed. A No (forgot the timer) or no answer sends nothing.
+// One person, one work day: check ins at 6 PM or later always count whole; the others count past hoursPerDay (8)
+// only when the latest answer at Check out was Yes (a No, forgot the timer, or no answer: that part counts nothing).
+// Each project gets one pending Extra hours request for the head of PMO; a request already decided is never changed.
 function closeDayFor_(email, day) {
   email = String(email).toLowerCase();
   if (!sheet_('ExtraHours')) ensureTab_('ExtraHours', TABS.ExtraHours);
   delete MEMO.CheckIns; delete MEMO.ExtraHours;
   const s = settings_(); const limit = Number(s.hoursPerDay) || 8;
   const list = rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === email && String(r.workDate) === day && r.outAt && r.outAt !== 'none');
-  const said = list.filter((r) => r.overtime === 'yes' || r.overtime === 'no').sort((a, b) => String(b.outAt).localeCompare(String(a.outAt)))[0];
-  if (!said || said.overtime !== 'yes') return 0;
+  const said = list.filter((r) => !ciIsX_(r) && (r.overtime === 'yes' || r.overtime === 'no')).sort((a, b) => String(b.outAt).localeCompare(String(a.outAt)))[0];
   const h = ciDayHours_(list, limit);
-  const normal = h.normal; const extra = h.extra; const over = h.normalOver; const late = h.late;
+  const normal = h.normal; const extra = h.extra; const over = said && said.overtime === 'yes' ? h.normalOver : 0; const late = h.late;
   const proj = (rs) => rs.reduce((a, r) => ciMergeProjects_(a, ciParse_(r.projects)), []);
   const parts = {};
   ciSplit_(proj(normal), over).concat(ciSplit_(proj(extra), late)).forEach((x) => {
@@ -1901,8 +1903,8 @@ function closeDayFor_(email, day) {
   if (changed && total > 0) heads_().forEach((h) => notify_(h, 'Extra hours · ' + nameOf_(email), total + ' h on ' + day + ' · from Check in / Check out', 'extra', 'timer_' + email + '_' + day));
   return total;
 }
-// Runs every night at ~3 AM Cairo: for anyone who said Yes that day, makes sure the request matches the whole day.
-// Someone who never checked out gets nothing sent; they are asked when they check out, or it is dropped at their next check in.
+// Runs every night at ~3 AM Cairo: closes the work day that just ended for everyone who checked in
+// (check ins after 6 PM, plus the over-8 hours of anyone who said Yes).
 function closeWorkDay() {
   if (!sheet_('CheckIns')) return;
   delete MEMO.CheckIns;

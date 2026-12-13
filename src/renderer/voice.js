@@ -1787,9 +1787,7 @@ const VTOOLS = {
       if (out) {
         const info = await ciOvertimeInfo(st);
         if (info.ask) {
-          if (typeof a.overtime !== 'boolean') return { error: 'ask_overtime', say: info.total > info.limit
-            ? 'اسأل بالظبط: «التايمر بتاعك النهارده ' + ciHrs(info.total) + '. هل اشتغلت فعلًا أكتر من ' + info.limit + ' ساعات وعايز نحسب الوقت الزيادة Extra hours؟ ولا نسيت التايمر شغّال وعايز تعمل Check out بس؟» واستنى الرد، وبعدين نادي الأداة تاني بـ overtime.'
-            : 'اسأل بالظبط: «الـ Check in ده كان بعد الساعة ٦، والتايمر بتاعه ' + ciHrs(info.over) + '. هل اشتغلت فعلًا الوقت ده وعايز نحسبه Extra hours؟ ولا نسيت التايمر شغّال وعايز تعمل Check out بس؟» واستنى الرد، وبعدين نادي الأداة تاني بـ overtime.' };
+          if (typeof a.overtime !== 'boolean') return { error: 'ask_overtime', say: 'اسأل بالظبط: «التايمر بتاعك النهارده ' + ciHrs(info.total) + '. هل اشتغلت فعلًا أكتر من ' + info.limit + ' ساعات وعايز نحسب الوقت الزيادة Extra hours؟ ولا نسيت التايمر شغّال وعايز تعمل Check out بس؟» واستنى الرد، وبعدين نادي الأداة تاني بـ overtime.' };
           overtime = a.overtime;
         }
       }

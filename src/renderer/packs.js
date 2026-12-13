@@ -369,9 +369,9 @@ function ciExtraProjects(st) {
   });
   return [...have.values()];
 }
-// Check in / Check out are also saved on the server (the "timer"). At Check out, when the day's timer is past 8 hours
-// (or it was a check in after 6 PM), the person is asked whether they really worked it. Yes sends an Extra hours request
-// to the head of PMO at once, split over the projects of the tasks; No (forgot the timer) sends nothing.
+// Check in / Check out are also saved on the server (the "timer"). A check in after 6 PM is Extra hours by itself (sent at 3 AM).
+// At Check out of a normal check in, when the day's timer is past 8 hours, the person is asked whether they really worked it:
+// Yes sends an Extra hours request to the head of PMO at once, split over the projects of the tasks; No sends nothing.
 async function ciSaveIn(text, nowIso, extra) {
   const prev = ciRaw(); // checked in again the same work day: keep the hours already done, for the 8 hours question
   const done = prev.inAt && prev.outAt && prev.outAt !== 'none' ? (Number(prev.doneHours) || 0) + Math.max(0, (Date.parse(prev.outAt) - Date.parse(prev.inAt)) / 36e5) : 0;
@@ -391,20 +391,19 @@ async function ciOvertimeInfo(st) {
     const r = await call('checkOutAsk', {});
     if (r && r.open) return { ask: !!r.ask, total: Number(r.total) || 0, over: Number(r.over) || 0, limit: Number(r.limit) || limit, extraSession: !!r.extraSession };
   } catch (e) { /* offline: count on this device */ }
+  if (st.extra) return { ask: false, extraSession: true }; // after 6 PM: extra anyway, no question
   const now = Number(new Date()); const sess = Math.max(0, (now - Date.parse(st.inAt)) / 36e5); const done = Number(st.doneHours) || 0;
-  const over = st.extra ? sess + Math.max(0, done - limit) : Math.max(0, sess + done - limit);
+  const over = Math.max(0, sess + done - limit);
   const r1 = (n) => Math.round(n * 10) / 10;
-  return { ask: over > 0, total: r1(sess + done), over: r1(over), limit, extraSession: !!st.extra };
+  return { ask: over > 0, total: r1(sess + done), over: r1(over), limit, extraSession: false };
 }
 const ciHrs = (n) => { const m = Math.round((Number(n) || 0) * 60); const h = Math.floor(m / 60); const r = m % 60; return (h ? h + (h >= 3 && h <= 10 ? ' ساعات' : ' ساعة') : '') + (h && r ? ' و' : '') + (r ? r + ' دقيقة' : '') || '0 دقيقة'; };
 // Yes / No before Check out. Resolves true (worked it, count it), false (forgot the timer, just check out) or null (went back).
 function ciAskOvertime(info) {
   return new Promise((done) => {
-    const msg = info.total > info.limit
-      ? `التايمر بتاعك النهارده ${ciHrs(info.total)}. هل اشتغلت فعلًا أكتر من ${info.limit} ساعات وعايز نحسب الوقت الزيادة (${ciHrs(info.over)}) Extra hours؟ ولا نسيت التايمر شغّال وعايز تعمل Check out بس؟`
-      : `الـ Check in ده كان بعد الساعة ٦، والتايمر بتاعه ${ciHrs(info.over)}. هل اشتغلت فعلًا الوقت ده وعايز نحسبه Extra hours؟ ولا نسيت التايمر شغّال وعايز تعمل Check out بس؟`;
+    const msg = `التايمر بتاعك النهارده ${ciHrs(info.total)}. هل اشتغلت فعلًا أكتر من ${info.limit} ساعات وعايز نحسب الوقت الزيادة (${ciHrs(info.over)}) Extra hours؟ ولا نسيت التايمر شغّال وعايز تعمل Check out بس؟`;
     const el = document.createElement('div'); el.className = 'cipop'; el.setAttribute('role', 'alertdialog');
-    el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">⏱</span><b>${info.total > info.limit ? 'عدّيت ' + info.limit + ' ساعات النهارده' : 'Extra hours'}</b><p>${esc(msg)}</p>
+    el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">⏱</span><b>${'عدّيت ' + info.limit + ' ساعات النهارده'}</b><p>${esc(msg)}</p>
       <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn dark" type="button" data-otyes>أيوه، احسبهم</button><button class="btn" type="button" data-otno>لأ، Check out بس</button></div>
       <button class="btn link" type="button" data-otback style="font-size:12px;margin-top:6px">رجوع</button></div>`;
     const bye = (v) => { el.remove(); done(v); };
@@ -539,7 +538,7 @@ async function openCheck(kind) {
       const msg = ciDropEmpty(String(ta.value).trim()).trim(); if (!msg) return toast('The message is empty');
       if (S.viewAs) { close(); return toast('Demo view — nothing was sent to the group'); }
       const b = dlg.querySelector('#ciSend'); b.disabled = true;
-      // Check out past 8 hours (or after a check in after 6 PM): ask first. Both answers go on to the usual Check out (group message, HRM).
+      // Check out past 8 hours (not a check in after 6 PM, that one is extra anyway): ask first. Both answers go on to the usual Check out (group message, HRM).
       let overtime;
       if (out) {
         b.textContent = 'Checking…';
