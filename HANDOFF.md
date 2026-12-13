@@ -650,3 +650,17 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Test: harness citest3.js (10 PASS). No release, no version change.
 - Later the same pass: no "*" anywhere in a Check in / Check out message, in every case. `ciNoStar` runs before the text is shown (`ciState`) and before it is sent (`ciDropEmpty`, used by the button and the voice tool): a "* " line start (old saved texts, typed or from voice) becomes "• ", any other "*" (like **bold**) is dropped. Test: harness citest4.js (4 PASS).
 - Pop-up wording made clearer (Ahmed): "… علشان تظهر في رسالة الجروب، ولو اشتغلت أكتر من ٨ ساعات النهارده، الساعات الزيادة تتحفظلك Extra hours." / after 6: "… وعلشان الوقت ده يتحفظلك Extra hours على المشروع الصح."
+
+### 13 Dec — Check out: Yes / No for extra hours (6th pass)
+
+Ahmed doesn't want to restrict the team, so nothing counts as extra hours by itself any more.
+- On Send check out, the app asks the server (`checkOutAsk`) for the day's timer so far (all of today's check ins + this one up to now). If it is past `hoursPerDay` (8), or this was a check in after 6 PM, a Yes / No pop-up shows:
+  «التايمر بتاعك النهارده X. هل اشتغلت فعلًا أكتر من 8 ساعات وعايز نحسب الوقت الزيادة (Y) Extra hours؟ ولا نسيت التايمر شغّال وعايز تعمل Check out بس؟» — buttons «أيوه، احسبهم» / «لأ، Check out بس» / «رجوع».
+  After 6 with under 8 h: «الـ Check in ده كان بعد الساعة ٦، والتايمر بتاعه Y. هل اشتغلت فعلًا الوقت ده وعايز نحسبه Extra hours؟ …».
+- Yes: the usual check out (group message, HRM Clock Out), then `checkOut` with `overtime: true` sends the Extra hours request to the head of PMO at once (`closeDayFor_`), then a pop-up: «اتحسبوا Y، وتقدر تشوفهم في Extra hours. الطلب راح للموافقة.» with "افتح Extra hours".
+- No: the usual check out (group message, HRM Clock Out), `overtime: false`, nothing sent. The real check out time is kept on the row, it just never counts.
+- Back: nothing is sent, still checked in. Server unreachable: the app counts on the device (`doneHours` keeps earlier check ins of the same work day).
+- Voice: `check_in_out` returns `ask_overtime` with the same question; the model asks and calls again with `overtime`.
+- Backend: CheckIns gets an `overtime` column ('yes' / 'no' / ''), added to the header by `ciCols_`. `closeDayFor_` counts a day only when the latest answer that day is Yes. The 3 AM run only brings a Yes day's request up to date (same ids, pending only); it sends nothing for No or no answer.
+- Never checked out by 3 AM: nothing is sent. When they check out later (even after 3 AM) they get the question for that day; if they check in the next day instead, the old one is dropped (outAt 'none').
+- Tests: harness betest3.js (12 PASS), citest5.js (7 PASS: question, Yes/No both keep group message + HRM, Back sends nothing, under 8 h no question). betest.js (old automatic behaviour) retired as betest_old_auto.js.

@@ -24,7 +24,7 @@ const TABS = {
   // extra hours a person worked (logged by them, approved by the head of PMO) -> a balance they can take back as overtime leave
   ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt', 'leaveId'],
   // Check in / Check out times (the "timer"). A work day runs 3 AM to 3 AM Cairo; extra = check in at 6 PM or later.
-  CheckIns: ['id', 'email', 'workDate', 'inAt', 'outAt', 'extra', 'projects', 'createdAt'],
+  CheckIns: ['id', 'email', 'workDate', 'inAt', 'outAt', 'extra', 'projects', 'createdAt', 'overtime'],
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
   VoiceSamples: ['email', 'mime', 'audio', 'updatedAt', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
   MeetingsLog: ['id', 'title', 'projectId', 'recordedBy', 'recordedAt', 'attendees', 'guests', 'summary', 'decisions', 'statusUpdates', 'actionItems', 'guestCommitments'],
@@ -641,25 +641,40 @@ const ACTIONS = {
     return true;
   },
 
-  // ---------- Check in / Check out timer (extra hours are worked out at 3 AM by closeWorkDay) ----------
+  // ---------- Check in / Check out timer ----------
+  // Extra hours come only from a Yes at Check out ("did you really work past 8 hours?"); the request goes to the head of PMO at once.
   checkIn(user, p) {
     if (!sheet_('CheckIns')) ensureTab_('CheckIns', TABS.CheckIns);
-    delete MEMO.CheckIns;
+    ciCols_(); delete MEMO.CheckIns;
     const now = new Date();
     rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === user.email && !r.outAt).forEach((r) => update_('CheckIns', r._row, { outAt: 'none' })); // a forgotten one is never counted
     return append_('CheckIns', { id: uid_(), email: user.email, workDate: workDay_(now), inAt: now.toISOString(), outAt: '', extra: extraTime_(now), projects: JSON.stringify(ciProjects_(p.projects)), createdAt: now.toISOString() });
   },
+  // Before Check out: the day's timer so far (this session up to now included), so the app can ask about extra hours.
+  checkOutAsk(user) {
+    if (!sheet_('CheckIns')) return { open: false };
+    delete MEMO.CheckIns;
+    const open = ciOpen_(user.email); if (!open) return { open: false };
+    const now = new Date(); const limit = Number(settings_().hoursPerDay) || 8;
+    const day = String(open.workDate);
+    const list = rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === user.email && String(r.workDate) === day && r.outAt && r.outAt !== 'none')
+      .concat([Object.assign({}, open, { outAt: now.toISOString() })]);
+    const h = ciDayHours_(list, limit);
+    return { open: true, workDate: day, limit, total: r1_(h.total), over: r1_(h.over), extraSession: ciIsX_(open), ask: h.over > 0 };
+  },
+  // overtime: true (Yes, count it) sends the Extra hours request now; false (No, forgot the timer) sends nothing.
   checkOut(user, p) {
     if (!sheet_('CheckIns')) return { ok: false };
-    delete MEMO.CheckIns;
-    const open = rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === user.email && !r.outAt).sort((a, b) => String(b.inAt).localeCompare(String(a.inAt)))[0];
+    ciCols_(); delete MEMO.CheckIns;
+    const open = ciOpen_(user.email);
     if (!open) return { ok: false };
     const now = new Date();
     const projects = ciMergeProjects_(ciParse_(open.projects), ciProjects_(p.projects));
-    update_('CheckIns', open._row, { outAt: now.toISOString(), projects: JSON.stringify(projects) });
-    // checked out after that day was already closed at 3 AM: work it out now
-    if (String(open.workDate) < workDay_(now)) { try { closeDayFor_(user.email, String(open.workDate)); } catch (e) {} }
-    return { ok: true, workDate: open.workDate };
+    const overtime = p.overtime === true ? 'yes' : p.overtime === false ? 'no' : '';
+    update_('CheckIns', open._row, { outAt: now.toISOString(), projects: JSON.stringify(projects), overtime });
+    let sent = 0;
+    if (overtime === 'yes') { try { sent = closeDayFor_(user.email, String(open.workDate)); } catch (e) {} }
+    return { ok: true, workDate: open.workDate, extraHours: sent };
   },
 
   logExtraWork(user, p) {
@@ -1838,19 +1853,35 @@ function ciSplit_(projects, total) {
   raw.map((r, i) => [r - got[i], i]).sort((x, y) => y[0] - x[0]).forEach((p) => { if (left > 0) { got[p[1]]++; left--; } });
   return list.map((x, i) => ({ projectId: x.projectId, hours: got[i] / 4, titles: x.titles })).filter((x) => x.hours > 0);
 }
-// One person, one work day: check ins at 6 PM or later count whole; the others count past hoursPerDay (8).
-// Each project gets one pending Extra hours request for the head of PMO; a request already decided is never changed.
+function ciCols_() {
+  const sh = sheet_('CheckIns'); if (!sh) return;
+  if (sh.getLastColumn() < TABS.CheckIns.length) { sh.getRange(1, 1, 1, TABS.CheckIns.length).setValues([TABS.CheckIns]); delete MEMO.CheckIns; }
+}
+function ciOpen_(email) {
+  return rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === String(email).toLowerCase() && !r.outAt).sort((a, b) => String(b.inAt).localeCompare(String(a.inAt)))[0];
+}
+const ciIsX_ = (r) => r.extra === true || String(r.extra).toUpperCase() === 'TRUE';
+const ciLen_ = (r) => Math.max(0, (Date.parse(r.outAt) - Date.parse(r.inAt)) / 3600000);
+// The day's timer: total, and what counts as extra (check ins at 6 PM or later whole, the others past hoursPerDay).
+function ciDayHours_(list, limit) {
+  const normal = list.filter((r) => !ciIsX_(r)); const extra = list.filter(ciIsX_);
+  const over = Math.max(0, normal.reduce((a, r) => a + ciLen_(r), 0) - limit);
+  const late = extra.reduce((a, r) => a + ciLen_(r), 0);
+  return { total: list.reduce((a, r) => a + ciLen_(r), 0), over: over + late, normalOver: over, late, normal, extra };
+}
+// One person, one work day, only when their latest answer at Check out was Yes: check ins at 6 PM or later count whole,
+// the others count past hoursPerDay (8). Each project gets one pending Extra hours request for the head of PMO;
+// a request already decided is never changed. A No (forgot the timer) or no answer sends nothing.
 function closeDayFor_(email, day) {
   email = String(email).toLowerCase();
   if (!sheet_('ExtraHours')) ensureTab_('ExtraHours', TABS.ExtraHours);
   delete MEMO.CheckIns; delete MEMO.ExtraHours;
   const s = settings_(); const limit = Number(s.hoursPerDay) || 8;
   const list = rows_('CheckIns').filter((r) => String(r.email).toLowerCase() === email && String(r.workDate) === day && r.outAt && r.outAt !== 'none');
-  const len = (r) => Math.max(0, (Date.parse(r.outAt) - Date.parse(r.inAt)) / 3600000);
-  const isX = (r) => r.extra === true || String(r.extra).toUpperCase() === 'TRUE';
-  const normal = list.filter((r) => !isX(r)); const extra = list.filter(isX);
-  const over = Math.max(0, normal.reduce((a, r) => a + len(r), 0) - limit);
-  const late = extra.reduce((a, r) => a + len(r), 0);
+  const said = list.filter((r) => r.overtime === 'yes' || r.overtime === 'no').sort((a, b) => String(b.outAt).localeCompare(String(a.outAt)))[0];
+  if (!said || said.overtime !== 'yes') return 0;
+  const h = ciDayHours_(list, limit);
+  const normal = h.normal; const extra = h.extra; const over = h.normalOver; const late = h.late;
   const proj = (rs) => rs.reduce((a, r) => ciMergeProjects_(a, ciParse_(r.projects)), []);
   const parts = {};
   ciSplit_(proj(normal), over).concat(ciSplit_(proj(extra), late)).forEach((x) => {
@@ -1870,7 +1901,8 @@ function closeDayFor_(email, day) {
   if (changed && total > 0) heads_().forEach((h) => notify_(h, 'Extra hours · ' + nameOf_(email), total + ' h on ' + day + ' · from Check in / Check out', 'extra', 'timer_' + email + '_' + day));
   return total;
 }
-// Runs every night at ~3 AM Cairo: closes the work day that just ended for everyone who checked in.
+// Runs every night at ~3 AM Cairo: for anyone who said Yes that day, makes sure the request matches the whole day.
+// Someone who never checked out gets nothing sent; they are asked when they check out, or it is dropped at their next check in.
 function closeWorkDay() {
   if (!sheet_('CheckIns')) return;
   delete MEMO.CheckIns;
