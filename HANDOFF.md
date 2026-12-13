@@ -601,7 +601,7 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Not touched: sign-in files, backend, Gemini model/VAD/audio settings.
 
 
-## 13 Dec — Web: reload once when a new version takes over (branch `claude/pulse-web-auto-refresh`, not merged, not on web)
+## 13 Dec — Web: reload once when a new version takes over (merged to main 13 Dec on Ahmed's word, web only, still 0.9.38)
 - Why: Ahmed's iPhone kept showing 0.9.37 behaviour after 0.9.38 went live (spoken text instead of «سمعتك», no 30–50 s line). The service worker is cache-first and nothing reloaded the page, so an app left in the background kept the old code.
 - `web/sw-register.js` only: when a new service worker takes over (`controllerchange`, not on the very first install) the page reloads once, and only when Pulse Voice is closed (`VO.open`), no meeting is recording (`MT.rec/active/busy`), nothing is being typed and the page is visible; otherwise it retries every 3 s. When the app comes back from the background it asks for a new version (`registration.update()`).
 - Web only: sw-register.js is copied by build-web.js; the desktop (Electron) and Android builds don't load it. No version bump and no new desktop/Android builds needed.
