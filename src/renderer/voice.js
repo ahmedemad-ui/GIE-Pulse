@@ -1776,21 +1776,24 @@ const VTOOLS = {
     ok: () => !!window.pulse.chatSend,
     d: { description: 'Send daily Check in or Check out message to PMO TEAM on Google Chat AND clock in/out on GIE HRM (employee.gie.xyz automatically on Desktop, opens employee.gie.xyz on Android/Web).', parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['in', 'out'] }, message: { type: 'STRING', description: 'Optional custom message' }, confirmed: { type: 'BOOLEAN' } }, required: ['kind'] } },
     plan: async (a) => {
-      const out = a.kind === 'out'; const word = out ? 'Check out' : 'Check in';
-      const st = ciState();
-      const text = ciDropEmpty(String(a.message || '').trim() || (out && st.in ? String(st.in).replace(/^Check in:/i, 'Check out:') : ciMessage(word)));
+      const out = a.kind === 'out'; const st = ciState();
+      const extra = out ? !!(st.inAt && !st.outAt && st.extra) : ciExtraNow();
+      const word = ciWord(out, extra);
+      if (extra && !out && ciNoTasks()) return { error: 'extra_hours_need_tasks', say: 'قول: «بعد الساعة ٦ الـ Check in بيتحسب Extra hours، ولازم تضيف تاسكاتك الأول علشان الوقت يتحسب على المشروع. تحب أسجّل التاسك؟»' };
+      const text = ciDropEmpty(String(a.message || '').trim() || (out && st.in ? ciToOut(st.in) : ciMessage(word)));
       const free = text.trim().endsWith(CI_FREE) && ciNoTasks();
       const hasHrm = !!(window.pulse && window.pulse.hrm);
       return { key: [word, text.length].join('#'),
         card: { title: (out ? '🌙 ' : '☀️ ') + word + ' · PMO TEAM', rows: [['Group', 'PMO TEAM (Google Chat)'], ['HRM', hasHrm ? 'Auto Clock ' + (out ? 'Out' : 'In') + ' on employee.gie.xyz' : 'Opens employee.gie.xyz to Clock ' + (out ? 'Out' : 'In')], ['Message', text.length > 350 ? text.slice(0, 350) + '…' : text]] },
         facts: { action: word, group: 'PMO TEAM', hrm_auto: hasHrm, no_tasks: free || undefined }, say: free ? 'قول: «مفيش تاسكات متسجلة ليك النهارده، فالرسالة هتتبعت Ready and available. أبعتها كده؟»' : undefined,
-        data: { out, text, st, hasHrm } };
+        data: { out, text, st, hasHrm, extra } };
     },
-    exec: async ({ out, text, st, hasHrm }) => {
+    exec: async ({ out, text, st, hasHrm, extra }) => {
       const space = (S.data.settings && S.data.settings.chatSpace) || CHAT_SPACE;
       await vWithChat(() => window.pulse.chatSend({ space, text }));
       const now = new Date().toISOString();
-      ciSave(out ? Object.assign(st, { outAt: now, out: text }) : { in: text, inAt: now });
+      ciSave(out ? Object.assign(st, { outAt: now, out: text }) : Object.assign({ in: text, inAt: now }, extra ? { extra: true, day: todayYmd(), xproj: ciTaskProjects() } : {}));
+      const xh = out && extra ? await ciLogExtra(st, now) : 0;
       let hrm = hasHrm ? 'not_saved' : 'open_browser';
       if (hasHrm) {
         try { const hr = await window.pulse.hrm.clock(out ? 'out' : 'in'); if (hr && hr.ok) hrm = hr.already ? 'already' : 'clocked'; } catch (e) { hrm = 'failed'; }
@@ -1798,7 +1801,7 @@ const VTOOLS = {
         try { window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener'); } catch (e) {}
       }
       render();
-      return { note: (out ? 'Checked out' : 'Checked in') + (hrm === 'clocked' ? ' + HRM clocked' : ''), hrm };
+      return { note: (out ? 'Checked out' : 'Checked in') + (extra ? ' (extra hours' + (xh ? ': ' + xh + ' h sent for approval' : '') + ')' : '') + (hrm === 'clocked' ? ' + HRM clocked' : ''), hrm };
     }
   },
   reply_chat: {

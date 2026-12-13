@@ -606,3 +606,12 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - `web/sw-register.js` only: when a new service worker takes over (`controllerchange`, not on the very first install) the page reloads once, and only when Pulse Voice is closed (`VO.open`), no meeting is recording (`MT.rec/active/busy`), nothing is being typed and the page is visible; otherwise it retries every 3 s. When the app comes back from the background it asks for a new version (`registration.update()`).
 - Web only: sw-register.js is copied by build-web.js; the desktop (Electron) and Android builds don't load it. No version bump and no new desktop/Android builds needed.
 - Tested outside the repo (stubbed browser): first install no reload; idle → one reload; voice open / meeting / typing → waits, then reloads; back from background → update check. `npm run check` and `node web/build-web.js` pass. Not touched: sign-in files (build-web.js, bridge.js, WebSession.gs), sw.js, backend, voice.
+
+## 13 Dec — Check in / out: no star, extra hours after 6 PM (branch `claude/pulse-checkin-extra-hours`, NOT merged, NOT released)
+- `src/renderer/packs.js` (+ the voice `check_in_out` tool in `voice.js`). Nothing else touched; no backend change.
+- Task lines in the Chat message start with `• ` instead of `* ` (Google Chat showed the star as text). Texts saved earlier with `* ` still merge and tidy the same way.
+- A check in at 18:00 Cairo time or later is an extra-hours check in: header `Check in extra hours:` with the tasks under it; its check out says `Check out extra hours:`.
+- It needs tasks: Send is blocked (and the voice tool refuses) until the person adds a task. The projects of those tasks are saved with the check in (`extra`, `day`, `xproj` in the `gp_ci_*` localStorage entry).
+- On check out, the time from check in to check out goes to the existing `submitExtraHours` action (ExtraHours tab, pending, the head approves), one row per project, split by the hours of the tasks (equal split when no task has hours). Tasks added during the extra hours count too. No email is sent (the manual Extra hours form sends one).
+- Open: a check in before 18:00 that runs past 18:00 stays normal; a check out after midnight lands on a new day key, so the button shows Check in again (old behaviour).
+- Test: `/home/claude/harness/citest.js` (fake data, 18 checks).

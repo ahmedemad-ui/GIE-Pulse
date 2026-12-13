@@ -238,6 +238,17 @@ const ciRaw = () => { try { return JSON.parse(localStorage.getItem(ciKey()) || '
 // so Check out (button or voice) = the same check in text plus what's new today.
 const ciState = () => { const st = ciRaw(); if (st.in && !st.outAt) st.in = ciMerge(st.in, true); return st; };
 const ciSave = (st) => { try { localStorage.setItem(ciKey(), JSON.stringify(st)); } catch (e) { /* ignore */ } };
+// Task lines start with "• " (Google Chat showed "* " as a literal star). Older texts saved with "* " still read as task lines.
+const CI_DOT = '• ';
+const ciIsItem = (l) => /^\s*[*•]\s*\S/.test(l || '');
+const ciBare = (l) => { const t = String(l || '').trim(); return t === '*' || t === '•'; };
+// Extra hours: a check in started at 6 PM Cairo time or later.
+const CI_EXTRA_FROM = 18;
+const ciCairoHour = (d) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(d || new Date()));
+const ciExtraNow = (d) => ciCairoHour(d) >= CI_EXTRA_FROM;
+// Header word: "Check in" / "Check out", plus " extra hours" when the check in was after 6 PM.
+const ciWord = (out, extra) => (out ? 'Check out' : 'Check in') + (extra ? ' extra hours' : '');
+const ciToOut = (text) => String(text || '').replace(/^Check in( extra hours)?:/i, (m, x) => 'Check out' + (x || '') + ':');
 // My tasks for check in / out, by project: still open, canceled, and the ones done today.
 function ciGroups() {
   const today = todayYmd();
@@ -260,11 +271,11 @@ function ciRecentProjects(days) {
 // tidy (check out): drop project names that still have no tasks, and the empty "* ".
 function ciMerge(inText, tidy) {
   let L = String(inText || '').split('\n');
-  const isItem = (l) => /^\s*\*\s*\S/.test(l || '');
+  const isItem = ciIsItem;
   const groups = ciGroups();
   Object.keys(groups).forEach((k) => {
     const have = new Set(L.map((l) => l.trim()));
-    const add = groups[k].filter((x) => x && !have.has('* ' + x)).map((x) => '* ' + x);
+    const add = groups[k].filter((x) => x && !have.has('* ' + x) && !have.has(CI_DOT + x)).map((x) => CI_DOT + x);
     if (!add.length) return;
     const i = L.findIndex((l, n) => n > 0 && l.trim() === k + ':');
     if (i >= 0) {
@@ -278,7 +289,7 @@ function ciMerge(inText, tidy) {
     if (m >= 0) L.splice(m, 0, ...(m > 1 && L[m - 1].trim() ? [''] : []), ...block, '');
     else { while (L.length > 1 && !L[L.length - 1].trim()) L.pop(); L.push(...(L.length > 1 ? [''] : []), ...block); }
   });
-  if (L.some(isItem)) L = L.filter((l) => l.trim() !== '*' && l.trim() !== CI_FREE);
+  if (L.some(isItem)) L = L.filter((l) => !ciBare(l) && l.trim() !== CI_FREE);
   if (tidy) {
     const names = new Set((S.data.projects || []).map((p) => projectLabel(p.id)).concat(['Other']));
     for (let i = L.length - 1; i > 0; i--) {
@@ -288,7 +299,7 @@ function ciMerge(inText, tidy) {
     }
     L = L.filter((l, n) => l.trim() || (n > 1 && L[n - 1].trim()));
     while (L.length > 1 && !L[L.length - 1].trim()) L.pop();
-    if (L.length === 1) L.push('* ');
+    if (L.length === 1) L.push(CI_DOT);
   }
   return L.join('\n');
 }
@@ -303,10 +314,10 @@ function ciDropEmpty(text) {
   const bare = (l) => { const t = String(l || '').trim(); return t.endsWith(':') && names.has(t.slice(0, -1)); };
   for (let i = L.length - 1; i > 0; i--) {
     if (!bare(L[i])) continue;
-    let j = i + 1; while (j < L.length && (!L[j].trim() || L[j].trim() === '*')) j++;
+    let j = i + 1; while (j < L.length && (!L[j].trim() || ciBare(L[j]))) j++;
     if (j >= L.length || bare(L[j])) L.splice(i, j - i);
   }
-  L = L.filter((l) => l.trim() !== '*');
+  L = L.filter((l) => !ciBare(l));
   L = L.filter((l, n) => l.trim() || (n > 1 && L[n - 1].trim()));
   while (L.length > 1 && !L[L.length - 1].trim()) L.pop();
   if (L.length === 1) L.push(CI_FREE);
@@ -318,11 +329,40 @@ function ciMessage(word) {
   const meets = ((S.meet && S.meet.events) || []).filter((e) => ymd(new Date(e.start)) === today).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .map((e) => new Date(e.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' – ' + (e.title || 'Meeting'));
   const parts = [word + ':'];
-  Object.keys(groups).forEach((k) => parts.push(k + ':\n\n' + groups[k].map((x) => '* ' + x).join('\n')));
+  Object.keys(groups).forEach((k) => parts.push(k + ':\n\n' + groups[k].map((x) => CI_DOT + x).join('\n')));
   // only projects that have tasks; nobody has tasks → "Ready and available" (the dialog says why)
   if (parts.length === 1) return word + ':\n' + CI_FREE;
-  if (meets.length) parts.push('Meetings:\n\n' + meets.map((x) => '* ' + x).join('\n'));
+  if (meets.length) parts.push('Meetings:\n\n' + meets.map((x) => CI_DOT + x).join('\n'));
   return parts[0] + '\n' + parts.slice(1).join('\n\n');
+}
+// Projects of my tasks in the check in (open / done / canceled today), so check out can log the time on them.
+function ciTaskProjects() {
+  const today = todayYmd(); const by = {};
+  (S.data.myTasks || []).filter((t) => t.status === 'open' || ((t.status === 'done' || t.status === 'longer' || t.status === 'notdone') && t.doneAt && ymd(new Date(t.doneAt)) === today))
+    .forEach((t) => { const k = String(t.projectId || ''); const b = by[k] = by[k] || { projectId: k, hours: 0, titles: [] }; b.hours += Number(t.hours) || 0; b.titles.push(String(t.title).trim()); });
+  return Object.values(by);
+}
+// Check out of an extra-hours check in: the time between check in and check out goes to Extra hours (for approval),
+// split over the check in's projects by the hours of their tasks (equal split when no task has hours).
+function ciExtraSplit(st, outIso) {
+  const total = (Date.parse(outIso) - Date.parse(st.inAt)) / 36e5;
+  const list = (st.xproj || []).filter((x) => x && x.titles && x.titles.length);
+  if (!(total > 0) || !list.length) return [];
+  const sum = list.reduce((a, x) => a + (Number(x.hours) || 0), 0);
+  const q = (h) => Math.round(h * 4) / 4;
+  return list.map((x) => ({ projectId: x.projectId, hours: q(total * (sum > 0 ? (Number(x.hours) || 0) / sum : 1 / list.length)),
+    reason: 'Check in extra hours: ' + x.titles.join(', ') })).filter((x) => x.hours > 0);
+}
+async function ciLogExtra(st, outIso) {
+  // tasks added during the extra hours count too
+  const have = new Map((st.xproj || []).map((x) => [x.projectId, x]));
+  (S.data.myTasks || []).filter((t) => t.createdAt && Date.parse(t.createdAt) >= Date.parse(st.inAt) && t.status !== 'canceled_forever').forEach((t) => {
+    const k = String(t.projectId || ''); const x = have.get(k) || { projectId: k, hours: 0, titles: [] }; const title = String(t.title).trim();
+    if (!x.titles.includes(title)) { x.titles.push(title); x.hours += Number(t.hours) || 0; } have.set(k, x);
+  });
+  const parts = ciExtraSplit(Object.assign({}, st, { xproj: [...have.values()] }), outIso); let n = 0;
+  for (const x of parts) { try { await call('submitExtraHours', { workDate: st.day || ymd(new Date(st.inAt)), hours: x.hours, reason: x.reason.slice(0, 600), projectId: x.projectId }); n += x.hours; } catch (e) { /* the toast says what was logged */ } }
+  return Math.round(n * 100) / 100;
 }
 // First open of the day without a check in: dim the page, ring the Check in button, point at it, then get out of the way.
 function ciSpotlight() {
@@ -362,15 +402,17 @@ function ciButton() {
 }
 async function openCheck() {
   const st = ciState(); const out = !!(st.inAt && !st.outAt);
-  const word = out ? 'Check out' : 'Check in';
+  const extra = out ? !!st.extra : ciExtraNow();
+  const word = ciWord(out, extra);
+  const needTasks = extra && !out && ciNoTasks();
   const hasHrm = !!(window.pulse && window.pulse.hrm);
   let hrmOn = hasHrm && localStorage.getItem('gp_hrm_sync') !== '0';
   let hrmWebOn = !hasHrm && localStorage.getItem('gp_hrm_web') !== '0';
   let hrmSt = hasHrm && window.pulse.hrm.status ? await window.pulse.hrm.status().catch(() => ({ saved: false })) : { saved: false };
   let showCreds = false;
-  let text = out && st.in ? String(st.in).replace(/^Check in:/i, 'Check out:') : ciMessage(word);
+  let text = out && st.in ? ciToOut(st.in) : ciMessage(word);
   modal(`<div class="cihead ${out ? 'out' : ''}"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><div><h2 style="margin:0">${word}</h2><span class="muted" style="font-size:13px">Goes to <b>PMO TEAM</b> on Google Chat, from your account</span></div></div>
-    ${ciNoTasks() ? `<div class="cinote" dir="rtl"><span>مفيش تاسكات متسجلة ليك النهارده، علشان كده الرسالة هتتبعت <b dir="ltr">${CI_FREE}</b>. لو عندك شغل، ضيف تاسك الأول.</span><button class="btn small dark" type="button" id="ciAddTask">+ Add my task</button></div>` : ''}
+    ${extra ? `<div class="cinote" dir="rtl"><span>${out ? 'الوقت من الـ Check in لحد دلوقتي هيتسجل <b>Extra hours</b> على مشاريع تاسكاتك ويروح للموافقة.' : 'بعد الساعة ٦ الـ Check in بيتحسب <b>Extra hours</b>، ولازم تكون ضايف تاسكاتك علشان الوقت يتحسب على المشروع الصح.'}</span>${needTasks ? '<button class="btn small dark" type="button" id="ciAddTask">+ Add my task</button>' : ''}</div>` : ciNoTasks() ? `<div class="cinote" dir="rtl"><span>مفيش تاسكات متسجلة ليك النهارده، علشان كده الرسالة هتتبعت <b dir="ltr">${CI_FREE}</b>. لو عندك شغل، ضيف تاسك الأول.</span><button class="btn small dark" type="button" id="ciAddTask">+ Add my task</button></div>` : ''}
     <textarea class="field citext" id="ciText" dir="auto" rows="12" aria-label="Message">${esc(text)}</textarea>
     ${hasHrm ? `<div class="stack" style="gap:6px;background:var(--paper);padding:10px 12px;border-radius:12px">
       <div class="between" style="gap:8px;flex-wrap:wrap">
@@ -412,6 +454,7 @@ async function openCheck() {
     const at = dlg.querySelector('#ciAddTask'); if (at) at.onclick = () => { close(); const b = document.getElementById('btnMine') || [...document.querySelectorAll('button')].find((x) => /Add my task/.test(x.textContent) && x !== at); if (b) b.click(); };
     dlg.querySelector('#ciFresh').onclick = () => { text = ciMessage(word); ta.value = text; };
     dlg.querySelector('#ciSend').onclick = async () => {
+      if (needTasks) return toast('بعد الساعة ٦ لازم تضيف تاسكاتك الأول علشان الـ Extra hours تتحسب على المشروع');
       const msg = ciDropEmpty(String(ta.value).trim()).trim(); if (!msg) return toast('The message is empty');
       if (S.viewAs) { close(); return toast('Demo view — nothing was sent to the group'); }
       const b = dlg.querySelector('#ciSend'); b.disabled = true; b.textContent = 'Sending…';
@@ -424,7 +467,9 @@ async function openCheck() {
         } else { b.disabled = false; b.textContent = 'Send'; return toast('Not sent: ' + (e.message || e)); }
       }
       const now = new Date().toISOString();
-      ciSave(out ? Object.assign(st, { outAt: now, out: msg }) : { in: msg, inAt: now });
+      ciSave(out ? Object.assign(st, { outAt: now, out: msg }) : Object.assign({ in: msg, inAt: now }, extra ? { extra: true, day: todayYmd(), xproj: ciTaskProjects() } : {}));
+      let xh = 0;
+      if (out && st.extra) { b.textContent = 'Logging extra hours…'; xh = await ciLogExtra(st, now); }
       let hrmMsg = '';
       if (hasHrm && hrmOn) {
         b.textContent = 'Clocking ' + (out ? 'out' : 'in') + '…';
@@ -434,7 +479,7 @@ async function openCheck() {
         } catch (e) { /* skip silently if HRM unreachable */ }
       }
       close();
-      const baseToast = (out ? '🌙 Checked out — see you tomorrow' : '☀️ Checked in — have a good day') + hrmMsg;
+      const baseToast = (out ? (extra ? '🌙 Checked out' + (xh ? ' · ' + xh + ' h sent as extra hours' : '') : '🌙 Checked out — see you tomorrow') : (extra ? '☀️ Checked in · extra hours' : '☀️ Checked in — have a good day')) + hrmMsg;
       if (!hasHrm && hrmWebOn) {
         const openHrm = () => window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener');
         const opened = openHrm();
