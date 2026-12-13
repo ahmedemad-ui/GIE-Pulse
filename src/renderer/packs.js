@@ -414,6 +414,11 @@ function ciAskOvertime(info) {
   });
 }
 // After a Yes: the hours were counted and are on My Extra Hours.
+// HRM Clock in / out was tried and did not go through: one line and a button that opens HRM (only on a real failure).
+function ciHrmFailed(out) {
+  const w = out ? 'Out' : 'In';
+  toast('الـ Clock ' + w + ' على HRM ماتعملش، اعمله بنفسك', { label: '🕒 افتح HRM ↗', run: () => window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener') });
+}
 function ciCounted(hours) {
   const el = document.createElement('div'); el.className = 'cipop'; el.setAttribute('role', 'alertdialog');
   el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">✓</span><b>Extra hours</b><p>${esc('اتحسبوا' + (hours ? ' ' + ciHrs(hours) : '') + '، وتقدر تشوفهم في Extra hours. الطلب راح للموافقة.')}</p>
@@ -466,15 +471,18 @@ function ciButton() {
 // the tasks go in the message, and they put the time on the right project for Extra hours (after 6, or past 8 hours that day).
 // Someone with no projects at all can still send "Ready and available".
 function ciPopup(out, extra, noTasks, onAdd) {
-  const why = extra ? 'وعلشان الوقت ده يتحفظلك Extra hours على المشروع الصح' : 'ولو اشتغلت أكتر من ٨ ساعات النهارده، الساعات الزيادة تتحفظلك Extra hours';
-  let msg = (out ? 'راجع تاسكاتك ومشروعك قبل الـ Check out' : 'سجّل تاسكاتك ومشروعك قبل الـ Check in') + ' علشان تظهر في رسالة الجروب، ' + why + '.';
-  if (!out && noTasks) msg += ciHasProjects() ? (extra ? ' بعد الساعة ٦ لازم تضيف تاسكاتك الأول.' : '') : ' ولو مفيش عندك مشاريع، الرسالة هتتبعت Ready and available.';
+  const title = out ? 'راجع تاسكاتك قبل الـ Check out' : 'سجّل تاسكاتك الأول';
+  const why2 = extra ? 'الوقت ده كله هيتحسب Extra hours على المشروع اللي هتسجّله' : 'لو اشتغلت أكتر من ٨ ساعات، نحسبلك الساعات الزيادة Extra hours على المشروع الصح';
+  let last = 'لو مسجّلتش تاسكات، الرسالة هتطلع «Ready and available» ومش هنقدر نسجّلك أي Extra hours.';
+  if (extra && !out && noTasks && ciHasProjects()) last = 'بعد الساعة ٦ لازم تضيف تاسكاتك الأول.';
+  const groups = ciGroups();
+  const list = Object.keys(groups).map((k) => `<div class="cipoplist"><b>${esc(k)}</b>${groups[k].map((x) => `<span>• ${esc(x)}</span>`).join('')}</div>`).join('');
   const el = document.createElement('div'); el.className = 'cipop'; el.setAttribute('role', 'alertdialog');
-  el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><b>${extra ? 'Extra hours' : out ? 'Check out' : 'Check in'}</b><p>${esc(msg)}</p><div class="row" style="gap:8px;justify-content:center">${!out && noTasks && onAdd ? '<button class="btn dark" type="button" data-ciadd>+ Add my task</button>' : ''}<button class="btn${!out && noTasks && onAdd ? '' : ' dark'}" type="button" data-ciok>تمام</button></div></div>`;
+  el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><b>${title}</b><p>لازم تسجّل تاسكاتك ومشروعك علشان:<br>• تظهر في رسالة الجروب<br>• ${why2}</p><p>${esc(last)}</p>${list}<div class="row" style="gap:8px;justify-content:center">${onAdd ? '<button class="btn" type="button" data-ciadd>+ Add my task</button>' : ''}<button class="btn dark" type="button" data-ciok>${out ? 'Check out' : 'Check in'}</button></div></div>`;
   const bye = () => el.remove();
   el.querySelector('[data-ciok]').onclick = bye; el.addEventListener('click', (e) => { if (e.target === el) bye(); });
   const add = el.querySelector('[data-ciadd]'); if (add) add.onclick = () => { bye(); onAdd(); };
-  document.body.appendChild(el); setTimeout(() => { const x = el.querySelector('button'); if (x) x.focus(); }, 50);
+  document.body.appendChild(el); setTimeout(() => { const x = el.querySelector('[data-ciok]'); if (x) x.focus(); }, 50);
   return el;
 }
 // Forgot to Check out on an earlier day: found at the next Check in (on the server, or this device if it can't be reached).
@@ -559,7 +567,7 @@ async function openCheck(kind) {
     <div class="between" style="gap:8px;flex-wrap:wrap"><button class="btn link" type="button" id="ciFresh">↻ Rebuild from my tasks</button>
       <div class="row" style="gap:8px"><button class="btn" type="button" data-close>Cancel</button><button class="btn dark" type="button" id="ciSend">Send ${out ? 'check out' : 'check in'}</button></div></div>`,
   (dlg, close) => {
-    ciPopup(out, extra, !out && ciNoTasks(), () => { const at = dlg.querySelector('#ciAddTask'); if (at) at.click(); });
+    ciPopup(out, extra, !out && ciNoTasks(), () => { const at = dlg.querySelector('#ciAddTask'); if (at) return at.click(); close(); const m = document.getElementById('btnMine') || [...document.querySelectorAll('button')].find((x) => /Add my task/.test(x.textContent)); if (m) m.click(); });
     const ta = dlg.querySelector('#ciText'); ta.oninput = () => { text = ta.value; };
     const hcb = dlg.querySelector('#ciHrm');
     if (hcb) hcb.onchange = () => { hrmOn = hcb.checked; try { localStorage.setItem('gp_hrm_sync', hrmOn ? '1' : '0'); } catch (e) {} };
@@ -607,13 +615,14 @@ async function openCheck(kind) {
       b.textContent = 'Saving…';
       let saved = null;
       if (out) saved = await ciSaveOut(st, msg, now, overtime); else await ciSaveIn(msg, now, extra);
-      let hrmMsg = '';
+      let hrmMsg = ''; let hrmFail = false;
       if (hasHrm && hrmOn) {
         b.textContent = 'Clocking ' + (out ? 'out' : 'in') + '…';
         try {
           const hr = await window.pulse.hrm.clock(out ? 'out' : 'in');
           if (hr && hr.ok) hrmMsg = hr.already ? ' · GIE HRM already clocked ' + (out ? 'out' : 'in') : ' + Clocked ' + (out ? 'Out' : 'In') + ' on GIE HRM';
-        } catch (e) { /* skip silently if HRM unreachable */ }
+          else hrmFail = true;
+        } catch (e) { hrmFail = true; }
       }
       close();
       const baseToast = (out ? '🌙 Checked out — see you tomorrow' : (extra ? '☀️ Checked in · extra hours' : '☀️ Checked in — have a good day')) + hrmMsg;
@@ -621,6 +630,8 @@ async function openCheck(kind) {
         const openHrm = () => window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener');
         const opened = openHrm();
         toast(baseToast, opened ? null : { label: '🕒 Clock ' + (out ? 'Out' : 'In') + ' ↗', run: openHrm });
+      } else if (hrmFail) {
+        ciHrmFailed(out); // the system tried and it did not go through: say so, with a button to do it by hand
       } else {
         toast(baseToast);
       }

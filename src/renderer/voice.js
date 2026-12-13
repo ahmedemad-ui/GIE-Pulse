@@ -1826,10 +1826,11 @@ const VTOOLS = {
         try { window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener'); } catch (e) {}
       }
       render();
+      if (hasHrm && hrm !== 'clocked' && hrm !== 'already' && typeof ciHrmFailed === 'function') ciHrmFailed(out);
       if (out && overtime === true && saved && saved.ok && typeof ciCounted === 'function') ciCounted(saved.extraHours);
       if (fx && fx.extraHours > 0 && typeof ciCounted === 'function') ciCounted(fx.extraHours);
       const xh = (fx ? ' + forgotten Check out closed' + (fx.extraHours > 0 ? ', ' + fx.extraHours + ' h Extra hours sent for approval' : '') : '') + (out && overtime === true ? (saved && saved.ok ? ' + Extra hours counted (' + (saved.extraHours || 0) + ' h), sent for approval; say «اتحسبوا، وتقدر تشوفهم في Extra hours»' : ' + Extra hours NOT saved') : '');
-      return { note: (out ? 'Checked out' : 'Checked in') + (extra ? ' (extra hours check in)' : '') + (hrm === 'clocked' ? ' + HRM clocked' : '') + xh, hrm };
+      return { note: (out ? 'Checked out' : 'Checked in') + (extra ? ' (extra hours check in)' : '') + (hrm === 'clocked' ? ' + HRM clocked' : hasHrm && hrm !== 'already' ? ' + HRM Clock ' + (out ? 'out' : 'in') + ' did NOT go through; say «الـ Clock ' + (out ? 'out' : 'in') + ' على HRM ماتعملش، اعمله بنفسك»' : '') + xh, hrm };
     }
   },
   reply_chat: {
