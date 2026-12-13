@@ -232,7 +232,16 @@ function startCheers() {
 
 /* ---------- daily Check in / Check out to the PMO TEAM space on Google Chat ---------- */
 const CHAT_SPACE = 'spaces/AAAAzIYr9vI'; // PMO TEAM
-const ciKey = () => 'gp_ci_' + (S.data.me.email || '') + '_' + todayYmd();
+const ciKeyOf = (day) => 'gp_ci_' + (S.data.me.email || '') + '_' + day;
+// Until 6 AM, a check in from yesterday that has no check out yet is still the current one (event days end late).
+const ciKey = () => {
+  const t = ciKeyOf(todayYmd());
+  if (new Date().getHours() < 6 && !localStorage.getItem(t)) {
+    const y = ciKeyOf(ymd(new Date(Date.now() - 864e5)));
+    try { const st = JSON.parse(localStorage.getItem(y) || '{}'); if (st.inAt && !st.outAt) return y; } catch (e) { /* ignore */ }
+  }
+  return t;
+};
 const ciRaw = () => { try { return JSON.parse(localStorage.getItem(ciKey()) || '{}'); } catch (e) { return {}; } };
 // Before check out, st.in comes back as the morning's check in + any task added or finished since then,
 // so Check out (button or voice) = the same check in text plus what's new today.
@@ -342,27 +351,52 @@ function ciTaskProjects() {
     .forEach((t) => { const k = String(t.projectId || ''); const b = by[k] = by[k] || { projectId: k, hours: 0, titles: [] }; b.hours += Number(t.hours) || 0; b.titles.push(String(t.title).trim()); });
   return Object.values(by);
 }
-// Check out of an extra-hours check in: the time between check in and check out goes to Extra hours (for approval),
-// split over the check in's projects by the hours of their tasks (equal split when no task has hours).
-function ciExtraSplit(st, outIso) {
-  const total = (Date.parse(outIso) - Date.parse(st.inAt)) / 36e5;
-  const list = (st.xproj || []).filter((x) => x && x.titles && x.titles.length);
+// Extra hours at check out (company rule: time past 8 hours counts as extra):
+// - a check in started at 6 PM or later: the whole time is extra;
+// - any other check in: only the time past 8 hours today (earlier check ins today count), and the message stays normal.
+function ciExtraHours(st, outIso) {
+  const sess = (Date.parse(outIso) - Date.parse(st.inAt)) / 36e5;
+  if (!(sess > 0)) return 0;
+  if (st.extra) return sess;
+  const limit = Number(S.data.settings && S.data.settings.hoursPerDay) || 8;
+  return Math.max(0, (Number(st.done) || 0) + sess - limit - (Number(st.xdone) || 0));
+}
+// Split the extra time over the projects, by the hours of their tasks (equal split when no task has hours).
+function ciExtraSplit(list, total, label) {
+  list = (list || []).filter((x) => x && x.titles && x.titles.length);
   if (!(total > 0) || !list.length) return [];
   const sum = list.reduce((a, x) => a + (Number(x.hours) || 0), 0);
-  const q = (h) => Math.round(h * 4) / 4;
-  return list.map((x) => ({ projectId: x.projectId, hours: q(total * (sum > 0 ? (Number(x.hours) || 0) / sum : 1 / list.length)),
-    reason: 'Check in extra hours: ' + x.titles.join(', ') })).filter((x) => x.hours > 0);
+  // in quarter hours, so the parts always add up to the (rounded) total
+  const units = Math.round(total * 4);
+  const raw = list.map((x) => units * (sum > 0 ? (Number(x.hours) || 0) / sum : 1 / list.length));
+  const got = raw.map(Math.floor); let left = units - got.reduce((a, x) => a + x, 0);
+  raw.map((r, i) => [r - got[i], i]).sort((x, y) => y[0] - x[0]).forEach(([, i]) => { if (left > 0) { got[i]++; left--; } });
+  return list.map((x, i) => ({ projectId: x.projectId, hours: got[i] / 4, reason: label + ': ' + x.titles.join(', ') })).filter((x) => x.hours > 0);
 }
-async function ciLogExtra(st, outIso) {
-  // tasks added during the extra hours count too
-  const have = new Map((st.xproj || []).map((x) => [x.projectId, x]));
+// Projects for the extra time: an extra check in uses the tasks it was sent with + tasks added since; otherwise today's tasks.
+function ciExtraProjects(st) {
+  if (!st.extra) return ciTaskProjects();
+  const have = new Map((st.xproj || []).map((x) => [x.projectId, { projectId: x.projectId, hours: Number(x.hours) || 0, titles: (x.titles || []).slice() }]));
   (S.data.myTasks || []).filter((t) => t.createdAt && Date.parse(t.createdAt) >= Date.parse(st.inAt) && t.status !== 'canceled_forever').forEach((t) => {
     const k = String(t.projectId || ''); const x = have.get(k) || { projectId: k, hours: 0, titles: [] }; const title = String(t.title).trim();
     if (!x.titles.includes(title)) { x.titles.push(title); x.hours += Number(t.hours) || 0; } have.set(k, x);
   });
-  const parts = ciExtraSplit(Object.assign({}, st, { xproj: [...have.values()] }), outIso); let n = 0;
+  return [...have.values()];
+}
+// Check in: a new check in on the same day keeps the hours already worked today (for the 8-hour rule).
+function ciSaveIn(text, nowIso, extra) {
+  const prev = ciRaw(); const carry = prev.outAt && prev.day === todayYmd() ? { done: Number(prev.done) || 0, xdone: Number(prev.xdone) || 0 } : {};
+  ciSave(Object.assign({ in: text, inAt: nowIso, day: todayYmd() }, carry, extra ? { extra: true, xproj: ciTaskProjects() } : {}));
+}
+// Check out: log the extra time (pending, for the Head of PMO), then save. Returns the hours sent.
+async function ciSaveOut(st, text, outIso) {
+  const sess = Math.max(0, (Date.parse(outIso) - Date.parse(st.inAt)) / 36e5);
+  const parts = ciExtraSplit(ciExtraProjects(st), ciExtraHours(st, outIso), st.extra ? 'Check in extra hours' : 'Over ' + ((S.data.settings && S.data.settings.hoursPerDay) || 8) + ' h on the check in timer');
+  let n = 0;
   for (const x of parts) { try { await call('submitExtraHours', { workDate: st.day || ymd(new Date(st.inAt)), hours: x.hours, reason: x.reason.slice(0, 600), projectId: x.projectId }); n += x.hours; } catch (e) { /* the toast says what was logged */ } }
-  return Math.round(n * 100) / 100;
+  n = Math.round(n * 100) / 100;
+  ciSave(Object.assign(st, { outAt: outIso, out: text, done: (Number(st.done) || 0) + sess, xdone: (Number(st.xdone) || 0) + n }));
+  return n;
 }
 // First open of the day without a check in: dim the page, ring the Check in button, point at it, then get out of the way.
 function ciSpotlight() {
@@ -396,12 +430,17 @@ function ciSpotlight() {
 }
 function ciButton() {
   if (role() === 'head' && !has('pm') && !has('coordinator')) return '';
-  const st = ciRaw();
-  if (st.outAt) return `<button class="btn ghostlight cibtn" type="button" id="btnCheck" title="Checked out at ${esc(new Date(st.outAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))} — tap to check in again">✓ Checked out · ☀️ Check in</button>`;
-  return st.inAt ? '<button class="btn ghostlight cibtn out" type="button" id="btnCheck">🌙 Check out</button>' : '<button class="btn ghostlight cibtn" type="button" id="btnCheck">☀️ Check in</button>';
+  // two buttons: Check in works when you're not checked in, Check out when you are
+  const st = ciRaw(); const open = !!(st.inAt && !st.outAt);
+  const hm = (iso) => esc(new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+  return `<button class="btn ghostlight cibtn${open ? ' done' : ''}" type="button" id="btnCheck" ${open ? `disabled title="Checked in at ${hm(st.inAt)}"` : st.outAt ? `title="Checked out at ${hm(st.outAt)} — tap to check in again"` : ''}>☀️ Check in</button>`
+    + `<button class="btn ghostlight cibtn out${open ? '' : ' done'}" type="button" id="btnCheckOut" ${open ? '' : `disabled title="${st.outAt ? 'Checked out at ' + hm(st.outAt) : 'Check in first'}"`}>🌙 Check out</button>`;
 }
-async function openCheck() {
-  const st = ciState(); const out = !!(st.inAt && !st.outAt);
+async function openCheck(kind) {
+  const st = ciState(); const open = !!(st.inAt && !st.outAt);
+  if (kind === 'out' && !open) return toast('Check in first');
+  if (kind === 'in' && open) return toast('You are already checked in');
+  const out = open;
   const extra = out ? !!st.extra : ciExtraNow();
   const word = ciWord(out, extra);
   const needTasks = extra && !out && ciNoTasks();
@@ -467,9 +506,8 @@ async function openCheck() {
         } else { b.disabled = false; b.textContent = 'Send'; return toast('Not sent: ' + (e.message || e)); }
       }
       const now = new Date().toISOString();
-      ciSave(out ? Object.assign(st, { outAt: now, out: msg }) : Object.assign({ in: msg, inAt: now }, extra ? { extra: true, day: todayYmd(), xproj: ciTaskProjects() } : {}));
       let xh = 0;
-      if (out && st.extra) { b.textContent = 'Logging extra hours…'; xh = await ciLogExtra(st, now); }
+      if (out) { b.textContent = 'Saving…'; xh = await ciSaveOut(st, msg, now); } else ciSaveIn(msg, now, extra);
       let hrmMsg = '';
       if (hasHrm && hrmOn) {
         b.textContent = 'Clocking ' + (out ? 'out' : 'in') + '…';
@@ -479,7 +517,7 @@ async function openCheck() {
         } catch (e) { /* skip silently if HRM unreachable */ }
       }
       close();
-      const baseToast = (out ? (extra ? '🌙 Checked out' + (xh ? ' · ' + xh + ' h sent as extra hours' : '') : '🌙 Checked out — see you tomorrow') : (extra ? '☀️ Checked in · extra hours' : '☀️ Checked in — have a good day')) + hrmMsg;
+      const baseToast = (out ? (xh ? '🌙 Checked out · ' + xh + ' h sent as extra hours' : '🌙 Checked out — see you tomorrow') : (extra ? '☀️ Checked in · extra hours' : '☀️ Checked in — have a good day')) + hrmMsg;
       if (!hasHrm && hrmWebOn) {
         const openHrm = () => window.open('https://employee.gie.xyz/app/dashboard', '_blank', 'noopener');
         const opened = openHrm();

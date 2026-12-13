@@ -615,3 +615,11 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - On check out, the time from check in to check out goes to the existing `submitExtraHours` action (ExtraHours tab, pending, the head approves), one row per project, split by the hours of the tasks (equal split when no task has hours). Tasks added during the extra hours count too. No email is sent (the manual Extra hours form sends one).
 - Open: a check in before 18:00 that runs past 18:00 stays normal; a check out after midnight lands on a new day key, so the button shows Check in again (old behaviour).
 - Test: `/home/claude/harness/citest.js` (fake data, 18 checks).
+
+### Same branch, 2nd pass (Ahmed's answers, 13 Dec)
+- Two buttons: `☀️ Check in` (`#btnCheck`) and `🌙 Check out` (`#btnCheckOut`, new binding in `app.js`). Only the one that applies is active. Voice refuses a second check in / a check out without a check in.
+- 8-hour rule (company rule): a normal check out logs only the time past `hoursPerDay` (8) today as extra hours, counting earlier check ins of the same day; the message stays normal. A check in at 18:00+ (after a check out, or the first of the day) is all extra, as before.
+- After midnight: until 06:00, a check in from yesterday with no check out is still the current one, so Check out works and the time goes on the check in's day. After 06:00 a forgotten one is dropped (old behaviour).
+- Split over projects is done in quarter hours so the parts add up to the total.
+- Watch: the backend also makes automatic approved overtime from done task hours over 8 a day (`syncDailyOvertime_`). Both can count the same day; not changed, Ahmed to decide.
+- Tests: `/home/claude/harness/citest.js` (text, 14) and `citest2.js` (buttons, 8 h, midnight, 13).

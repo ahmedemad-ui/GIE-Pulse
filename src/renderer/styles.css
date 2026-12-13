@@ -554,6 +554,7 @@ body.mode-extra .band .ecg{opacity:.5}
 .cibtn{border-color:rgba(245,200,95,.55)!important;color:#FFE7A8!important}
 .cibtn.out{border-color:rgba(147,161,210,.6)!important;color:#D6DAF5!important}
 .cibtn.done{opacity:.7}
+.cibtn:disabled{opacity:.45;cursor:not-allowed}
 .cihead{display:flex;gap:12px;align-items:center;margin:-26px -26px 0;padding:22px 26px;border-radius:22px 22px 0 0;background:linear-gradient(135deg,#FFF4D6,#FFE7B0)}
 .cihead.out{background:linear-gradient(135deg,#1D1B57,#2C1F63);color:#F3F1FF}.cihead.out .muted{color:#C9C6F0!important}
 .ciico{font-size:30px}
