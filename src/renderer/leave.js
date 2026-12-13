@@ -74,19 +74,31 @@ function renderLeave() {
   if (!L.otApprover && approvers.length) L.otApprover = approvers[0].email;
   const late = (L.type === 'annual' || L.type === 'ot') && L.start && leadDays(L.start) < (st.leaveNoticeDays || 3);
   const t = LEAVE_TYPES[L.type];
-  const otMissing = L.type === 'ot' && (!L.otDate || !String(L.reason).trim());
-  const approvedX = (d.myExtra || []).filter((x) => x.status === 'approved');
+  // overtime leave: pick one or more of your approved extra hours (each used once), or write the project and reason
+  const approvedX = (d.myExtra || []).filter((x) => x.status === 'approved' && !x.leaveId);
+  L.otIds = (L.otIds || []).filter((id) => approvedX.some((x) => x.id === id));
+  const otPicked = approvedX.filter((x) => L.otIds.includes(x.id));
+  const otHave = otPicked.reduce((a, x) => a + (Number(x.hours) || 0), 0);
+  const otNeed = (L.start ? workDays(L.start, L.end || L.start) || 1 : 1) * (st.hoursPerDay || 8);
+  const otManual = !approvedX.length || S.lvOtOther;
+  const otMissing = L.type === 'ot' && !otPicked.length && (!L.otDate || !String(L.reason).trim());
   const form = !L.type ? '' : `<section class="card float stack leaveform" style="gap:14px">
       <div class="between"><div><span class="label">${t.icon} ${esc(t.en)}</span><div class="ar muted" dir="rtl" style="font-size:13px">${esc(t.ar)}</div></div><button class="btn small" type="button" id="lvClose">← Change type</button></div>
       ${L.type === 'ot' ? `<div class="otreq ${otMissing && S.lvTried ? 'bad' : ''}">
           <div class="between"><span class="label">Your extra hours first <span class="req">*</span></span><span class="xbal">Balance <b>${r1(bal.balance)} h</b></span></div>
-          <div class="row" style="gap:12px;flex-wrap:wrap">
+          ${approvedX.length ? `<div class="stack otpick" style="gap:8px">
+            ${otPicked.map((x) => `<div class="otrow"><input type="checkbox" checked disabled aria-label="Used for this leave"><b class="mono">${esc(r1(x.hours))} h</b><span class="muted">${esc(fmtDate(x.workDate))}</span>${x.projectId ? `<span class="pill">${esc(projectLabel(x.projectId))}</span>` : ''}<span class="ottask" dir="auto">${esc(xTask(x))}</span><button class="btn link" type="button" data-otdel="${esc(x.id)}" aria-label="Remove">✕</button></div>`).join('')}
+            ${approvedX.length > otPicked.length ? `<select class="field" id="lvOtAdd"><option value="">+ ${otPicked.length ? 'Add more extra hours' : 'Choose from your extra hours'}…</option>${approvedX.filter((x) => !L.otIds.includes(x.id)).map((x) => `<option value="${esc(x.id)}">${esc(fmtDate(x.workDate))} · ${esc(r1(x.hours))} h${x.projectId ? ' · ' + esc(projectLabel(x.projectId)) : ''} · ${esc(xTask(x).slice(0, 40))}</option>`).join('')}</select>` : ''}
+            ${otPicked.length ? `<span class="otsum ${otHave >= otNeed ? 'ok' : ''}" dir="rtl">اخترت <b>${esc(r1(otHave))}</b> من <b>${esc(r1(otNeed))}</b> ساعة${otHave >= otNeed ? ' ✓' : '، ضيف كمان من الـ +'}</span>` : ''}
+            ${!otPicked.length ? `<button class="btn link" type="button" id="lvOtManual" style="align-self:flex-start;font-size:12.5px">${S.lvOtOther ? '↑ Choose from my extra hours instead' : 'Or write the project and reason instead'}</button>` : ''}
+          </div>` : ''}
+          ${otManual && !otPicked.length ? `<div class="row" style="gap:12px;flex-wrap:wrap">
             <label class="stack" style="gap:6px;flex:1;min-width:170px"><span class="label">When did you work the extra hours? <span class="req">*</span></span>
-              ${approvedX.length ? `<select class="field" id="lvOtPick"><option value="">Choose from your approved hours…</option>${approvedX.map((x) => `<option value="${esc(x.workDate)}" ${L.otDate === x.workDate ? 'selected' : ''}>${esc(fmtDate(x.workDate))} · ${esc(r1(x.hours))} h · ${esc(String(x.reason).slice(0, 40))}</option>`).join('')}<option value="__other">Another day…</option></select>` : ''}
-              <input class="field" type="date" id="lvOtDate" value="${esc(L.otDate)}" max="${todayYmd()}" ${approvedX.length && !S.lvOtOther ? 'hidden' : ''} required></label>
+              <input class="field" type="date" id="lvOtDate" value="${esc(L.otDate)}" max="${todayYmd()}" required></label>
+            <label class="stack" style="gap:6px;flex:1;min-width:170px"><span class="label">Project</span><select class="field" id="lvOtProj"><option value="">—</option>${leafProjects().map((p) => `<option value="${esc(p.id)}" ${String(L.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
             <label class="stack" style="gap:6px;flex:1;min-width:200px"><span class="label">Who approved the extra hours?</span><select class="field" id="lvAppr">${approvers.map((u) => `<option value="${esc(u.email)}" ${L.otApprover === u.email ? 'selected' : ''}>${esc(u.name)}${(u.roles || []).includes('head') ? ' · Head of PMO' : ''}</option>`).join('')}</select></label></div>
-          <label class="stack" style="gap:6px"><span class="label">What were the extra hours for? <span class="req">*</span></span><textarea class="field" id="lvReason" dir="auto" rows="2" placeholder="مثلاً: تجهيز القاعة يوم الجمعة لنهائي SeaPerch" required>${esc(L.reason)}</textarea></label>
-          ${otMissing ? `<span class="reqnote">Fill in the day and the reason before choosing your leave dates. <span dir="rtl">لازم تكتب يوم الساعات الزيادة والسبب الأول.</span></span>` : ''}
+          <label class="stack" style="gap:6px"><span class="label">What were the extra hours for? <span class="req">*</span></span><textarea class="field" id="lvReason" dir="auto" rows="2" placeholder="مثلاً: تجهيز القاعة يوم الجمعة لنهائي SeaPerch" required>${esc(L.reason)}</textarea></label>` : ''}
+          ${otMissing ? `<span class="reqnote">Choose your extra hours, or fill in the day and the reason, before choosing your leave dates. <span dir="rtl">اختار من الـ Extra hours بتاعتك، أو اكتب اليوم والسبب، الأول.</span></span>` : ''}
           ${!approvedX.length ? `<span class="muted" style="font-size:12px">Tip: log your extra hours in <button class="btn link" type="button" data-ltab2="extra" style="font-size:12px">My Extra Hours</button> so they're approved and counted in your balance.</span>` : ''}
         </div>` : ''}
       <div class="${otMissing ? 'locked' : ''}">${datesBlock(L, { min: todayYmd() })}</div>
@@ -107,7 +119,10 @@ function renderLeave() {
   const keep = (id) => { const el = $(id); return el && document.activeElement === el ? { id, pos: el.selectionStart } : null; };
   const on = (id, k, rerender) => { const el = $(id); if (el) el.oninput = el.onchange = (e) => { L[k] = el.value; if (rerender && (e.type === 'change' || k === 'reason')) { const f = keep(id); if (e.type === 'change') return setTimeout(renderLeave, 0); renderLeave(); if (f) { const n = $(f.id); if (n) { n.focus(); try { n.setSelectionRange(f.pos, f.pos); } catch (er) { /* date */ } } } } }; };
   on('#lvOtDate', 'otDate', true); on('#lvAppr', 'otApprover'); on('#lvReason', 'reason', L.type === 'ot');
-  const op = $('#lvOtPick'); if (op) op.onchange = () => { if (op.value === '__other') { S.lvOtOther = true; L.otDate = ''; } else { S.lvOtOther = false; L.otDate = op.value; } renderLeave(); };
+  const oa = $('#lvOtAdd'); if (oa) oa.onchange = () => { if (oa.value) { L.otIds = (L.otIds || []).concat(oa.value); S.lvOtOther = false; } renderLeave(); };
+  $('#view').querySelectorAll('[data-otdel]').forEach((b) => (b.onclick = () => { L.otIds = (L.otIds || []).filter((id) => id !== b.dataset.otdel); renderLeave(); }));
+  const om = $('#lvOtManual'); if (om) om.onclick = () => { S.lvOtOther = !S.lvOtOther; renderLeave(); };
+  on('#lvOtProj', 'projectId');
   bindDates($('#view'), L, 'lv', (why) => { renderLeave(); if (why === 'start') lateNotice(L); });
   const close = $('#lvClose'); if (close) close.onclick = () => goBack();
   const sub = $('#lvSubmit'); if (sub) sub.onclick = () => submitLeave(L);
@@ -127,12 +142,13 @@ function lateNotice(L) {
 }
 
 async function submitLeave(L) {
-  if (L.type === 'ot' && (!L.otDate || !String(L.reason).trim())) { S.lvTried = true; renderLeave(); return toast('First: the day you worked the extra hours and what they were for'); }
+  const ids = L.type === 'ot' ? (L.otIds || []) : [];
+  if (L.type === 'ot' && !ids.length && (!L.otDate || !String(L.reason).trim())) { S.lvTried = true; renderLeave(); return toast('First: choose your extra hours, or the day you worked them and what they were for'); }
   if (!L.start) return toast('Pick the dates first');
   if (!workDays(L.start, L.end || L.start)) return toast('Those dates have no working days (Sun–Thu)');
   const b = $('#lvSubmit'); if (b) { b.disabled = true; b.textContent = 'Sending…'; }
   let res;
-  try { res = await call('submitLeave', { type: L.type, start: L.start, end: L.end || L.start, reason: String(L.reason).trim(), otDate: L.otDate, otApprover: L.type === 'ot' ? L.otApprover : '', projectId: L.projectId }); }
+  try { res = await call('submitLeave', { type: L.type, start: L.start, end: L.end || L.start, reason: String(L.reason).trim(), otDate: L.otDate, otApprover: L.type === 'ot' && !ids.length ? L.otApprover : '', projectId: L.projectId, extraIds: ids }); }
   catch (e) { if (b) { b.disabled = false; b.textContent = 'Send request'; } return; }
   const lv = res.leave;
   S.lv = null; S.lvTried = false;
@@ -164,6 +180,8 @@ async function leaveRequestEmail(lv, res) {
 }
 
 /* ---------- MY EXTRA HOURS ---------- */
+// The task part of an extra-hours entry (entries from Check in / Check out start with "Check in timer on <day>: ").
+const xTask = (x) => String(x.reason || '').replace(/^Check in timer on \d{4}-\d{2}-\d{2}:\s*/, '');
 function renderExtra() {
   const d = S.data; const st = d.settings; const per = st.hoursPerDay || 8;
   const bal = d.extraBalance || { balance: 0, approved: 0, pending: 0, used: 0 };
@@ -198,8 +216,8 @@ function renderExtra() {
         <button class="btn xbtn" type="button" id="xSend" ${ok ? '' : 'aria-disabled="true"'}>Send for approval · ${r1(hrs)} h</button></div>
     </section>
     <section class="stack" style="gap:10px"><h3 class="sec">My extra hours</h3>
-      ${list.length ? list.map((x) => { const s = XSTATUS[x.status] || XSTATUS.pending; return `<div class="card xrow"><div class="xdate"><b>${esc(new Date(x.workDate + 'T00:00:00').getDate())}</b><span>${esc(new Date(x.workDate + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short' }))}</span></div>
-        <div style="flex:1;min-width:0"><div><b class="mono">${esc(r1(x.hours))} h</b>${x.projectId ? ` <span class="pill" style="margin-left:6px">${esc(projectLabel(x.projectId))}</span>` : ''}</div><div class="muted" style="font-size:13px" dir="auto">${esc(x.reason)}</div>${x.note ? `<div class="muted" style="font-size:12.5px" dir="auto">“${esc(x.note)}”</div>` : ''}</div>
+      ${list.length ? list.map((x) => { const s = XSTATUS[x.status] || XSTATUS.pending; return `<div class="card xrow"><label class="xused" title="${x.leaveId ? 'Used for overtime leave' : 'Not used for leave yet'}"><input type="checkbox" ${x.leaveId ? 'checked' : ''} disabled><span>${x.leaveId ? 'Taken as leave' : 'Not taken'}</span></label><div class="xdate"><b>${esc(new Date(x.workDate + 'T00:00:00').getDate())}</b><span>${esc(new Date(x.workDate + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short' }))}</span></div>
+        <div style="flex:1;min-width:0"><div><b class="mono">${esc(r1(x.hours))} h</b>${x.projectId ? ` <span class="pill" style="margin-left:6px">${esc(projectLabel(x.projectId))}</span>` : ''}</div><div class="muted" style="font-size:13px" dir="auto">${esc(xTask(x))}</div>${x.note ? `<div class="muted" style="font-size:12.5px" dir="auto">“${esc(x.note)}”</div>` : ''}</div>
         <span class="chipst" style="color:${s[1]};background:${s[2]}">${esc(s[0])}</span>${x.status === 'pending' ? `<button class="btn link" type="button" data-xcancel="${esc(x.id)}">Cancel</button>` : ''}</div>`; }).join('') : '<div class="card empty">Nothing logged yet. When you stay late or work a weekend, log it here so it counts.</div>'}
     </section></div>`;
   const v = $('#view');

@@ -633,3 +633,10 @@ Everything above since 0.9.31 (web design fixes, DESIGN.md + AI-tool rules, chec
 - Pop-up on top of the Check in / Check out window each time it opens (Arabic text, "تمام" to close).
 - Client no longer sends extra hours itself. Backend needs a paste + Deploy (New version) by Ahmed, then `setup()` is not needed (tabs are made on first use).
 - Tests: `/home/claude/harness/betest.js` (13), `citest.js` (14).
+
+### Same branch, 4th pass — overtime leave paid with picked extra hours
+- ExtraHours gets a `leaveId` column (header added on first use by `xhCols_`). One row = one extra-hours entry (its total hours, project, task), not one row per hour.
+- My Extra Hours list: each entry shows hours, project, task (the "Check in timer on …:" prefix is hidden) and a read-only tick "Taken as leave".
+- Overtime leave form: pick one or more approved, unused entries ("+ Add more extra hours…"), shows "اخترت X من Y ساعة" (Y = working days × hoursPerDay); or "Or write the project and reason instead" (day, project, approver, reason as before).
+- `submitLeave` takes `extraIds`: only the person's own approved unused entries; fills otDate / reason / approver from them and sets their `leaveId`. A cancelled or declined leave clears it; an approved one keeps it. Picking less than a full day is allowed (the head decides).
+- Tests: `/home/claude/harness/betest2.js` (8), `uitest.js` (12, needs linkedom in harness/dom).

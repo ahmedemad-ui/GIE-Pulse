@@ -22,7 +22,7 @@ const TABS = {
   Leaves: ['id', 'email', 'type', 'start', 'end', 'days', 'reason', 'otDate', 'otApprover', 'projectId', 'late', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt', 'confirmedAt'],
   Notifications: ['id', 'email', 'title', 'body', 'kind', 'refId', 'createdAt', 'read'],
   // extra hours a person worked (logged by them, approved by the head of PMO) -> a balance they can take back as overtime leave
-  ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt'],
+  ExtraHours: ['id', 'email', 'workDate', 'hours', 'reason', 'projectId', 'status', 'decidedBy', 'decidedAt', 'note', 'createdAt', 'leaveId'],
   // Check in / Check out times (the "timer"). A work day runs 3 AM to 3 AM Cairo; extra = check in at 6 PM or later.
   CheckIns: ['id', 'email', 'workDate', 'inAt', 'outAt', 'extra', 'projects', 'createdAt'],
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
@@ -950,6 +950,13 @@ const ACTIONS = {
     const end = p.end || p.start; if (end < p.start) throw new Error('bad_dates');
     const days = countWorkDays_(p.start, end);
     if (!days) throw new Error('no_work_days');
+    // overtime leave can be paid with the person's own approved extra hours (several entries, each used once)
+    const picked = p.type === 'ot' ? xhPick_(user.email, p.extraIds) : [];
+    if (picked.length) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.otDate || ''))) p.otDate = picked.map((x) => String(x.workDate)).sort()[0];
+      if (!String(p.reason || '').trim()) p.reason = picked.map((x) => r1_(x.hours) + ' h on ' + x.workDate + ' · ' + String(x.reason).slice(0, 80)).join(' | ');
+      if (!p.otApprover) p.otApprover = String(picked[0].decidedBy || '');
+    }
     if (p.type === 'ot' && (!String(p.reason || '').trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.otDate || '')))) throw new Error('ot_details_needed');
     let type = p.type; let late = false;
     const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
@@ -957,6 +964,7 @@ const ACTIONS = {
     if ((type === 'annual' || type === 'ot') && lead < (Number(s.leaveNoticeDays) || 3)) { type = 'casual'; late = true; }
     if (type === 'ot' && (!p.reason || !p.otDate)) throw new Error('ot_details_needed');
     const rec = append_('Leaves', { id: uid_(), email: user.email, type, start: p.start, end, days, reason: String(p.reason || '').slice(0, 600), otDate: p.otDate || '', otApprover: p.otApprover || '', projectId: p.projectId || '', late, status: type === 'event' ? 'recorded' : 'pending', decidedBy: '', decidedAt: '', note: '', createdAt: new Date().toISOString(), confirmedAt: '' });
+    if (type === 'ot') picked.forEach((x) => update_('ExtraHours', x._row, { leaveId: rec.id })); // ticked as used (cleared if the leave is cancelled or declined)
     const label = { annual: 'Annual leave', casual: 'Casual leave', ot: 'Overtime leave', event: 'Event final tasks' }[type];
     heads_().forEach((h) => notify_(h, type === 'event' ? '🔥 ' + user.name + ' · event final days' : 'Leave request · ' + user.name, label + ' · ' + days + ' day' + (days > 1 ? 's' : '') + ' · ' + p.start + (end !== p.start ? ' → ' + end : ''), type === 'event' ? 'event' : 'leave', rec.id));
     return { leave: rec, late, heads: heads_(), headNames: heads_().map(nameOf_), approverName: p.otApprover ? nameOf_(p.otApprover) : '', title: titleOf_(user), extraBalance: extraBalance_(user.email, s) };
@@ -981,6 +989,7 @@ const ACTIONS = {
     if (l && l.type === 'event' && l.status === 'recorded' && (mine || String(l.decidedBy).toLowerCase() === user.email)) { update_('Leaves', l._row, { status: 'cancelled' }); return true; }
     if (!l || !mine || l.status !== 'pending') throw new Error('not_allowed');
     update_('Leaves', l._row, { status: 'cancelled' });
+    xhRelease_(l.id);
     return true;
   },
 
@@ -995,6 +1004,7 @@ const ACTIONS = {
     if (!l || l.status !== 'pending') throw new Error('already_decided');
     const ok = p.decision === 'approve';
     update_('Leaves', l._row, { status: ok ? 'approved' : 'rejected', decidedBy: user.email, decidedAt: new Date().toISOString(), note: String(p.note || '').slice(0, 400) });
+    if (!ok) xhRelease_(l.id);
     notify_(l.email, ok ? '✓ Leave approved' : 'Leave not approved', (ok ? 'Approved by ' : 'Declined by ') + user.name + ' · ' + l.start + (l.end !== l.start ? ' → ' + l.end : '') + (p.note ? ' · ' + p.note : ''), 'decision', l.id);
     return { leave: Object.assign({}, l, { _row: undefined, status: ok ? 'approved' : 'rejected' }), email: l.email, name: nameOf_(l.email), title: titleOf_(user) };
   },
@@ -1874,4 +1884,28 @@ function installCloseWorkDay() {
   ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'closeWorkDay') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('closeWorkDay').timeBased().everyDays(1).atHour(3).nearMinute(5).inTimezone('Africa/Cairo').create();
   PropertiesService.getScriptProperties().setProperty('closeDayTrigger', 'v1');
+}
+
+
+/* ------------------------------------------------------------------ extra hours used for overtime leave */
+const r1_ = (n) => Math.round((Number(n) || 0) * 10) / 10;
+// The ExtraHours tab gets its new leaveId column the first time it is needed.
+function xhCols_() {
+  const sh = sheet_('ExtraHours'); if (!sh) return;
+  if (sh.getLastColumn() < TABS.ExtraHours.length) { sh.getRange(1, 1, 1, TABS.ExtraHours.length).setValues([TABS.ExtraHours]); delete MEMO.ExtraHours; }
+}
+// The person's own approved entries that are not used yet, from the ids they picked.
+function xhPick_(email, ids) {
+  if (!Array.isArray(ids) || !ids.length || !sheet_('ExtraHours')) return [];
+  xhCols_();
+  const want = ids.map(String);
+  const list = rows_('ExtraHours').filter((x) => want.indexOf(String(x.id)) >= 0);
+  if (list.length !== want.length || list.some((x) => String(x.email).toLowerCase() !== email || x.status !== 'approved' || x.leaveId)) throw new Error('extra_hours_not_available');
+  return list;
+}
+// A cancelled or declined overtime leave gives its extra hours back.
+function xhRelease_(leaveId) {
+  if (!sheet_('ExtraHours')) return;
+  xhCols_();
+  rows_('ExtraHours').filter((x) => String(x.leaveId) === String(leaveId)).forEach((x) => update_('ExtraHours', x._row, { leaveId: '' }));
 }
