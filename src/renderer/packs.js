@@ -422,8 +422,8 @@ function ciButton() {
 // the tasks go in the message, and they put the time on the right project for Extra hours (after 6, or past 8 hours that day).
 // Someone with no projects at all can still send "Ready and available".
 function ciPopup(out, extra, noTasks, onAdd) {
-  const why = extra ? 'وعلشان الوقت يتحسب Extra hours على المشروع الصح' : 'وعلشان لو عدّيت ٨ ساعات النهارده الـ Extra hours بتاعتك تتسجل';
-  let msg = (out ? 'راجع تاسكاتك ومشروعك قبل الـ Check out' : 'سجّل تاسكاتك ومشروعك قبل الـ Check in') + ' علشان تطلع في الرسالة، ' + why + '.';
+  const why = extra ? 'وعلشان الوقت ده يتحفظلك Extra hours على المشروع الصح' : 'ولو اشتغلت أكتر من ٨ ساعات النهارده، الساعات الزيادة تتحفظلك Extra hours';
+  let msg = (out ? 'راجع تاسكاتك ومشروعك قبل الـ Check out' : 'سجّل تاسكاتك ومشروعك قبل الـ Check in') + ' علشان تظهر في رسالة الجروب، ' + why + '.';
   if (!out && noTasks) msg += ciHasProjects() ? (extra ? ' بعد الساعة ٦ لازم تضيف تاسكاتك الأول.' : '') : ' ولو مفيش عندك مشاريع، الرسالة هتتبعت Ready and available.';
   const el = document.createElement('div'); el.className = 'cipop'; el.setAttribute('role', 'alertdialog');
   el.innerHTML = `<div class="cipopcard" dir="rtl"><span class="ciico" aria-hidden="true">${out ? '🌙' : '☀️'}</span><b>${extra ? 'Extra hours' : out ? 'Check out' : 'Check in'}</b><p>${esc(msg)}</p><div class="row" style="gap:8px;justify-content:center">${!out && noTasks && onAdd ? '<button class="btn dark" type="button" data-ciadd>+ Add my task</button>' : ''}<button class="btn${!out && noTasks && onAdd ? '' : ' dark'}" type="button" data-ciok>تمام</button></div></div>`;
