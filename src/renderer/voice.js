@@ -795,8 +795,8 @@ TASK MATCHING WHEN ASSIGNING BY VOICE
   1. The task title is the user's OWN WORDS, exactly as he said them, in the same language and spelling («أعمل بريزنتيشن» stays «أعمل بريزنتيشن», «يعدل البارتنر باك» stays «يعدل البارتنر باك»). Never translate it, never rewrite it into a formal or English name, never swap it for a similar task the app already has, and never ask «قصدك تاسك كذا؟».
   2. (no standard-task matching: his words are the title.)
   3. Never ask its difficulty or hours: if they said a level use it (سهلة/بسيطة/Easy → easy, متوسطة/Medium → medium, صعبة/Hard → hard, كبيرة جداً → veryLarge, يوم إيفنت → grandDay) or the hours they said; otherwise leave both out and the app makes it Medium.
-  4. The app asks the missing details one at a time with fixed, clear questions (due date → priority with the 3 choices; NEVER ask how long a task takes or its difficulty — no hours or level said = Medium, set by the app; the real time goes in when the task is closed; a task starts today unless the user names another day — never ask the start day). Say its say_exactly text as it is.
-  5. Call the tool first with everything said so far (confirmed=false) — never ask these questions yourself, and never pick the priority yourself: leave priority out unless the user said it, the app asks. Only when the card is on screen ask clearly «أنفّذها خلاص؟» (never before). Never say سجلت / اتسجلت / اتنفذت unless the tool returned status done; status not_saved means NOTHING was saved. Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
+  4. The app asks the missing details one at a time with fixed, clear questions, in this order: the project first when it is not clear, then due date, then priority with the 3 choices. NEVER ask how long a task takes or its difficulty — no hours or level said = Medium, set by the app; the real time goes in when the task is closed; a task starts today unless the user names another day — never ask the start day. Say its say_exactly text as it is.
+  5. Call the tool first with everything said so far (confirmed=false) — never ask these questions yourself (no «أضيفهم وأحدد ميعادهم وأولويتهم؟», no «على أنهي مشروع؟» of your own: the app asks the project first), and never pick the priority yourself: leave priority out unless the user said it, the app asks. Only when the card is on screen ask clearly «أنفّذها خلاص؟» (never before). Never say سجلت / اتسجلت / اتنفذت unless the tool returned status done; status not_saved means NOTHING was saved. Any agreement → confirmed=true at once. If they want to change something on the card (date, hours, priority, title) → update_card, then ask again.
 - Work week is Sunday–Thursday (Friday and Saturday off). This week started ${d.week}. Right now it is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${todayYmd()}. Calendar to resolve words like "بكرة" or "الأحد الجاي": ${days.join(', ')}.
 - Leave: annual and overtime leave need ${s.leaveNoticeDays || 3} days' notice, otherwise they count as casual. Casual leave: ${s.casualPerYear || 7} days a year. Extra hours are approved by the Head of PMO and become a balance for overtime leave.
 
@@ -886,7 +886,7 @@ ACTIONS — ALWAYS CONFIRM FIRST
 - Tools that change something (assign_tasks, reply_email, reply_chat, check_in_out, add_my_task, update_my_task, request_leave, log_extra_hours, decide_request, send_email, send_report, create_meeting): first call with confirmed=false. The app shows a confirmation card and gives you a summary. Read it back in one sentence and ask "أنفّذ؟".
 - If the user says no to an open card («لأ»، «الغيها»، «متبعتش»، «سيبك منها») → call cancel_card right away. Never leave a card waiting after a no.
 - While a card is on screen, «تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ» are a YES to that card, never thanks or small talk: say «تمام، ثواني بنفّذ» and call the tool with confirmed=true. Never call cancel_card on a yes.
-- «سجّل لي / سجّلي / ضيفلي / عايزك تسجل لي … تاسكات» with NO other person named = tasks for the user HIMSELF. Use add_my_task if you have it; otherwise assign_tasks with person = the user. Never ask who is responsible for them. If he names someone («عايزك تسجل لي تاسكات لزياد القرعلي»), «لي» only means "for me, please": the tasks are that person's → assign_tasks with person = that person, and the due-date question is about that person, never the user.
+- «سجّل لي / سجّلي / ضيفلي / عايزك تسجل لي … تاسكات» with NO other person named = tasks for the user HIMSELF. The word after the number is often misheard («ست تذاكر»، «تكتات»، «تيكتس»، «حاجات»): in such a request it means tasks. If he gave how many but not what they are, ask only «قولّي هما إيه؟» — never who is responsible. Use add_my_task if you have it; otherwise assign_tasks with person = the user. Never ask who is responsible for them. If he names someone («عايزك تسجل لي تاسكات لزياد القرعلي»), «لي» only means "for me, please": the tasks are that person's → assign_tasks with person = that person, and the due-date question is about that person, never the user.
 - A NEW REQUEST AFTER A SAVE starts clean: its person, tasks, project, due date and priority come only from what he says now (the app asks what is missing). Never carry them over from the tasks you just saved (his own tasks' Thursday and «عاجل مش مهم» are not Zaid's) unless he says «زيها / نفس الحاجة / زي اللي فاتت».
 - After a save returned done, another «نفّذ / تمام / اه» is the same yes again: the tasks are already saved. Never call the tool again for them and never make a new card; say in a few words that they are saved.
 - Never use «اتسجل / اتسجلوا / اتحفظ» for a card that is still waiting or for a value you put on it: say «حطيتها على الخميس في الكارت» and ask «أنفّذها خلاص؟».
@@ -1094,6 +1094,11 @@ const V_ONCE_NOTE = (many, sug) => (many ? 'Several tasks: one answer can cover 
 const vPrioAskedLately = () => VO.prioAsked && Date.now() - VO.prioAsked < 5 * 60000;
 const V_PRIO_SAY = 'Say the suggested box in one short line and give the 3 choices, e.g. «اقترح تكون مهم مش عاجل — ولا تحبها عاجل ومهم، ولا عاجل مش مهم؟». If they pick one → update_card priority.';
 // The project when it is obvious: the one this person works on with me, or my only project.
+// The project question, always the same words and always first (13 Dec, his words): «على أنهي مشروع؟ SeaPerch ولا IoT؟»
+function vProjAsk(n, names) {
+  const opts = [...new Set((names || []).filter(Boolean))].slice(0, 4);
+  return (n > 1 ? 'التاسكات دي على أنهي مشروع؟' : 'التاسك دي على أنهي مشروع؟') + (opts.length > 1 ? ' ' + opts.join(' ولا ') + '؟' : '');
+}
 function vGuessProject(email, mine) {
   const leafs = (S.data.projects || []).filter((p) => vIsLeaf(p) && mine.includes(String(p.id)));
   if (leafs.length === 1) return { one: leafs[0] };
@@ -1494,12 +1499,13 @@ const VTOOLS = {
       const list = [];
       // «سجّل لي / سجّلي / ضيفلي / أنا المسؤول عنها»: tasks with no person are the user's own
       const self = !a.person && vSaidForMe() ? String(S.data.me.email || '') : '';
+      if (!a.person && !self && raw.every((t) => !t.person)) { const named = vOthersNamed(VO.lines.filter((l) => l.who === 'me' && !l.echo && (l.at || 0) >= vBatchSince()).slice(-3).map((l) => l.text).join(' ')); if (named.length === 1) a.person = cleanName(named[0].name); else if (named.length > 1) { VO.whichAsk = { emails: named.map((u) => String(u.email).toLowerCase()), at: Date.now() }; return { ask: 'The user only said the first name, and more than one person has it. Ask which one, saying their full names; never pick one yourself. Nothing saved, no card yet.', options: named.map((u) => cleanName(u.name)) }; } }
       for (const t of raw) {
         const many = vPeopleFor(t.person || a.person); if (many.length > 1) return { ask: 'More than one person has this name. Ask which one, saying their full names; never pick one yourself.', who: t.person || a.person, options: many.map((u) => cleanName(u.name)) };
         const email = vEmail(t.person || a.person || self); if (!email) return t.person || a.person ? { error: 'person_not_found', who: t.person || a.person } : { ask: 'Who should do it? Ask for the name.', task: t.title };
         const twins = !(t.person || a.person) ? null : vUnsaidTwins(email); if (twins) { VO.whichAsk = { emails: twins.map((u) => String(u.email).toLowerCase()), at: Date.now() }; return { ask: 'The user only said the first name, and more than one person has it. Ask which one, saying their full names; never pick one yourself. Nothing saved, no card yet.', options: twins.map((u) => cleanName(u.name)) }; }
         let pr = vProj(t.project || a.project);
-        if (!pr) { const g = vGuessProject(email, mine); if (g.one) pr = g.one; else return { ask: 'Which project? Ask in a few words.', task: t.title, person: cleanName(userBy(email).name), likely: g.options }; }
+        if (!pr) { const g = vGuessProject(email, mine); if (g.one) pr = g.one; else return { say_exactly: vProjAsk(raw.length, g.options), task: t.title, person: cleanName(userBy(email).name), note: 'Project first (13 Dec): ask nothing else now. Due date and priority come after his answer, from the app.' }; }
         if (!vIsLeaf(pr)) return { ask: 'This project has tracks — ask which one.', tracks: S.data.projects.filter((c) => String(c.parent) === String(pr.id)).map((c) => c.name) };
         if (!mine.includes(String(pr.id))) return { error: 'not_your_project', project: projectLabel(pr.id) };
         const custom = Number(t.hours) > 0; if (!custom && !z[t.size]) t.size = 'medium'; // nothing said = Medium (12 Dec): never ask how long
@@ -1513,7 +1519,8 @@ const VTOOLS = {
       if (nd.length || nh.length || np.length) {
         const sug = np.length ? vSuggestPrio(np[0].title, np[0].due) : '';
         if (sug) VO.prioAsked = Date.now();
-        return { say_exactly: vAskOnce([nd.length && `${fn} يسلّمها إمتى`, nh.length && vHoursAsk(nh.map((t) => t.title), list.length)], sug), now_local: vNowLocal(), note: V_ONCE_NOTE(list.length > 1, sug), hours_given_for: list.filter((t) => t.hours).map((t) => t.title) };
+        const mineOnly = list.every((t) => t.email === String(S.data.me.email || '').toLowerCase());
+        return { say_exactly: vAskOnce([nd.length && (mineOnly ? 'ميعاد التسليم إمتى' : `${fn} يسلّمها إمتى`), nh.length && vHoursAsk(nh.map((t) => t.title), list.length)], sug), now_local: vNowLocal(), note: V_ONCE_NOTE(list.length > 1, sug), hours_given_for: list.filter((t) => t.hours).map((t) => t.title) };
       }
       const noDue = []; const noHrs = []; const noPrio = [];
       if (noDue.length || noHrs.length) {
@@ -1570,7 +1577,7 @@ const VTOOLS = {
         const recent = {}; (S.data.myTasks || []).forEach((t) => { recent[t.projectId] = (recent[t.projectId] || 0) + 1; });
         const ids = Object.keys(recent); const only = ids.length === 1 ? (S.data.projects || []).find((x) => String(x.id) === ids[0]) : null;
         if (only && vIsLeaf(only)) rawList.forEach((x) => { if (!x.project) x.project = only.id; });
-        else return { ask: 'التاسكات دي على مشروع إيه؟', likely: ids.map((id) => projectLabel(id)).slice(0, 5), projects: S.data.projects.filter(vIsLeaf).map((p) => projectLabel(p.id)) };
+        else return { say_exactly: vProjAsk(rawList.length, ids.map((id) => projectLabel(id))), projects: S.data.projects.filter(vIsLeaf).map((p) => projectLabel(p.id)), note: 'Project first (13 Dec): ask nothing else now. Due date and priority come after his answer, from the app.' };
       }
       // the same clear questions, one at a time, in this order: start → (finished?) → due → hours → priority
       rawList.forEach((x) => { if (x.already_done === undefined && a.already_done === undefined && Number(x.actual_hours || a.actual_hours) > 0) x.already_done = true; });
@@ -2352,15 +2359,32 @@ function vSaidForMe() {
   return V_SELF.test(me) && !vNamesOther(me);
 }
 // «عايزك تسجل لي تاسكات لزياد القرعلي»: «لي» is "for me, please" when another teammate is named (13 Dec).
-function vNamesOther(text) {
+// Only a name said FOR someone counts («لزياد القرعلي»، «للقرعلي»، «على زياد»، «عشان حجاج»): a name inside a title
+// («سجّلي تاسك أكلم زياد») is still his own task (13 Dec, second round).
+function vOthersNamed(text) {
   const me = String(S.data.me.email || '').toLowerCase();
-  const words = vNorm(text).split(' ').map((w) => w.replace(/^(?:ول|لل|ل|و|ب)(?=[\u0600-\u06FF]{3})/, '')).filter(Boolean);
-  return (S.data.users || []).some((u) => {
+  const tok = vNorm(text).split(' ').filter(Boolean); const heads = [];
+  tok.forEach((w, i) => {
+    const m = w.match(/^(?:ول|لل|ل)([\u0600-\u06FF]{3,})$/);
+    if (m) heads.push([m[1], tok[i + 1]]);
+    else if (/^(ل|على|علي|عشان|علشان)$/.test(w) && tok[i + 1]) heads.push([tok[i + 1], tok[i + 2]]);
+  });
+  if (!heads.length) return [];
+  return (S.data.users || []).filter((u) => {
     if (String(u.email).toLowerCase() === me || /\.demo@/.test(String(u.email))) return false;
     const parts = cleanName(u.name).toLowerCase().split(' '); const k1 = vSkel(parts[0]); const sur = parts.slice(1).join(' ');
-    return words.some((w) => (k1.length >= 2 && vSkel(w) === k1) || (sur && w.length >= 4 && vSkelHit(w, sur)));
+    const hit = (w) => !!w && ((k1.length >= 2 && vSkel(w) === k1) || (sur && w.length >= 4 && vSkelHit(w, sur)));
+    return heads.some(([w]) => hit(w));
+  }).filter((u, _, all) => {
+    // «لزياد القرعلي»: the surname right after picks one of the people who share the first name
+    if (all.length < 2) return true;
+    const sur = cleanName(u.name).toLowerCase().split(' ').slice(1).join(' ');
+    const said = heads.some(([w, nx]) => [w, nx].some((x) => x && x.length >= 4 && sur && vSkelHit(x, sur)));
+    const anySaid = all.some((o) => { const so = cleanName(o.name).toLowerCase().split(' ').slice(1).join(' '); return heads.some(([w, nx]) => [w, nx].some((x) => x && x.length >= 4 && so && vSkelHit(x, so))); });
+    return anySaid ? said : true;
   });
 }
+function vNamesOther(text) { return vOthersNamed(text).length > 0; }
 // A short yes («تمام»، «تمام يا باشا»، «ماشي»، «اه»، «يلا»، «نفّذ») — never with a no or a change in it.
 const V_YES_WORD = /^(تمام|ماشي|اه|آه|أه|ايوه|أيوه|ايوة|أيوة|ايوا|أيوا|نعم|اكيد|أكيد|موافق|اوكي|أوكي|اوك|ok|okay|yes|يلا|يالا|نفذ|نفذها|نفذهم|نفذه|سجل|سجلها|سجلهم|اعمل|اعملها|اعملهم|ابعت|ابعتها|ابعتهم|توكل|تمم|تممها|حلو|زي الفل|فل)$/i;
 function vIsYes(t) {
