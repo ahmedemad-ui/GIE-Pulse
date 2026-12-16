@@ -10,9 +10,9 @@
 - **Project access** للسوبر أدمن (زرار في My project): لكل مشروع أسامي مديرين المشاريع، دوسة تفتح المشروع للمدير بكل صلاحياته (assign / تعديل / مسح / أرقام MARSAD)، ودوسة تقفله.
 - ثيمات **NASA Space Apps** (`nasa`) و**UAE AI & IoT** (`uaeiot`) و**UWR** (`uwr`، uwrchallenges.org) بلوجو كل موقع.
 - **عنوان Minesweeper** اتظبط (87.5% + `Ground Robotics /` دهبي ومقروء).
-- فلتر MARSAD بيفرّق SeaPerch North Africa عن West Asia.
+- فلتر MARSAD بيفرّق SeaPerch North Africa عن West Asia، وEgypt AI & IoT عن UAE AI & IoT (فهمي مايشوفش أرقام مصر، وعصام وعبد القادر مايشوفوش أرقام الإمارات).
 - **الباك إند اترفع خلاص (Version 33، ١٦ ديسمبر):** `setProjectManager` + التقرير الأسبوعي (الأربع ٨ بالليل) بيروح للكتاتني بس وأحمد CC — اتشالت إيميلات "Your week" الفردية لكل واحد.
-- **الشيت اتعدّل (لايف):** `SeaPerch` → **SeaPerch North Africa** (عصام + أحمد)؛ مشاريع جديدة: **SeaPerch West Asia** و**UWR** (إسراء)، **NASA Space Apps** و**UAE AI & IoT** (فهمي)؛ تاسكات إسراء الـ٦ على SeaPerch → West Asia؛ تاسكات فهمي وصبحي على IoT (١٤ تاسك) → UAE AI & IoT، ومعاها مشاريع الـ check in بتاعة ١٦ ديسمبر وطلب الساعات الإضافية المستني بتاع صبحي. تاسكين صبحي على SeaPerch سابوا زي ما هما.
+- **الشيت اتعدّل (لايف):** `SeaPerch` → **SeaPerch North Africa** (عصام + أحمد)؛ مشاريع جديدة: **SeaPerch West Asia** و**UWR** (إسراء)، **NASA Space Apps** و**UAE AI & IoT** (فهمي)؛ تاسكات إسراء الـ٦ على SeaPerch → West Asia؛ تاسكات فهمي وصبحي على IoT (١٤ تاسك) → UAE AI & IoT، ومعاها مشاريع الـ check in بتاعة ١٦ ديسمبر وطلب الساعات الإضافية المستني بتاع صبحي. تاسكين صبحي على SeaPerch سابوا زي ما هما. `IoT` → **Egypt AI & IoT** و`Deep Tech` → **Egypt Deep Tech**؛ عبد القادر بقى مدير Egypt Deep Tech (ومعاه عصام على Egypt AI & IoT). فهمي: UAE AI & IoT + Safe AI Cup + NASA بس.
 
 ## الدفعة الجاية (لسه متعملتش)
 
@@ -69,11 +69,6 @@
 
 ### 🐞 لسه من الدفعات القديمة (مالقيناش إنه اتعمل في الكود، ١٦ ديسمبر)
 - **شاشة بيضا** أحياناً لما التطبيق يفتح على الموبايل: splash/fallback بدل الأبيض، "حاول تاني"، وreload تلقائي لو الصفحة ماتحمّلتش.
-
-### أسامي المشاريع (في الشيت Projects + الكود) — أكّدها أحمد تاني ١٤ ديسمبر
-- **IoT → Egypt AI & IoT**
-- **Deep Tech → Egypt Deep Tech**
-- `pjKeyOf` لازم يفضل يتعرف عليهم بعد تغيير الاسم (iot / deep).
 
 ### مشاريع جديدة + ثيماتها (أحمد، ١٤ ديسمبر: ٣ مشاريع)
 - NASA Space Apps و UAE AI & IoT اتعملوا (١٦ ديسمبر، فوق). فاضل **UAE Deep Tech** بس.

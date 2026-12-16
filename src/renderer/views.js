@@ -390,7 +390,8 @@ function marsadAllowed(m) {
   if (!ids.length) return true; // coordinators see general dashboard
   const myNames = (S.data.projects || []).filter((p) => ids.includes(String(p.id))).map((p) => (p.name + ' ' + (p.parent ? projectBy(p.parent).name : '')).toLowerCase());
   const mn = String((m && m.name) || '').toLowerCase();
-  if (/iot/.test(mn) && myNames.some((n) => /iot/.test(n))) return true;
+  const iotLand = (x) => (/\buae\b/.test(x) ? 'uae' : 'eg'); // Egypt AI & IoT and UAE AI & IoT are separate projects with separate managers
+  if (/iot/.test(mn) && myNames.some((n) => /iot/.test(n) && iotLand(n) === iotLand(mn))) return true;
   const spRegion = (x) => (/north africa/.test(x) ? 'na' : /west asia/.test(x) ? 'wa' : '');
   if (/seaperch/.test(mn) && myNames.some((n) => /seaperch/.test(n) && (!spRegion(n) || !spRegion(mn) || spRegion(n) === spRegion(mn)))) return true;
   if (/fanni|fanny/.test(mn) && myNames.some((n) => /fann/.test(n))) return true;
