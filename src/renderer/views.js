@@ -61,9 +61,10 @@ function renderProject() {
   $('#titlebar').innerHTML = `<div><p>${esc(pr.type || 'Project')}${pr.start ? ' · ' + esc(fmtDate(pr.start)) + ' – ' + esc(fmtDate(pr.end)) : ''} · you manage ${n} project${n > 1 ? 's' : ''}</p><h1>${parent ? `<span style="opacity:.55;font-weight:400">${esc(parent.name)} / </span>` : ''}${esc(pr.name)}</h1>
       <div class="projnav"><div class="seg" style="display:inline-flex;flex-wrap:wrap">${top.map((p) => `<button type="button" class="${String(p.id) === activeTop ? 'on' : ''}" data-proj="${esc(p.id)}">${typeof pjDot === 'function' ? pjDot(p.id) : ''}${esc(p.name)}${kids(p.id).length ? ' <span aria-hidden="true" style="font-size:10px">▾</span>' : ''}</button>`).join('')}</div>
       ${tracks.length ? `<div class="subseg" role="group" aria-label="${esc(parent.name)} tracks"><span class="subhead">${esc(parent.name)}</span>${tracks.map((t) => `<button type="button" class="${String(t.id) === String(S.proj) ? 'on' : ''}" data-proj="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>` : ''}</div></div>
-    <button class="btn light" type="button" id="btnAdd">+ Add task</button>`;
+    <div class="row" style="gap:8px;flex-wrap:wrap">${isRealSuperAdmin() ? '<button class="btn ghostlight" type="button" id="btnAccess">Project access</button>' : ''}<button class="btn light" type="button" id="btnAdd">+ Add task</button></div>`;
   $('#titlebar').querySelectorAll('[data-proj]').forEach((b) => (b.onclick = () => { const to = leafOf(b.dataset.proj); if (to !== String(S.proj)) pushNav(); S.proj = to; render(); }));
   $('#btnAdd').onclick = () => openAddTask();
+  const ba = $('#btnAccess'); if (ba) ba.onclick = openProjectAccess;
   if (typeof applyProjectTheme === 'function') applyProjectTheme(pr);
 
   const tasks = d.managedTasks.filter((t) => String(t.projectId) === String(S.proj));
@@ -390,7 +391,8 @@ function marsadAllowed(m) {
   const myNames = (S.data.projects || []).filter((p) => ids.includes(String(p.id))).map((p) => (p.name + ' ' + (p.parent ? projectBy(p.parent).name : '')).toLowerCase());
   const mn = String((m && m.name) || '').toLowerCase();
   if (/iot/.test(mn) && myNames.some((n) => /iot/.test(n))) return true;
-  if (/seaperch/.test(mn) && myNames.some((n) => /seaperch/.test(n))) return true;
+  const spRegion = (x) => (/north africa/.test(x) ? 'na' : /west asia/.test(x) ? 'wa' : '');
+  if (/seaperch/.test(mn) && myNames.some((n) => /seaperch/.test(n) && (!spRegion(n) || !spRegion(mn) || spRegion(n) === spRegion(mn)))) return true;
   if (/fanni|fanny/.test(mn) && myNames.some((n) => /fann/.test(n))) return true;
   if (/hackathon/.test(mn) && myNames.some((n) => /hackathon/.test(n))) return true;
   if (/minesweeper|metal/.test(mn) && myNames.some((n) => /ground robotics|minesweeper|metal/.test(n))) return true;
@@ -592,4 +594,30 @@ function deleteTaskAsk(id) {
       catch (e) { S.data.managedTasks = keep.managed; S.data.myTasks = keep.my; render(); toast('Could not delete: ' + String((e && e.message) || e)); }
     };
   });
+}
+
+/* ---------- PROJECT ACCESS (super admin) ---------- */
+// Open any project for any project manager. On = full PM rights on it (and its tracks); off = taken back.
+function isRealSuperAdmin() { return !S.viewAs && ((S.realMe || S.data.me).roles || []).includes('superadmin'); }
+function openProjectAccess() {
+  const mgrOf = (p) => String(p.managers || '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+  const pms = (S.data.users || []).filter((u) => (u.roles || []).includes('pm')).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const top = () => (S.data.projects || []).filter((p) => !p.parent).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const draw = (dlg) => {
+    dlg.querySelector('#paBody').innerHTML = top().map((p) => `<div class="stack" style="gap:6px;padding:10px 0;border-top:1px solid var(--line)">
+      <b>${typeof pjDot === 'function' ? pjDot(p.id) : ''}${esc(p.name)}</b>
+      <div class="chips">${pms.map((u) => `<button type="button" class="chip${mgrOf(p).includes(String(u.email).toLowerCase()) ? ' on' : ''}" data-pa="${esc(p.id)}" data-em="${esc(String(u.email).toLowerCase())}">${esc(cleanName(u.name))}</button>`).join('')}</div></div>`).join('');
+    dlg.querySelectorAll('[data-pa]').forEach((b) => (b.onclick = async () => {
+      const id = b.dataset.pa; const em = b.dataset.em; const on = !b.classList.contains('on');
+      const rows = (S.data.projects || []).filter((x) => String(x.id) === String(id) || String(x.parent) === String(id));
+      const keep = rows.map((x) => x.managers);
+      rows.forEach((x) => { const m = mgrOf(x).filter((v) => v !== em); if (on) m.push(em); x.managers = m.join(', '); });
+      draw(dlg);
+      try { await api('setProjectManager', { projectId: id, email: em, on }); S.dashStale = true; toast(on ? 'Opened · اتفتحله' : 'Closed · اتقفل عليه'); }
+      catch (e) { rows.forEach((x, i) => { x.managers = keep[i]; }); draw(dlg); toast('Could not save: ' + String((e && e.message) || e)); }
+    }));
+  };
+  modal(`<h2>Project access</h2>
+    <p class="muted" dir="rtl" style="margin:4px 0 8px">دوس على اسم مدير المشروع عشان تفتحله المشروع بكل صلاحياته، ودوسة تانية تقفله عليه.</p>
+    <div id="paBody"></div>`, (dlg) => draw(dlg));
 }

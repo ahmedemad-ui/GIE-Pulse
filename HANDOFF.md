@@ -692,3 +692,9 @@ Ahmed doesn't want to restrict the team, so nothing counts as extra hours by its
 ## 0.9.39 released (13 Dec 2026, on Ahmed's word)
 - Contents vs 0.9.38: web auto-refresh when a new version takes over; Check in / Check out as two buttons with one task pop-up, no star in the messages, extra hours after 6 PM, Yes/No past 8 hours at check out (Yes → request to the head of PMO + HRM check out), forgotten check-out question, greyed buttons say why, HRM-failure warning; Extra hours page with leave tick and overtime leave from extra entries; old task-hours auto overtime off. Backend Version 32 (already live).
 - Builds: Release workflow → GIE-Pulse-downloads v0.9.39 (exe, dmg, apk). Drive: GIE Drive "Apps - Developed by Ahmed Emad/GIE Pulse" with -2026-12-13 in the names; 0.9.38 builds to trash.
+
+## 16 Dec — Project access for the super admin, new project themes, Minesweeper title (on Ahmed's word)
+- **Project access** (super admin only, not in View as): button on My project → one row per project with a chip per project manager. A chip on = that PM is in the project's `managers` (and its tracks'), which gives every PM right on it (assign, edit, delete, its numbers); off = taken back. Backend action `setProjectManager` (super admin only) → new deployment version.
+- **Themes** for NASA Space Apps (`nasa`, spaceappschallenge.org: navy/lemon/NASA red, Fira Sans ExtraBold bundled, OFL), UAE AI & IoT (`uaeiot`, uae.arabiotai.org: teal/cyan, binary + torus scene, Chakra Petch), UWR Challenges (`uwr`, uwrchallenges.org: navy/indigo, wave with nodes + AUV). Logos in `logos/` from each site at 112 px high. `pjKeyOf`: "uae" + "iot" → uaeiot before iot.
+- **Minesweeper title**: Saira `font-stretch` 62.5% → 87.5%; `Ground Robotics /` now gold, 600, .85 opacity.
+- MARSAD filter: SeaPerch North Africa / West Asia numbers only go to that edition's managers (`marsadAllowed`).

@@ -535,6 +535,24 @@ const ACTIONS = {
     return append_('Projects', { id: uid_(), name: p.name, type: p.type, start: p.start, end: p.end, managers, teams: p.teams, participants: p.participants, partners: p.partners, judges: p.judges, active: true });
   },
 
+  // Super admin opens or closes a project for a project manager (its tracks follow).
+  // Being in `managers` gives every PM right on that project: assign, edit, delete, its numbers.
+  setProjectManager(user, p) {
+    if (!user.is('superadmin')) throw new Error('not_allowed');
+    const email = String(p.email || '').trim().toLowerCase();
+    if (!email) throw new Error('no_email');
+    const all = rows_('Projects');
+    const pr = all.find((x) => String(x.id) === String(p.projectId));
+    if (!pr) throw new Error('no_project');
+    const on = !!p.on;
+    all.filter((x) => String(x.id) === String(pr.id) || String(x.parent) === String(pr.id)).forEach((x) => {
+      const m = String(x.managers || '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+      const next = on ? (m.indexOf(email) >= 0 ? m : m.concat([email])) : m.filter((v) => v !== email);
+      if (next.join(', ') !== m.join(', ')) update_('Projects', x._row, { managers: next.join(', ') });
+    });
+    return true;
+  },
+
   createTask(user, t) {
     // PMs assign on their projects; anyone can add a task for themselves (with an optional note)
     const self = String(t.assignee || '').toLowerCase() === user.email;
