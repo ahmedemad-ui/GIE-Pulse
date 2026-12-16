@@ -1497,7 +1497,7 @@ function weeklySummary_(to, sentBy, includeDemo) {
   to.forEach((h) => {
     const lines = [];
     lines.push('<p>Dear ' + e_(first(h)) + ',</p>');
-    if (test) lines.push('<p>This is a test copy of the weekly summary that goes to ' + e_(heads_().map(nameOf_).join(' and ') || 'the head of PMO') + ' every Wednesday at 8 PM. It also includes the demo people, so you can see how a full week reads. Each person also receives a short email about their own week; one sample is in a separate email.</p>');
+    if (test) lines.push('<p>This is a test copy of the weekly summary that goes to ' + e_(heads_().map(nameOf_).join(' and ') || 'the head of PMO') + ' every Wednesday at 8 PM. It also includes the demo people, so you can see how a full week reads.</p>');
     lines.push('<p>Please find attached the PMO summary for the week of ' + fmt(week) + '.</p>');
     lines.push('<p>Counting the work already done and the tasks still planned, the team is at <b>' + avg + '%</b> of a full week on average. '
       + (overL.length ? overL.length === 1 ? e_(overL[0].name) + ' is above a full week (' + overL[0].weekPct + '%). ' : overL.length + ' people are above a full week: ' + and(overL.map((p) => e_(p.name + ' (' + p.weekPct + '%)'))) + '. ' : 'Nobody is above a full week. ')
@@ -1506,23 +1506,8 @@ function weeklySummary_(to, sentBy, includeDemo) {
     lines.push('<p>Best regards,<br>GIE Pulse<br><span style="color:#6E7874">PMO workload tracker · GIE</span></p>');
     MailApp.sendEmail({ to: h, cc: test || h === SUPER_ADMIN ? '' : SUPER_ADMIN, subject: (test ? '[Test] ' : '') + 'PMO weekly summary · week of ' + fmt(week), htmlBody: '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6">' + lines.join('') + '</div>', attachments: [pdf], name: 'Ahmed Emad · GIE Pulse' });
   });
-  // every person gets their own week (a test sends one sample to the tester)
-  let personal = 0;
-  const mine = test ? people.filter((p) => p.demo).slice(0, 1).map((p) => Object.assign({}, p, { email: to[0] })) : people.filter((p) => !p.demo);
-  mine.forEach((p) => {
-    try {
-      const coOnly = !p.pm;
-      const body = '<div style="font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1F2523;font-size:15px;line-height:1.6;max-width:640px">'
-        + (test ? '<p style="color:#87570A">[Test] Sample of the personal email each person receives — this one shows ' + e_(p.name) + '.</p>' : '')
-        + '<p>Dear ' + e_(p.first) + ',</p><p>Here is your week in GIE Pulse so far (week of ' + fmt(week) + '). It is the same picture your head of PMO sees.</p>'
-        + '<div style="font-family:Arial,sans-serif;font-size:13px;border:1px solid #E5E3DB;border-radius:12px;padding:14px 16px">' + personBlock_(p, true, coOnly) + '</div>' + legend_(coOnly)
-        + '<p style="margin-top:14px">If a task looks wrong — done but not ticked, or bigger than expected — update it in GIE Pulse and the report follows.</p>'
-        + '<p>Best regards,<br>GIE Pulse</p></div>';
-      MailApp.sendEmail({ to: p.email, subject: (test ? '[Test] ' : '') + 'Your week · ' + (coOnly ? r1(p.iuDone) + ' IU delivered' : p.weekPct + '% of a full week') + ' · ' + fmt(week), htmlBody: body, name: 'Ahmed Emad · GIE Pulse' });
-      personal++;
-    } catch (err) { /* one person failing never stops the rest */ }
-  });
-  return { sentTo: to, people: people.length, personal };
+  // Only the head of PMO gets the summary (Ahmed in CC). The personal "Your week" emails to each person were stopped on 16 Dec, Ahmed's word.
+  return { sentTo: to, people: people.length, personal: 0 };
 }
 // One person's week, worked out once for the PDF and the personal email.
 function weeklyPerson_(u, week, prevWeek, ctx, pname) {

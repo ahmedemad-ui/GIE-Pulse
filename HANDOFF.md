@@ -698,3 +698,6 @@ Ahmed doesn't want to restrict the team, so nothing counts as extra hours by its
 - **Themes** for NASA Space Apps (`nasa`, spaceappschallenge.org: navy/lemon/NASA red, Fira Sans ExtraBold bundled, OFL), UAE AI & IoT (`uaeiot`, uae.arabiotai.org: teal/cyan, binary + torus scene, Chakra Petch), UWR Challenges (`uwr`, uwrchallenges.org: navy/indigo, wave with nodes + AUV). Logos in `logos/` from each site at 112 px high. `pjKeyOf`: "uae" + "iot" → uaeiot before iot.
 - **Minesweeper title**: Saira `font-stretch` 62.5% → 87.5%; `Ground Robotics /` now gold, 600, .85 opacity.
 - MARSAD filter: SeaPerch North Africa / West Asia numbers only go to that edition's managers (`marsadAllowed`).
+- **Weekly summary (Wed 20:00)**: only the head of PMO gets it (Ahmed in CC). The personal "Your week" email to every person is gone (Ahmed, 16 Dec: he got his own and Fahmy got his).
+- **Data moves (sheet, 16 Dec)**: SeaPerch → "SeaPerch North Africa" (Essam + Ahmed); new projects SeaPerch West Asia + UWR (Esraa), NASA Space Apps + UAE AI & IoT (Fahmy). Esraa's 6 own SeaPerch tasks → SeaPerch West Asia. Fahmy's and Sobhi's tasks on IoT → UAE AI & IoT, with their 16 Dec check-in project lines and Sobhi's pending extra-hours row (id + projectId). Sobhi's 2 SeaPerch tasks left as they are.
+- Release of the app / web waits for Thursday (Ahmed: updates go out on Thursdays only).
