@@ -25,7 +25,7 @@
 
 ### 🗂️ مشروع "PMO Tasks" للتاسكات العامة (أحمد، ١٧ ديسمبر)
 - ✅ **اتعمل في الشيت (لايف، من غير تحديث):** `PMO Tasks` (id `x683121055`، type PMO)، المديرين: أحمد + الكتاتني. أي حد يسجّل عليه تاسكات لنفسه من دلوقتي (createTask بيسمح بالتاسك للنفس على أي مشروع).
-- ✅ **ثيم `pmo` (على الـ branch، مستني الرفع):** أحمد قال "اعمله أي ثيم من خيالك" — لوحة تخطيط: باند slate غامق `#1E2A2E`، gantt bars بلون أوكر `#D9A441` / سيج `#7FA38A` / طوبي `#C8694B`، خط TODAY متقطع، من غير لوجو (زي hack).
+- ✅ **ثيم `pmo` (على الـ branch، مستني الرفع):** أحمد: "أي ثيم من خيالك"، وبعدين (١٧ ديسمبر) الألوان الأولى ماعجبتهوش وعايزه متحرك وتفاعلي. النسخة الحالية: لوحة تخطيط بلون حبر كحلي `#101935`، شرايط gantt كورال `#FF6B4A` / زعفراني `#FFB627` / نعناعي `#2EC4B6`؛ الشرايط بتطلع واحدة ورا التانية وبتتملي وتفضى ببطء، خط TODAY بيتحرك، الـ milestones بتلف، علامة ✓ بتظهر وتختفي، خطوط الربط بتجري، المشهد بيتحرك مع الماوس، والكروت بتطلع لفوق بضل كورال لما تقف عليها. من غير لوجو.
 - ⏳ **فاضل في الكود:** أحمد عايز **أي حد في التيم يقدر يـ assign تاسكات على PMO Tasks لأي حد** — دلوقتي `canManageProject_` بيمنع غير المديرين. الاتجاه: استثناء لمشروع PMO Tasks (type `PMO`) في `createTask` وفي فورم Add task.
 
 ### 📝 Generate شيت الـ Evaluation كل كوارتر (طلب أحمد، ١٧ ديسمبر)
@@ -35,7 +35,7 @@
 - **الصياغة:** جمل معبّرة على مستوى الإنجاز، مش تاسكات صغيرة. مثال أحمد: مش "بعت مسجات واتساب" و"بعت إيميل التسجيل" ← "قدت مرحلة التسجيل البدائية وعملت السيلز وتواصلت مع كل الفرق". (يتكتب بالـ AI من عناوين التاسكات + ساعاتها + المشروع، Gemini مجاني على الباك إند.)
 - **زرار "Generate Q2 sheet"** تحت: يطلع ملف بنفس شكل شيت حسناء (مثال: `Ahmed Emad Fouad - Project Coordinator - Performance Report Q2.xlsx`، Drive id `1bD7C3ZtCdpPeOlSHVEtSfXhMDwYEDmRi`). أحمد بيملا تابين:
   - **Employee Monthly Achievements:** لكل شهر (Month 1/2/3) جدول: Project · Description · Start Date · End Date · Impact · Status، وعلى الجنب Quarterly Summary: Top Achievements · Key Contributions · Challenges Faced · Solutions Provided · Key Learnings. كل الخانات تتملا؛ المشروع اللي خد وقت طويل يتكرر في كذا شهر عادي.
-  - **Development Plan (5%):** (أحمد صحّح: مش Business Development) — عمود Goal (اتطورت في إيه / عايز تتطور في إيه، جملة معبّرة زي "Lead a portfolio of large projects in parallel…") + عمود Impact (Outstanding…). التطبيق يقترحهم من شغل الكوارتر (مشاريع أكتر بالتوازي، عرض نتايج للإدارة والشركا…)، والـ Score بيحطه المدير.
+  - **Development Plan (5%):** (أحمد صحّح: مش Business Development) — عمود Goal (اتطورت في إيه / عايز تتطور في إيه، جملة معبّرة زي "Lead a portfolio of large projects in parallel…") + عمود Impact (Outstanding…). التطبيق يقترحهم من شغل الكوارتر الحقيقي، والـ Score بيحطه المدير. **شرط أحمد: "التطوير يبقى حلو، مش كلام نت"** — كل جملة لازم تكون مبنية على حاجة حصلت فعلاً في تاسكاته (مشروع، رقم، مرحلة)، مش عبارات عامة زي "improved communication skills". زي مثال شيت Q2: "Lead a portfolio of large projects in parallel… which is what a season with the FinTech Challenge, two robotics categories and SeaPerch needs."
 - باقي التابات (Employee Info، Projects 70%، Competencies 25%، Manager Feedback) بيملاها المديرين/حسناء — مانلمسهاش.
 
 ### 📅 ميتينجات الكالندر الطويلة بتكبّر الحمل (أحمد، ١٧ ديسمبر) — ⏸️ لسه مقررناش

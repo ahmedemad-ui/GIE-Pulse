@@ -42,7 +42,7 @@ const PJ_META = {
   nasa: { tag: 'NASA INTERNATIONAL SPACE APPS CHALLENGE', bar: '#1B2B85', line: '#E7F434' },
   uaeiot: { tag: 'UAE AI & IoT CHALLENGE · 8TH EDITION', bar: '#0F719A', line: '#19CDD1' },
   uwr: { tag: 'MORE THAN A CHALLENGE…', bar: '#1F1E55', line: '#FFFFFF' },
-  pmo: { tag: 'PMO DEPARTMENT · PLAN · TRACK · DELIVER', bar: '#1E2A2E', line: '#D9A441' }
+  pmo: { tag: 'PMO DEPARTMENT · PLAN · TRACK · DELIVER', bar: '#101935', line: '#FF6B4A' }
 };
 
 const PJ_STAR = 'M0 -24 L7 -17 L17 -17 L17 -7 L24 0 L17 7 L17 17 L7 17 L0 24 L-7 17 L-17 17 L-17 7 L-24 0 L-17 -7 L-17 -17 L-7 -17 Z';
@@ -138,19 +138,18 @@ const PJ_SCENES = {
     <path d="M1150 276 C 1200 268 1300 268 1350 276" stroke="#19CDD1" stroke-width="2"/>
   </svg>`,
   pmo: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
-    <g stroke="#FFFFFF" stroke-width="1" opacity=".07">${Array.from({ length: 13 }, (_, i) => `<line x1="${720 + i * 60}" y1="20" x2="${720 + i * 60}" y2="340"/>`).join('')}</g>
-    <g stroke="#FFFFFF" stroke-width="1" opacity=".05">${Array.from({ length: 9 }, (_, i) => `<line x1="700" y1="${33 + i * 36}" x2="1440" y2="${33 + i * 36}"/>`).join('')}</g>
-    <g class="bars" opacity=".6"><rect x="760" y="40" width="180" height="14" rx="3" fill="#D9A441" opacity="0.75"/><rect x="900" y="76" width="260" height="14" rx="3" fill="#7FA38A" opacity="0.9"/><rect x="840" y="112" width="140" height="14" rx="3" fill="#C8694B" opacity="0.9"/><rect x="1040" y="148" width="220" height="14" rx="3" fill="#E8E2D4" opacity="0.75"/><rect x="980" y="184" width="300" height="14" rx="3" fill="#D9A441" opacity="0.9"/><rect x="1160" y="220" width="160" height="14" rx="3" fill="#7FA38A" opacity="0.9"/><rect x="1100" y="256" width="240" height="14" rx="3" fill="#C8694B" opacity="0.75"/><rect x="1240" y="292" width="180" height="14" rx="3" fill="#E8E2D4" opacity="0.9"/></g>
-    <g stroke="#E8E2D4" stroke-width="1.2" opacity=".35"><path d="M980 119 h14 v36 h46" /></g>
-    <g fill="#D9A441"><path d="M1418 112 l8 8 l-8 8 l-8 -8 Z"/><path d="M1350 328 l7 7 l-7 7 l-7 -7 Z" opacity=".8"/></g>
-    <line x1="1080" y1="18" x2="1080" y2="346" stroke="#D9A441" stroke-width="1.4" stroke-dasharray="4 5"/>
-    <text x="1088" y="30" fill="#D9A441" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" letter-spacing="2">TODAY</text>
+    <g class="grid" stroke="#FFFFFF" stroke-width="1" opacity=".06">${Array.from({ length: 13 }, (_, i) => `<line x1="${720 + i * 60}" y1="20" x2="${720 + i * 60}" y2="340"/>`).join('')}${Array.from({ length: 9 }, (_, i) => `<line x1="700" y1="${33 + i * 36}" x2="1440" y2="${33 + i * 36}"/>`).join('')}</g>
+    <g class="links" stroke="#F2EFE6" stroke-width="1.2" opacity=".3"><path d="M1000 119 h14 v36 h16"/></g>
+    <g class="gantt"><g class="gb"><rect x="760" y="40" width="190" height="14" rx="7" fill="#FF6B4A" opacity=".28"/><rect class="prog" x="760" y="40" width="190" height="14" rx="7" fill="#FF6B4A" style="--p:0.55"/></g><g class="gb"><rect x="905" y="76" width="250" height="14" rx="7" fill="#2EC4B6" opacity=".28"/><rect class="prog" x="905" y="76" width="250" height="14" rx="7" fill="#2EC4B6" style="--p:0.7"/></g><g class="gb"><rect x="850" y="112" width="150" height="14" rx="7" fill="#FFB627" opacity=".28"/><rect class="prog" x="850" y="112" width="150" height="14" rx="7" fill="#FFB627" style="--p:0.35"/></g><g class="gb"><rect x="1030" y="148" width="230" height="14" rx="7" fill="#F2EFE6" opacity=".28"/><rect class="prog" x="1030" y="148" width="230" height="14" rx="7" fill="#F2EFE6" style="--p:0.8"/></g><g class="gb"><rect x="975" y="184" width="300" height="14" rx="7" fill="#FF6B4A" opacity=".28"/><rect class="prog" x="975" y="184" width="300" height="14" rx="7" fill="#FF6B4A" style="--p:0.45"/></g><g class="gb"><rect x="1150" y="220" width="170" height="14" rx="7" fill="#2EC4B6" opacity=".28"/><rect class="prog" x="1150" y="220" width="170" height="14" rx="7" fill="#2EC4B6" style="--p:0.25"/></g><g class="gb"><rect x="1095" y="256" width="240" height="14" rx="7" fill="#FFB627" opacity=".28"/><rect class="prog" x="1095" y="256" width="240" height="14" rx="7" fill="#FFB627" style="--p:0.6"/></g><g class="gb"><rect x="1235" y="292" width="190" height="14" rx="7" fill="#F2EFE6" opacity=".28"/><rect class="prog" x="1235" y="292" width="190" height="14" rx="7" fill="#F2EFE6" style="--p:0.3"/></g></g>
+    <g class="miles" fill="#FFB627"><path d="M1418 112 l8 8 l-8 8 l-8 -8 Z"/><path d="M1350 328 l7 7 l-7 7 l-7 -7 Z"/><path d="M890 76 l6 6 l-6 6 l-6 -6 Z"/></g>
+    <g class="today"><line x1="1080" y1="18" x2="1080" y2="346" stroke="#FF6B4A" stroke-width="1.6" stroke-dasharray="4 5"/><circle cx="1080" cy="18" r="4" fill="#FF6B4A"/><text x="1090" y="23" fill="#FF6B4A" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" letter-spacing="2">TODAY</text></g>
+    <g class="tick" transform="translate(1330 186)"><circle r="13" fill="#2EC4B6"/><path d="M-6 0 l4 4 l8 -8" stroke="#101935" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
   </svg>`,
   uwr: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
     <g class="rays" fill="#FFFFFF"><polygon points="840,0 900,0 1060,360 900,360" opacity=".05"/><polygon points="1180,0 1220,0 1340,360 1250,360" opacity=".06"/></g>
     <path class="trend" d="M760 150 C 820 70 880 70 920 150 C 960 230 1020 230 1060 150 C 1100 70 1160 70 1200 150 C 1240 230 1300 230 1340 150 C 1370 96 1410 90 1440 110" stroke="#FFFFFF" stroke-width="2.2" opacity=".85"/>
     <g fill="#1F1E55" stroke="#FFFFFF" stroke-width="2.2" class="nodes"><circle cx="890" cy="96" r="7"/><circle cx="1030" cy="206" r="7"/><circle cx="1170" cy="96" r="7"/><circle cx="1310" cy="206" r="7"/></g>
-    <g transform="translate(1000 268)" class="rov"><path d="M0 0 H150 C 172 0 182 10 182 16 C 182 22 172 32 150 32 H0 C -10 32 -14 24 -14 16 C -14 8 -10 0 0 0 Z" fill="#E8EAF6"/><rect x="40" y="4" width="34" height="24" rx="4" fill="#3533A4"/><path d="M-14 16 L-34 2 V30 Z" fill="#CC3366"/><circle cx="168" cy="16" r="5" fill="#1F1E55"/></g>
+    <g transform="translate(1000 268)"><g class="sub"><path d="M0 0 H150 C 172 0 182 10 182 16 C 182 22 172 32 150 32 H0 C -10 32 -14 24 -14 16 C -14 8 -10 0 0 0 Z" fill="#E8EAF6"/><rect x="40" y="4" width="34" height="24" rx="4" fill="#3533A4"/><path d="M-14 16 L-34 2 V30 Z" fill="#CC3366"/><circle cx="168" cy="16" r="5" fill="#1F1E55"/></g></g>
     <g fill="none" stroke="#FFFFFF" stroke-width="1.2" class="bubbles" opacity=".7"><circle cx="1196" cy="250" r="4"/><circle cx="1210" cy="232" r="2.5"/><circle cx="1224" cy="214" r="3"/></g>
     <g fill="#3533A4"><path d="M720 360 C 730 320 748 300 760 330 C 770 300 790 290 792 330 C 800 310 816 316 812 360 Z"/><path d="M1330 360 C 1336 310 1356 286 1370 320 C 1380 296 1402 292 1406 326 C 1416 306 1436 312 1440 360 Z"/></g>
     <path d="M-40 352 C 300 330 700 372 1060 346 C 1260 332 1380 350 1480 340 L1480 360 L-40 360 Z" fill="#14133F"/>
@@ -158,7 +157,7 @@ const PJ_SCENES = {
 };
 
 // one brand colour per competition, used as a small dot next to the project name across the app
-const PJ_DOT = { sea: '#11B5D6', fanni: '#EE495E', mine: '#12909C', metal: '#C62121', iot: '#2B4BDB', safeai: '#0A65A9', deep: '#8400FF', hack: '#1B1D1B', fin: '#009E5F', nasa: '#0050D8', uaeiot: '#0EAFC8', uwr: '#3533A4', pmo: '#D9A441' };
+const PJ_DOT = { sea: '#11B5D6', fanni: '#EE495E', mine: '#12909C', metal: '#C62121', iot: '#2B4BDB', safeai: '#0A65A9', deep: '#8400FF', hack: '#1B1D1B', fin: '#009E5F', nasa: '#0050D8', uaeiot: '#0EAFC8', uwr: '#3533A4', pmo: '#FF6B4A' };
 function pjDot(projectId) {
   const pr = typeof projectBy === 'function' ? projectBy(projectId) : null; const k = pjKeyOf(pr);
   return k ? `<i class="pjdot" style="background:${PJ_DOT[k]}" aria-hidden="true"></i>` : '';
@@ -186,6 +185,11 @@ function applyProjectTheme(pr) {
     // a short entrance so the switch is felt
     b.classList.remove('pj-enter'); void b.offsetWidth; b.classList.add('pj-enter');
     clearTimeout(applyProjectTheme.t); applyProjectTheme.t = setTimeout(() => b.classList.remove('pj-enter'), 900);
+  }
+  if (key === 'pmo' && !band.dataset.pmoMove) { // the planning board follows the pointer a little
+    band.dataset.pmoMove = '1';
+    band.addEventListener('pointermove', (e) => { if (!document.body.classList.contains('pj-pmo')) return; const r = band.getBoundingClientRect(); band.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); band.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); });
+    band.addEventListener('pointerleave', () => { band.style.setProperty('--px', 0); band.style.setProperty('--py', 0); });
   }
   const m = PJ_META[key];
   const tb = document.querySelector('#titlebar > div');
