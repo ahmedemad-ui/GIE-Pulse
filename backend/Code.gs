@@ -1430,6 +1430,7 @@ function ensureSummaryTrigger_() {
     }
   } catch (e) { /* run dueTomorrowRing setup from the editor */ }
   try { if (PropertiesService.getScriptProperties().getProperty('closeDayTrigger') !== 'v1') installCloseWorkDay(); } catch (e) { /* run installCloseWorkDay() from the editor */ }
+  try { if (PropertiesService.getScriptProperties().getProperty('pendingDigestTrigger') !== 'v1') installPendingDigest(); } catch (e) { /* run installPendingDigest() from the editor */ }
   ensureSummaryTrigger0_();
 }
 function ensureSummaryTrigger0_() {
@@ -1442,6 +1443,41 @@ function ensureSummaryTrigger0_() {
   } catch (e) { /* run installDigest() from the editor instead */ }
 }
 function weeklySummary() { weeklySummary_(heads_(), '', false); }
+// One email a day (~10:00 Cairo, work days only) to the head of PMO with every request still waiting for him:
+// extra hours (also the automatic ones from Check in / Check out, which otherwise only ring inside the app) and leave.
+// Nothing waiting = no email. He approves or declines inside GIE Pulse.
+function pendingDigest() { pendingDigest_(heads_(), false); }
+// Same email to Ahmed only, marked [Test] (run from the editor).
+function pendingDigestTest() { pendingDigest_([SUPER_ADMIN], true); }
+function pendingDigest_(to, test) {
+  const dow = Number(Utilities.formatDate(new Date(), 'Africa/Cairo', 'u')); // 1 Mon … 7 Sun
+  if (!test && (dow === 5 || dow === 6)) return; // Friday, Saturday
+  const projects = rows_('Projects'); const pn = (id) => { const p = projects.find((x) => String(x.id) === String(id)); return p ? p.name : ''; };
+  const fmt = (d) => { const x = new Date(String(d).slice(0, 10) + 'T12:00:00'); return isNaN(x) ? String(d || '') : Utilities.formatDate(x, 'Africa/Cairo', 'EEE d MMM'); };
+  const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const xh = (sheet_('ExtraHours') ? rows_('ExtraHours') : []).filter((x) => x.status === 'pending')
+    .map((x) => ({ who: nameOf_(x.email), what: 'Extra hours', when: fmt(x.workDate), amount: Number(x.hours) + ' h', project: pn(x.projectId), why: /^Automatic/.test(String(x.note)) ? 'From Check in / Check out' : String(x.reason || ''), at: String(x.createdAt || x.workDate) }));
+  const label = { annual: 'Annual leave', casual: 'Casual leave', ot: 'Overtime leave', event: 'Event final tasks' };
+  const lv = (sheet_('Leaves') ? rows_('Leaves') : []).filter((l) => l.status === 'pending')
+    .map((l) => ({ who: nameOf_(l.email), what: label[l.type] || 'Leave', when: fmt(l.start) + (String(l.end) && String(l.end) !== String(l.start) ? ' – ' + fmt(l.end) : ''), amount: Number(l.days) + (Number(l.days) === 1 ? ' day' : ' days'), project: pn(l.projectId), why: String(l.reason || ''), at: String(l.createdAt || l.start) }));
+  const all = xh.concat(lv).sort((a, b) => a.at.localeCompare(b.at));
+  if (!all.length) return;
+  const td = 'padding:7px 14px 7px 0;border-bottom:1px solid #E6E3DC;vertical-align:top';
+  const html = (h) => '<div style="font-family:Segoe UI,Arial,sans-serif;color:#14201E;font-size:14px;line-height:1.6"><p>Dear ' + esc(String(nameOf_(h)).split(' ')[0]) + ',</p>'
+    + '<p>' + (all.length === 1 ? 'One request is' : all.length + ' requests are') + ' waiting for your approval in GIE Pulse:</p>'
+    + '<table style="border-collapse:collapse;font-size:13.5px"><tr style="color:#6E7874;text-align:left"><th style="' + td + '">Who</th><th style="' + td + '">Request</th><th style="' + td + '">Date</th><th style="' + td + '">Amount</th><th style="' + td + '">Project</th><th style="' + td + '">Reason</th></tr>'
+    + all.map((r) => '<tr><td style="' + td + '"><b>' + esc(r.who) + '</b></td><td style="' + td + '">' + esc(r.what) + '</td><td style="' + td + ';white-space:nowrap">' + esc(r.when) + '</td><td style="' + td + ';white-space:nowrap">' + esc(r.amount) + '</td><td style="' + td + '">' + esc(r.project) + '</td><td style="' + td + ';color:#4A5551">' + esc(String(r.why).slice(0, 140)) + '</td></tr>').join('')
+    + '</table><p>Please open <a href="https://ahmedemad-ui.github.io/GIE-Pulse/" style="color:#0B6E4F">GIE Pulse</a> → <b>Requests</b> to approve or decline. Each person is notified as soon as you decide.</p>'
+    + '<p>Best regards,<br>GIE Pulse<br><span style="color:#6E7874">PMO · GIE</span></p></div>';
+  to.forEach((h) => MailApp.sendEmail({ to: h, subject: (test ? '[Test] ' : '') + 'Waiting for your approval · ' + all.length + (all.length === 1 ? ' request' : ' requests'), htmlBody: html(h), name: 'GIE Pulse' }));
+}
+// Run once from the editor (or it is added the first time the super admin opens the app).
+function installPendingDigest() {
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'pendingDigest') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('pendingDigest').timeBased().everyDays(1).atHour(10).nearMinute(0).inTimezone('Africa/Cairo').create();
+  PropertiesService.getScriptProperties().setProperty('pendingDigestTrigger', 'v1');
+}
+
 
 // One calm PDF for the head of PMO: every manager and coordinator, their projects, what they closed and what is left.
 // The test copy ("Send me a test copy") also includes the demo people, so a full week can be seen before it goes out.
