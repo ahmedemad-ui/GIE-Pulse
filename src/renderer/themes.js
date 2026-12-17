@@ -3,7 +3,7 @@
    Each project gets its own world: colours, page texture, card shape, type, and a drawn scene in the top band.
    Styles live in styles.css under body.pj-<key>. */
 
-const PJ_KEYS = ['sea', 'fanni', 'mine', 'metal', 'iot', 'safeai', 'deep', 'hack', 'fin', 'nasa', 'uaeiot', 'uwr'];
+const PJ_KEYS = ['sea', 'fanni', 'mine', 'metal', 'iot', 'safeai', 'deep', 'hack', 'fin', 'nasa', 'uaeiot', 'uwr', 'pmo'];
 
 function pjKeyOf(pr) {
   if (!pr) return '';
@@ -13,6 +13,7 @@ function pjKeyOf(pr) {
   if (/fann|mobtak|مبتكر/.test(n)) return 'fanni';
   if (/metal/.test(n)) return 'metal';
   if (/mine ?sweep|ground robotics/.test(n)) return 'mine';
+  if (/\bpmo\b/.test(n)) return 'pmo';
   if (/nasa|space apps/.test(n)) return 'nasa';
   if (/\buwr\b|underwater robotics/.test(n)) return 'uwr';
   if (/\buae\b/.test(n) && /\biot\b|internet of things/.test(n)) return 'uaeiot';
@@ -40,7 +41,8 @@ const PJ_META = {
   fin: { tag: 'DRIVING THE FUTURE OF FINANCE', bar: '#052628', line: '#51F5C3' },
   nasa: { tag: 'NASA INTERNATIONAL SPACE APPS CHALLENGE', bar: '#1B2B85', line: '#E7F434' },
   uaeiot: { tag: 'UAE AI & IoT CHALLENGE · 8TH EDITION', bar: '#0F719A', line: '#19CDD1' },
-  uwr: { tag: 'MORE THAN A CHALLENGE…', bar: '#1F1E55', line: '#FFFFFF' }
+  uwr: { tag: 'MORE THAN A CHALLENGE…', bar: '#1F1E55', line: '#FFFFFF' },
+  pmo: { tag: 'PMO DEPARTMENT · PLAN · TRACK · DELIVER', bar: '#1E2A2E', line: '#D9A441' }
 };
 
 const PJ_STAR = 'M0 -24 L7 -17 L17 -17 L17 -7 L24 0 L17 7 L17 17 L7 17 L0 24 L-7 17 L-17 17 L-17 7 L-24 0 L-17 -7 L-17 -17 L-7 -17 Z';
@@ -135,6 +137,15 @@ const PJ_SCENES = {
       <g stroke="#FFFFFF" stroke-width="1.1" opacity=".5"><path d="M-128 -30 C -80 -54 -40 -20 0 -40 C 40 -60 86 -24 128 -44"/><path d="M-140 40 C -96 18 -56 56 -10 34 C 34 12 90 52 140 30"/><path d="M-96 96 C -50 76 -10 104 30 88 C 64 74 92 92 112 84"/></g></g>
     <path d="M1150 276 C 1200 268 1300 268 1350 276" stroke="#19CDD1" stroke-width="2"/>
   </svg>`,
+  pmo: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
+    <g stroke="#FFFFFF" stroke-width="1" opacity=".07">${Array.from({ length: 13 }, (_, i) => `<line x1="${720 + i * 60}" y1="20" x2="${720 + i * 60}" y2="340"/>`).join('')}</g>
+    <g stroke="#FFFFFF" stroke-width="1" opacity=".05">${Array.from({ length: 9 }, (_, i) => `<line x1="700" y1="${33 + i * 36}" x2="1440" y2="${33 + i * 36}"/>`).join('')}</g>
+    <g class="bars" opacity=".6"><rect x="760" y="40" width="180" height="14" rx="3" fill="#D9A441" opacity="0.75"/><rect x="900" y="76" width="260" height="14" rx="3" fill="#7FA38A" opacity="0.9"/><rect x="840" y="112" width="140" height="14" rx="3" fill="#C8694B" opacity="0.9"/><rect x="1040" y="148" width="220" height="14" rx="3" fill="#E8E2D4" opacity="0.75"/><rect x="980" y="184" width="300" height="14" rx="3" fill="#D9A441" opacity="0.9"/><rect x="1160" y="220" width="160" height="14" rx="3" fill="#7FA38A" opacity="0.9"/><rect x="1100" y="256" width="240" height="14" rx="3" fill="#C8694B" opacity="0.75"/><rect x="1240" y="292" width="180" height="14" rx="3" fill="#E8E2D4" opacity="0.9"/></g>
+    <g stroke="#E8E2D4" stroke-width="1.2" opacity=".35"><path d="M980 119 h14 v36 h46" /></g>
+    <g fill="#D9A441"><path d="M1418 112 l8 8 l-8 8 l-8 -8 Z"/><path d="M1350 328 l7 7 l-7 7 l-7 -7 Z" opacity=".8"/></g>
+    <line x1="1080" y1="18" x2="1080" y2="346" stroke="#D9A441" stroke-width="1.4" stroke-dasharray="4 5"/>
+    <text x="1088" y="30" fill="#D9A441" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" letter-spacing="2">TODAY</text>
+  </svg>`,
   uwr: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
     <g class="rays" fill="#FFFFFF"><polygon points="840,0 900,0 1060,360 900,360" opacity=".05"/><polygon points="1180,0 1220,0 1340,360 1250,360" opacity=".06"/></g>
     <path class="trend" d="M760 150 C 820 70 880 70 920 150 C 960 230 1020 230 1060 150 C 1100 70 1160 70 1200 150 C 1240 230 1300 230 1340 150 C 1370 96 1410 90 1440 110" stroke="#FFFFFF" stroke-width="2.2" opacity=".85"/>
@@ -147,7 +158,7 @@ const PJ_SCENES = {
 };
 
 // one brand colour per competition, used as a small dot next to the project name across the app
-const PJ_DOT = { sea: '#11B5D6', fanni: '#EE495E', mine: '#12909C', metal: '#C62121', iot: '#2B4BDB', safeai: '#0A65A9', deep: '#8400FF', hack: '#1B1D1B', fin: '#009E5F', nasa: '#0050D8', uaeiot: '#0EAFC8', uwr: '#3533A4' };
+const PJ_DOT = { sea: '#11B5D6', fanni: '#EE495E', mine: '#12909C', metal: '#C62121', iot: '#2B4BDB', safeai: '#0A65A9', deep: '#8400FF', hack: '#1B1D1B', fin: '#009E5F', nasa: '#0050D8', uaeiot: '#0EAFC8', uwr: '#3533A4', pmo: '#D9A441' };
 function pjDot(projectId) {
   const pr = typeof projectBy === 'function' ? projectBy(projectId) : null; const k = pjKeyOf(pr);
   return k ? `<i class="pjdot" style="background:${PJ_DOT[k]}" aria-hidden="true"></i>` : '';
@@ -178,7 +189,7 @@ function applyProjectTheme(pr) {
   }
   const m = PJ_META[key];
   const tb = document.querySelector('#titlebar > div');
-  if (tb && !tb.querySelector('.pjtag')) tb.insertAdjacentHTML('afterbegin', `<div class="pjhead">${key !== 'hack' ? `<img class="pjlogo" src="logos/${key}.png" alt="">` : ''}<span class="pjtag">${esc(m.tag)}</span></div>`);
+  if (tb && !tb.querySelector('.pjtag')) tb.insertAdjacentHTML('afterbegin', `<div class="pjhead">${!['hack', 'pmo'].includes(key) ? `<img class="pjlogo" src="logos/${key}.png" alt="">` : ''}<span class="pjtag">${esc(m.tag)}</span></div>`);
   const ecg = document.getElementById('bandEcg'); if (ecg) ecg.setAttribute('stroke', m.line);
   const mk = document.getElementById('markFill'); if (mk) mk.setAttribute('fill', m.line);
   const tm = document.querySelector('meta[name="theme-color"]'); if (tm) tm.setAttribute('content', m.bar);
