@@ -137,14 +137,7 @@ const PJ_SCENES = {
       <g stroke="#FFFFFF" stroke-width="1.1" opacity=".5"><path d="M-128 -30 C -80 -54 -40 -20 0 -40 C 40 -60 86 -24 128 -44"/><path d="M-140 40 C -96 18 -56 56 -10 34 C 34 12 90 52 140 30"/><path d="M-96 96 C -50 76 -10 104 30 88 C 64 74 92 92 112 84"/></g></g>
     <path d="M1150 276 C 1200 268 1300 268 1350 276" stroke="#19CDD1" stroke-width="2"/>
   </svg>`,
-  pmo: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
-    <g class="grid" stroke="#FFFFFF" stroke-width="1" opacity=".06">${Array.from({ length: 13 }, (_, i) => `<line x1="${720 + i * 60}" y1="20" x2="${720 + i * 60}" y2="340"/>`).join('')}${Array.from({ length: 9 }, (_, i) => `<line x1="700" y1="${33 + i * 36}" x2="1440" y2="${33 + i * 36}"/>`).join('')}</g>
-    <g class="links" stroke="#F2EFE6" stroke-width="1.2" opacity=".3"><path d="M1000 119 h14 v36 h16"/></g>
-    <g class="gantt"><g class="gb"><rect x="760" y="40" width="190" height="14" rx="7" fill="#FF6B4A" opacity=".28"/><rect class="prog" x="760" y="40" width="190" height="14" rx="7" fill="#FF6B4A" style="--p:0.55"/></g><g class="gb"><rect x="905" y="76" width="250" height="14" rx="7" fill="#2EC4B6" opacity=".28"/><rect class="prog" x="905" y="76" width="250" height="14" rx="7" fill="#2EC4B6" style="--p:0.7"/></g><g class="gb"><rect x="850" y="112" width="150" height="14" rx="7" fill="#FFB627" opacity=".28"/><rect class="prog" x="850" y="112" width="150" height="14" rx="7" fill="#FFB627" style="--p:0.35"/></g><g class="gb"><rect x="1030" y="148" width="230" height="14" rx="7" fill="#F2EFE6" opacity=".28"/><rect class="prog" x="1030" y="148" width="230" height="14" rx="7" fill="#F2EFE6" style="--p:0.8"/></g><g class="gb"><rect x="975" y="184" width="300" height="14" rx="7" fill="#FF6B4A" opacity=".28"/><rect class="prog" x="975" y="184" width="300" height="14" rx="7" fill="#FF6B4A" style="--p:0.45"/></g><g class="gb"><rect x="1150" y="220" width="170" height="14" rx="7" fill="#2EC4B6" opacity=".28"/><rect class="prog" x="1150" y="220" width="170" height="14" rx="7" fill="#2EC4B6" style="--p:0.25"/></g><g class="gb"><rect x="1095" y="256" width="240" height="14" rx="7" fill="#FFB627" opacity=".28"/><rect class="prog" x="1095" y="256" width="240" height="14" rx="7" fill="#FFB627" style="--p:0.6"/></g><g class="gb"><rect x="1235" y="292" width="190" height="14" rx="7" fill="#F2EFE6" opacity=".28"/><rect class="prog" x="1235" y="292" width="190" height="14" rx="7" fill="#F2EFE6" style="--p:0.3"/></g></g>
-    <g class="miles" fill="#FFB627"><path d="M1418 112 l8 8 l-8 8 l-8 -8 Z"/><path d="M1350 328 l7 7 l-7 7 l-7 -7 Z"/><path d="M890 76 l6 6 l-6 6 l-6 -6 Z"/></g>
-    <g class="today"><line x1="1080" y1="18" x2="1080" y2="346" stroke="#FF6B4A" stroke-width="1.6" stroke-dasharray="4 5"/><circle cx="1080" cy="18" r="4" fill="#FF6B4A"/><text x="1090" y="23" fill="#FF6B4A" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" letter-spacing="2">TODAY</text></g>
-    <g class="tick" transform="translate(1330 186)"><circle r="13" fill="#2EC4B6"/><path d="M-6 0 l4 4 l8 -8" stroke="#101935" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
-  </svg>`,
+  pmo: '', // drawn by pmoScene(): the real team as a network
   uwr: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
     <g class="rays" fill="#FFFFFF"><polygon points="840,0 900,0 1060,360 900,360" opacity=".05"/><polygon points="1180,0 1220,0 1340,360 1250,360" opacity=".06"/></g>
     <path class="trend" d="M760 150 C 820 70 880 70 920 150 C 960 230 1020 230 1060 150 C 1100 70 1160 70 1200 150 C 1240 230 1300 230 1340 150 C 1370 96 1410 90 1440 110" stroke="#FFFFFF" stroke-width="2.2" opacity=".85"/>
@@ -155,6 +148,33 @@ const PJ_SCENES = {
     <path d="M-40 352 C 300 330 700 372 1060 346 C 1260 332 1380 350 1480 340 L1480 360 L-40 360 Z" fill="#14133F"/>
   </svg>`
 };
+
+// PMO Tasks: the department itself. Head of PMO in the middle, every person of the team around him
+// (their initials), lines between them, and small tasks travelling along the lines. "You" get a coral ring.
+function pmoScene() {
+  const d = (typeof S !== 'undefined' && S && S.data) || {};
+  const me = String((d.me && d.me.email) || '').toLowerCase();
+  const ini = (n) => String(n || '').replace(/[^A-Za-z\s-]/g, ' ').trim().split(/[\s-]+/).filter(Boolean).filter((w, i, all) => i === 0 || i === all.length - 1).map((w) => w[0].toUpperCase()).join('') || '•'; // first + last name
+  const team = (d.users || []).filter((u) => !/\.demo@/.test(u.email || '') && (u.roles || []).some((r) => /head|pm|coordinator/.test(r)));
+  const head = team.find((u) => (u.roles || []).includes('head'));
+  const rest = (team.length ? team.filter((u) => u !== head) : 'AE ME YK MF EE AK AH MH ZA MS ZE'.split(' ').map((x) => ({ name: x.split('').join(' ') }))).slice(0, 12);
+  const C = [1120, 182];
+  const spots = [[905, 96], [1000, 262], [1012, 70], [1240, 74], [1332, 160], [1278, 286], [1150, 318], [960, 176], [1385, 76], [858, 262], [1196, 112], [1060, 128]];
+  const pal = ['#2EC4B6', '#FFB627', '#F2EFE6', '#FF6B4A'];
+  const nodes = rest.map((u, i) => ({ x: spots[i][0], y: spots[i][1], t: ini(u.name), mine: String(u.email || '').toLowerCase() === me, c: pal[i % 3] }));
+  const edges = nodes.map((n) => [C[0], C[1], n.x, n.y]).concat(nodes.slice(1).filter((_, i) => i % 2 === 0).map((n, i) => { const m = nodes[i * 2]; return [m.x, m.y, n.x, n.y]; }));
+  const line = (e) => `M${e[0]} ${e[1]} L${e[2]} ${e[3]}`;
+  const moving = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const packets = moving ? edges.slice(0, 9).map((e, i) => `<circle r="3.2" fill="${pal[i % 3]}"><animateMotion dur="${(2.6 + (i % 4) * 0.7).toFixed(1)}s" begin="${(-i * 0.9).toFixed(1)}s" repeatCount="indefinite" ${i % 2 ? 'keyPoints="1;0" keyTimes="0;1"' : ''} path="${line(e)}"/></circle>`).join('') : '';
+  const node = (n, i) => `<g class="tm" style="animation-delay:${(-i * 0.45).toFixed(2)}s"><circle cx="${n.x}" cy="${n.y}" r="17" fill="#101935" stroke="${n.mine ? '#FF6B4A' : n.c}" stroke-width="${n.mine ? 3 : 1.6}"/><text x="${n.x}" y="${n.y + 4.5}" text-anchor="middle" fill="${n.mine ? '#FF6B4A' : '#F2EFE6'}" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700" letter-spacing=".5">${n.t}</text>${n.mine ? `<text x="${n.x}" y="${n.y + 34}" text-anchor="middle" fill="#FF6B4A" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="9" letter-spacing="2">YOU</text>` : ''}</g>`;
+  const hi = head ? ini(head.name) : 'PMO';
+  return `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
+    <g class="links" stroke="#F2EFE6" stroke-width="1.1" opacity=".22">${edges.map((e) => `<path d="${line(e)}"/>`).join('')}</g>
+    <g class="packets">${packets}</g>
+    <g class="hub"><circle class="ring" cx="${C[0]}" cy="${C[1]}" r="44" stroke="#FFB627" stroke-width="1.2" opacity=".5"/><circle cx="${C[0]}" cy="${C[1]}" r="30" fill="#FFB627"/><text x="${C[0]}" y="${C[1] + 5}" text-anchor="middle" fill="#101935" font-family="Inter,system-ui,sans-serif" font-size="15" font-weight="800">${hi}</text><text x="${C[0]}" y="${C[1] + 62}" text-anchor="middle" fill="#FFB627" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="9" letter-spacing="2.5">HEAD OF PMO</text></g>
+    <g class="team">${nodes.map(node).join('')}</g>
+  </svg>`;
+}
 
 // one brand colour per competition, used as a small dot next to the project name across the app
 const PJ_DOT = { sea: '#11B5D6', fanni: '#EE495E', mine: '#12909C', metal: '#C62121', iot: '#2B4BDB', safeai: '#0A65A9', deep: '#8400FF', hack: '#1B1D1B', fin: '#009E5F', nasa: '#0050D8', uaeiot: '#0EAFC8', uwr: '#3533A4', pmo: '#FF6B4A' };
@@ -181,7 +201,7 @@ function applyProjectTheme(pr) {
     b.classList.add('pj', 'pj-' + key); b.classList.toggle('pj-light', !!PJ_META[key].light);
     let sc = band.querySelector('.pjscene');
     if (!sc) { sc = document.createElement('div'); sc.className = 'pjscene'; sc.setAttribute('aria-hidden', 'true'); band.insertBefore(sc, band.firstChild); }
-    sc.innerHTML = PJ_SCENES[key];
+    sc.innerHTML = key === 'pmo' ? pmoScene() : PJ_SCENES[key];
     // a short entrance so the switch is felt
     b.classList.remove('pj-enter'); void b.offsetWidth; b.classList.add('pj-enter');
     clearTimeout(applyProjectTheme.t); applyProjectTheme.t = setTimeout(() => b.classList.remove('pj-enter'), 900);
