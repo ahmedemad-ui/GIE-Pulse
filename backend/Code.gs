@@ -254,9 +254,9 @@ function recordWrite_(user, q, projects, think) {
   // best models first; when they are busy (503), the latest flash, then the light one
   const models = textModels_(key).filter((m) => !/lite/i.test(m)).slice(0, 3).concat(['models/gemini-flash-latest', 'models/gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 5);
   let ans = null; let err = '';
-  // Speed: by default the model thinks only a little before writing (the rules and the tasks carry the quality).
-  // Gemini 3 takes thinkingLevel, 2.5 takes thinkingBudget; a model that refuses the setting is asked again without it.
-  const thinkCfg = (m) => (think === 'normal' ? null : /gemini-3/i.test(m) ? { thinkingLevel: 'low' } : /2\.5-flash(?!-lite)/i.test(m) ? { thinkingBudget: 0 } : null);
+  // Thinking stays as the model's default: on 22 Dec the "think a little" setting (think === 'low') was slower,
+  // not faster (normal 8 s, low over 3 min, Ahmed's real quarter). The slow Rewrites came from Gemini being busy (503).
+  const thinkCfg = (m) => (think !== 'low' ? null : /gemini-3/i.test(m) ? { thinkingLevel: 'low' } : /2\.5-flash(?!-lite)/i.test(m) ? { thinkingBudget: 0 } : null);
   for (let i = 0; i < models.length && !ans; i++) {
     const call = (cfg) => { const b = JSON.parse(JSON.stringify(body)); if (cfg) b.generationConfig.thinkingConfig = cfg;
       return UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(b) }); };
