@@ -218,7 +218,7 @@ function recordSave_(email, q, hash, ai, edited) {
 const RECORD_IMPACT = ['Outstanding', 'Exceeds Requirements', 'Meets Requirements', 'Needs Improvement', 'Unsatisfactory'];
 const RECORD_STATUS = ['Done', 'In progress', 'Delayed'];
 // One Gemini call: the Arabic story per project (My projects) + the English text for HR's sheet (Evaluation).
-function recordWrite_(user, q, projects) {
+function recordWrite_(user, q, projects, think) {
   const key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
   if (!key) throw new Error('ai_not_set');
   const months = quarterMonths_(q);
@@ -254,8 +254,15 @@ function recordWrite_(user, q, projects) {
   // best models first; when they are busy (503), the latest flash, then the light one
   const models = textModels_(key).filter((m) => !/lite/i.test(m)).slice(0, 3).concat(['models/gemini-flash-latest', 'models/gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 5);
   let ans = null; let err = '';
+  // Speed: by default the model thinks only a little before writing (the rules and the tasks carry the quality).
+  // Gemini 3 takes thinkingLevel, 2.5 takes thinkingBudget; a model that refuses the setting is asked again without it.
+  const thinkCfg = (m) => (think === 'normal' ? null : /gemini-3/i.test(m) ? { thinkingLevel: 'low' } : /2\.5-flash(?!-lite)/i.test(m) ? { thinkingBudget: 0 } : null);
   for (let i = 0; i < models.length && !ans; i++) {
-    const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body) });
+    const call = (cfg) => { const b = JSON.parse(JSON.stringify(body)); if (cfg) b.generationConfig.thinkingConfig = cfg;
+      return UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(b) }); };
+    const cfg = thinkCfg(models[i]);
+    let res = call(cfg);
+    if (cfg && res.getResponseCode() === 400) res = call(null);
     if (res.getResponseCode() !== 200) { err += ' | ' + models[i].replace('models/', '') + ' ' + res.getResponseCode(); continue; }
     try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); } catch (e) { err += ' | parse'; }
   }
@@ -278,6 +285,19 @@ function recordWrite_(user, q, projects) {
 function recordSelfTest() {
   MEMO = {}; const u = getUser_(SUPER_ADMIN, { name: '', picture: '' });
   const r = ACTIONS.myRecordAi(u, {}); console.log(JSON.stringify(r.ai, null, 1));
+}
+// Run from the editor: writes Ahmed's current quarter twice (model thinks normally / thinks a little), times both,
+// and keeps both results in Records under the rows "test-normal" and "test-low" (never shown in the app).
+function recordSpeedTest() {
+  MEMO = {}; const u = getUser_(SUPER_ADMIN, { name: '', picture: '' });
+  const q = quarterOf_(Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd'));
+  const projects = recordProjects_(recordTasks_(u.email).filter((t) => t.q === q));
+  ['normal', 'low'].forEach((k) => {
+    const t0 = Date.now(); let ai = null; let e = '';
+    try { ai = recordWrite_(u, q, projects, k); } catch (x) { e = String(x.message || x); }
+    const ms = Date.now() - t0; console.log(k + ': ' + ms + ' ms ' + e);
+    recordSave_(u.email, 'test-' + k, ms + ' ms' + (e ? ' ' + e : ''), ai || {}, false);
+  });
 }
 /* ------------------------------------------------------------------ setup */
 
