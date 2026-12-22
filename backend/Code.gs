@@ -123,6 +123,7 @@ const DEFAULT_SETTINGS = {
       ['Risk & backup plan', 'medium', 'خطة بديلة لأهم المخاطر: المكان، الكهربا، النت، غياب حد مهم']
     ],
     Execute: [
+      ['Budget', 'hard', 'بادجت المشروع: البنود، التكلفة المتوقعة، والموافقة عليها ومتابعة الصرف'],
       ['Workshop / training session', 'hard', 'تجهيز وتنفيذ ورشة أو سيشن تدريب للفرق'],
       ['Technical support desk for teams', 'hard', 'مكتب دعم فني للفرق: الأسئلة، المشاكل التقنية، والحلول'],
       ['Mid-point teams review', 'medium', 'مراجعة نص المدة: مستوى كل فريق ومين محتاج مساعدة'],
@@ -556,7 +557,9 @@ const ACTIONS = {
   createTask(user, t) {
     // PMs assign on their projects; anyone can add a task for themselves (with an optional note)
     const self = String(t.assignee || '').toLowerCase() === user.email;
-    if (!self && !canManageProject_(user, t.projectId)) throw new Error('not_your_project');
+    // PMO Tasks (type PMO) is open to the whole team: anyone may give a task there to anyone (Ahmed, 17 Dec)
+    const openProj = rows_('Projects').some((x) => String(x.id) === String(t.projectId) && String(x.type).trim().toUpperCase() === 'PMO');
+    if (!self && !openProj && !canManageProject_(user, t.projectId)) throw new Error('not_your_project');
     const s = settings_();
     const hours = Number(t.hours) || s.sizes[t.size] || 3;
     const att = cleanAttachments_(t.attachments);

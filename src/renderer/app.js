@@ -759,11 +759,17 @@ function meetingList(events) {
 function openMyTask() {
   const d = S.data; const st = d.settings;
   const leaf = d.projects.filter((p) => !d.projects.some((c) => String(c.parent) === String(p.id)));
-  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', taskDate: todayYmd(), due: todayYmd(), alreadyDone: false, actualHours: '', note: '', priority: 'plan', prioBy: 'manual' };
+  const f = { title: '', projectId: leaf[0] ? String(leaf[0].id) : '', size: 'medium', hours: '', taskDate: todayYmd(), due: todayYmd(), alreadyDone: false, actualHours: '', note: '', priority: 'plan', prioBy: 'manual', who: d.me.email };
+  // PMO Tasks (type PMO) is open to everyone: there you can also give the task to someone else
+  const openProj = () => { const p = d.projects.find((x) => String(x.id) === String(f.projectId)); return !!p && String(p.type || '').trim().toUpperCase() === 'PMO'; };
+  const team = () => (d.users || []).filter((u) => (u.roles || []).some((r) => /coordinator|pm/.test(r)));
   const draw = (dlg, close) => {
+    if (!openProj()) f.who = d.me.email;
+    const forMe = f.who === d.me.email; if (!forMe) f.alreadyDone = false;
     dlg.querySelector('#myBody').innerHTML = `
       <label class="stack" style="gap:6px"><span class="label">Task</span><input class="field" id="mTitle" value="${esc(f.title)}" placeholder="e.g. Prepare certificates"></label>
       <label class="stack" style="gap:6px"><span class="label">Project</span><select class="field" id="mProj">${leaf.map((p) => `<option value="${esc(p.id)}" ${String(f.projectId) === String(p.id) ? 'selected' : ''}>${esc(projectLabel(p.id))}</option>`).join('')}</select></label>
+      ${openProj() ? `<label class="stack" style="gap:6px"><span class="label">For <span class="muted" style="font-weight:400">· PMO Tasks: you can give it to anyone · لنفسك أو لأي حد</span></span><select class="field" id="mWho">${team().map((u) => `<option value="${esc(u.email)}" ${f.who === u.email ? 'selected' : ''}>${esc(u.email === d.me.email ? 'Me · أنا' : cleanName(u.name))}</option>`).join('')}</select></label>` : ''}
       <span class="label">Difficulty &amp; Impact ${iuTip()}</span>${sizeChips(f.size, st)}
       <div class="grid g2" style="gap:10px">
         <label class="stack" style="gap:6px"><span class="label">Task date <span class="req">*</span> <span class="muted" style="font-weight:400">· تاريخ التنفيذ (اليوم/امبارح)</span></span><input class="field" id="mDate" type="date" value="${esc(f.taskDate)}" required></label>
@@ -771,14 +777,16 @@ function openMyTask() {
       </div>
       <div class="grid g2" style="gap:10px">
         <label class="stack" style="gap:6px"><span class="label">Custom hours <span class="muted" style="font-weight:400">· optional</span></span><input class="field" id="mHours" type="number" min="0.25" step="0.25" value="${esc(f.hours)}"></label>
-        <label class="row" style="gap:8px;align-self:end;min-height:40px;padding:0 12px;border-radius:10px;background:var(--paper);cursor:pointer"><input type="checkbox" id="mDone" ${f.alreadyDone ? 'checked' : ''}><span style="font-size:13px;font-weight:600">✓ خلصتها فعلاً (Done)</span></label>
+        <label class="row" style="gap:8px;align-self:end;min-height:40px;padding:0 12px;border-radius:10px;background:var(--paper);cursor:pointer${forMe ? '' : ';display:none'}"><input type="checkbox" id="mDone" ${f.alreadyDone ? 'checked' : ''}><span style="font-size:13px;font-weight:600">✓ خلصتها فعلاً (Done)</span></label>
       </div>
       ${f.alreadyDone ? `<label class="stack" style="gap:6px"><span class="label">خلصتها في كام ساعة؟ <span class="muted" style="font-weight:400">· actual hours</span></span><input class="field" id="mActH" type="number" min="0.25" step="0.25" value="${esc(f.actualHours || f.hours || st.sizes[f.size])}" placeholder="${esc(st.sizes[f.size])}"></label>` : ''}
       ${matrixField(f, 'mPrio')}
       <label class="stack" style="gap:6px"><span class="label">Note <span class="muted" style="font-weight:400">· optional</span></span><textarea class="field" id="mNote" dir="auto" rows="2" placeholder="أي ملاحظة لنفسك… (مش إجباري)">${esc(f.note)}</textarea></label>
-      <button class="btn dark" type="button" id="mSave" style="min-height:48px">${f.alreadyDone ? '✓ Save as Done' : 'Add to my tasks'}</button>`;
+      <button class="btn dark" type="button" id="mSave" style="min-height:48px">${f.alreadyDone ? '✓ Save as Done' : forMe ? 'Add to my tasks' : 'Give the task'}</button>`;
     const bind = (id, k) => { const el = dlg.querySelector(id); if (el) el.oninput = el.onchange = () => { f[k] = el.value; }; };
-    bind('#mTitle', 'title'); bind('#mProj', 'projectId'); bind('#mHours', 'hours'); bind('#mDate', 'taskDate'); bind('#mDue', 'due'); bind('#mNote', 'note'); bind('#mActH', 'actualHours');
+    bind('#mTitle', 'title');
+    const mp = dlg.querySelector('#mProj'); if (mp) mp.onchange = () => { f.projectId = mp.value; draw(dlg, close); };
+    const mw = dlg.querySelector('#mWho'); if (mw) mw.onchange = () => { f.who = mw.value; draw(dlg, close); }; bind('#mHours', 'hours'); bind('#mDate', 'taskDate'); bind('#mDue', 'due'); bind('#mNote', 'note'); bind('#mActH', 'actualHours');
     const md = dlg.querySelector('#mDone'); if (md) md.onchange = () => { f.alreadyDone = md.checked; draw(dlg, close); };
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { f.size = b.dataset.size; draw(dlg, close); }));
     bindMatrix(dlg, f, 'mPrio', () => ({ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }));
@@ -789,8 +797,8 @@ function openMyTask() {
       close();
       if (!PRIO[f.priority]) { const [r] = await mxClassify([{ title: f.title, desc: f.note, due: f.due, hours: Number(f.hours) || st.sizes[f.size], project: projectLabel(f.projectId) }]); f.priority = r.q; }
       const actH = f.alreadyDone ? (Number(f.actualHours) || Number(f.hours) || st.sizes[f.size]) : '';
-      await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', taskDate: f.taskDate, alreadyDone: f.alreadyDone, actualHours: actH, assignee: d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
-      toast(f.alreadyDone ? '✓ Logged as done' : 'Added to your tasks'); await refresh();
+      await call('createTask', { projectId: f.projectId, title: f.title.trim(), size: f.size, hours: f.hours || '', taskDate: f.taskDate, alreadyDone: f.alreadyDone, actualHours: actH, assignee: f.who || d.me.email, due: f.due, desc: f.note.trim(), attachments: [], priority: f.priority });
+      toast(f.alreadyDone ? '✓ Logged as done' : f.who && f.who !== d.me.email ? 'Task given to ' + cleanName(userBy(f.who).name) : 'Added to your tasks'); await refresh();
     };
   };
   modal(`<h2>My task</h2><p class="muted" style="margin:0;font-size:13px">Something you'll do or already did — counts in your hours &amp; impact.</p><div class="stack" id="myBody"></div>`, draw);
