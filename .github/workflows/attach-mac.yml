@@ -1,0 +1,43 @@
+# Attaches a Mac build made on Ahmed's Mac (when GitHub has no Mac runner) to its release,
+# so the Mac update bar shows. The build is pushed in parts to a temporary branch of
+# GIE-Pulse-downloads (mac-upload-<version>, folder mac-<version>/); this joins the parts,
+# checks each file against latest-mac.yml (sha512 + size), uploads, then deletes the branch.
+name: Attach Mac build
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Version, e.g. 0.9.41', required: true }
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ahmedemad-ui/GIE-Pulse-downloads
+          ref: mac-upload-${{ inputs.version }}
+          token: ${{ secrets.RELEASE_TOKEN }}
+          path: dl
+      - name: Join, check and attach
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          V: ${{ inputs.version }}
+        run: |
+          set -e
+          cd dl/mac-$V
+          cat GIE-Pulse-mac.zip.part* > GIE-Pulse-mac.zip
+          cat GIE-Pulse-mac.dmg.part* > GIE-Pulse-mac.dmg
+          grep -q "^version: $V$" latest-mac.yml || { echo "latest-mac.yml is not $V"; exit 1; }
+          for f in GIE-Pulse-mac.zip GIE-Pulse-mac.dmg; do
+            want=$(awk -v f="$f" '$0 ~ "url: "f"$" {getline; sub(/.*sha512: /,""); print; exit}' latest-mac.yml)
+            size=$(awk -v f="$f" '$0 ~ "url: "f"$" {getline; getline; sub(/.*size: /,""); print; exit}' latest-mac.yml)
+            got=$(openssl dgst -sha512 -binary "$f" | base64 -w0)
+            [ "$want" = "$got" ] || { echo "$f sha512 does not match"; exit 1; }
+            [ "$size" = "$(stat -c %s "$f")" ] || { echo "$f size does not match"; exit 1; }
+            echo "$f ok ($size bytes)"
+          done
+          gh release view v$V --repo ahmedemad-ui/GIE-Pulse-downloads >/dev/null
+          gh release upload v$V GIE-Pulse-mac.dmg GIE-Pulse-mac.dmg.blockmap GIE-Pulse-mac.zip GIE-Pulse-mac.zip.blockmap latest-mac.yml --repo ahmedemad-ui/GIE-Pulse-downloads --clobber
+      - name: Delete the temporary branch
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: gh api -X DELETE repos/ahmedemad-ui/GIE-Pulse-downloads/git/refs/heads/mac-upload-${{ inputs.version }}
