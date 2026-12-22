@@ -995,21 +995,27 @@ body.pj-uwr .band{background-image:radial-gradient(600px 300px at 80% 30%,rgba(5
 body.pj-uwr .card{border-radius:18px;box-shadow:0 14px 34px -26px rgba(31,30,85,.6)}
 body.pj-uwr .content h2,body.pj-uwr .card h3{color:#1F1E55}
 body.pj-uwr .pjscene .trend{stroke-dasharray:none;animation:none}
-/* PMO Tasks — the team as a network: head of PMO in the middle, everyone's initials around, tasks travelling along the lines, you in coral; follows the pointer */
-body.pj-pmo{--paper:#F4F2EE;--line:#E2DED6;--line-2:#CDC7BB;--accent:#FF6B4A;--accent-ink:#FFFFFF;--pj-line:#FF6B4A;--pj-ink:#101935;--pj-bar:#2EC4B6;--pj-row:#FAF9F6}
-body.pj-pmo .band{background-image:radial-gradient(520px 280px at 78% 40%,rgba(46,196,182,.12),transparent 70%),linear-gradient(180deg,#121C3B 0%,#0C1330 100%)}
-body.pj-pmo .pjscene svg{transform:translate(calc(var(--px,0) * -18px),calc(var(--py,0) * -10px));transition:transform .5s cubic-bezier(.16,1,.3,1)}
-body.pj-pmo .pjscene .tm{transform-box:fill-box;transform-origin:center;animation:pmoIn .7s cubic-bezier(.16,1,.3,1) both,pmoBreathe 4.6s ease-in-out infinite}
-body.pj-pmo .pjscene .hub .ring{transform-box:fill-box;transform-origin:center;animation:pmoRing 3.2s ease-out infinite}
-body.pj-pmo .pjscene .links path{stroke-dasharray:3 6;animation:pmoFlow 2.4s linear infinite}
-@keyframes pmoIn{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
-@keyframes pmoBreathe{0%,100%{translate:0 0}50%{translate:0 -4px}}
-@keyframes pmoRing{0%{transform:scale(.7);opacity:.7}100%{transform:scale(1.5);opacity:0}}
-@keyframes pmoFlow{to{stroke-dashoffset:-18}}
+/* PMO Tasks — living Kanban wall on warm paper: a note travels To do → Doing → Done, ✓ stamp, confetti, DONE +1; joke lines float over it */
+body.pj-pmo{--paper:#F6F1E6;--line:#E5DCC8;--line-2:#D3C5A8;--accent:#E8590C;--accent-ink:#FFFFFF;--pj-line:#E8590C;--pj-ink:#5C3B12;--pj-bar:#2B8A3E;--pj-row:#FBF8F1}
+body.pj-pmo .band{background-image:linear-gradient(180deg,#F3EAD7,#E9DDC3)}
+body.pj-pmo .pjscene svg{transform:translate(calc(var(--px,0) * -14px),calc(var(--py,0) * -8px));transition:transform .5s cubic-bezier(.16,1,.3,1)}
+body.pj-pmo .pjscene .kn-move{animation:knMove 6s cubic-bezier(.65,0,.35,1) infinite}
+@keyframes knMove{0%,12%{transform:translate(0,0) rotate(-3deg)}30%,48%{transform:translate(220px,-8px) rotate(4deg)}66%,100%{transform:translate(440px,4px) rotate(-2deg)}}
+body.pj-pmo .pjscene .kn-stamp{transform-box:fill-box;transform-origin:center;animation:knStamp 6s ease-out infinite}
+@keyframes knStamp{0%,66%{opacity:0;transform:scale(2.4)}72%{opacity:1;transform:scale(.9)}76%,94%{opacity:1;transform:scale(1)}100%{opacity:0}}
+body.pj-pmo .pjscene .kn-conf rect{transform-box:fill-box;animation:knConf 6s ease-out infinite;opacity:0}
+@keyframes knConf{0%,68%{opacity:0;transform:translate(0,0) rotate(0)}70%{opacity:1}92%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(260deg)}100%{opacity:0}}
+body.pj-pmo .pjscene .kn-badge{transform-box:fill-box;transform-origin:center;animation:knBadge 6s ease-out infinite}
+@keyframes knBadge{0%,70%{transform:scale(1)}76%{transform:scale(1.35)}84%,100%{transform:scale(1)}}
+body.pj-pmo .pjscene .kn-idle{animation:knIdle 3.4s ease-in-out infinite}@keyframes knIdle{50%{transform:translateY(-4px) rotate(1deg)}}
+body.pj-pmo .pjscene .kn-dot{animation:knDot 1s steps(3) infinite}@keyframes knDot{to{opacity:.2}}
+body.pj-pmo .pjscene{overflow:hidden}
+body.pj-pmo .pmo-words{position:absolute;inset:0;pointer-events:none}
+body.pj-pmo .pmo-words span{position:absolute;direction:rtl;white-space:nowrap;font-family:"PJ Changa",var(--ar,sans-serif);font-weight:700;font-size:20px;color:#5C3B12;background:#FFF8E6;border:2px dashed #E8590C;box-shadow:3px 3px 0 #E8590C;padding:5px 15px;border-radius:999px;animation:pmoWord 4.2s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes pmoWord{0%{opacity:0;transform:translateY(22px) scale(.85) rotate(-2deg)}14%{opacity:1;transform:translateY(0) scale(1) rotate(0)}78%{opacity:1;transform:translateY(-30px)}100%{opacity:0;transform:translateY(-46px) scale(.96)}}
 body.pj-pmo .card{border-radius:6px;border:1px solid var(--line);box-shadow:none;transition:transform .2s ease,box-shadow .2s ease}
-body.pj-pmo .card:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 #FF6B4A}
-body.pj-pmo .content h2,body.pj-pmo .card h3{color:#101935}
-body.pj-pmo .trk-row:hover{border-left:3px solid #2EC4B6}
+body.pj-pmo .card:hover{transform:translate(-2px,-2px);box-shadow:5px 5px 0 #E8590C}
+body.pj-pmo .content h2,body.pj-pmo .card h3{color:#5C3B12}
 @font-face{font-family:"PJ Fira";src:url(fonts/FiraSans-ExtraBold.woff) format("woff");font-weight:800;font-display:swap}
 body.pj-nasa .titlebar h1,body.pj-nasa .content h2,body.pj-nasa .card h3{font-family:"PJ Fira",var(--sans)}
 body.pj-uaeiot .titlebar h1{font-family:"PJ Chakra",var(--mono)}

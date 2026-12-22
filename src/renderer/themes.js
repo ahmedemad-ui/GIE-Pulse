@@ -42,7 +42,7 @@ const PJ_META = {
   nasa: { tag: 'NASA INTERNATIONAL SPACE APPS CHALLENGE', bar: '#1B2B85', line: '#E7F434' },
   uaeiot: { tag: 'UAE AI & IoT CHALLENGE · 8TH EDITION', bar: '#0F719A', line: '#19CDD1' },
   uwr: { tag: 'MORE THAN A CHALLENGE…', bar: '#1F1E55', line: '#FFFFFF' },
-  pmo: { tag: 'PMO DEPARTMENT · PLAN · TRACK · DELIVER', bar: '#101935', line: '#FF6B4A' }
+  pmo: { tag: 'PMO TASKS · KEEP THEM MOVING', bar: '#E9DDC3', line: '#E8590C', light: true }
 };
 
 const PJ_STAR = 'M0 -24 L7 -17 L17 -17 L17 -7 L24 0 L17 7 L17 17 L7 17 L0 24 L-7 17 L-17 17 L-17 7 L-24 0 L-17 -7 L-17 -17 L-7 -17 Z';
@@ -137,7 +137,8 @@ const PJ_SCENES = {
       <g stroke="#FFFFFF" stroke-width="1.1" opacity=".5"><path d="M-128 -30 C -80 -54 -40 -20 0 -40 C 40 -60 86 -24 128 -44"/><path d="M-140 40 C -96 18 -56 56 -10 34 C 34 12 90 52 140 30"/><path d="M-96 96 C -50 76 -10 104 30 88 C 64 74 92 92 112 84"/></g></g>
     <path d="M1150 276 C 1200 268 1300 268 1350 276" stroke="#19CDD1" stroke-width="2"/>
   </svg>`,
-  pmo: '', // drawn by pmoScene(): the real team as a network
+  // PMO Tasks: a living Kanban wall — a note travels To do → Doing → Done, gets a ✓ stamp, confetti and DONE +1; jokes float over it (pmoWords)
+  pmo: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none"><text x="770" y="30" fill="#5C4A2A" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" font-weight="700" letter-spacing="3">TO DO</text><line x1="760" y1="42" x2="955" y2="42" stroke="#5C4A2A" stroke-width="1.5" opacity=".35"/><text x="990" y="30" fill="#5C4A2A" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" font-weight="700" letter-spacing="3">DOING</text><line x1="980" y1="42" x2="1175" y2="42" stroke="#5C4A2A" stroke-width="1.5" opacity=".35"/><text x="1210" y="30" fill="#5C4A2A" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" font-weight="700" letter-spacing="3">DONE</text><line x1="1200" y1="42" x2="1395" y2="42" stroke="#5C4A2A" stroke-width="1.5" opacity=".35"/><g class="kn-dot" fill="#5C4A2A"><circle cx="1068" cy="26" r="2"/><circle cx="1076" cy="26" r="2"/><circle cx="1084" cy="26" r="2"/></g><g class="kn-idle" style="animation-delay:-1s"><g transform="translate(776 150) rotate(2)"><rect width="150" height="72" rx="4" fill="#000" opacity=".08" transform="translate(4 5)"/><rect width="150" height="72" rx="4" fill="#8CE99A"/><rect x="14" y="16" width="90" height="7" rx="3" fill="#2B2B2B" opacity=".32"/><rect x="14" y="31" width="60" height="7" rx="3" fill="#2B2B2B" opacity=".18"/><circle cx="75" cy="-1" r="5" fill="#C92A2A"/></g></g><g class="kn-idle" style="animation-delay:-2s"><g transform="translate(770 250) rotate(-2)"><rect width="150" height="72" rx="4" fill="#000" opacity=".08" transform="translate(4 5)"/><rect width="150" height="72" rx="4" fill="#74C0FC"/><rect x="14" y="16" width="110" height="7" rx="3" fill="#2B2B2B" opacity=".32"/><rect x="14" y="31" width="70" height="7" rx="3" fill="#2B2B2B" opacity=".18"/><circle cx="75" cy="-1" r="5" fill="#C92A2A"/></g></g><g class="kn-idle" style="animation-delay:-0.5s"><g transform="translate(996 150) rotate(3)"><rect width="150" height="72" rx="4" fill="#000" opacity=".08" transform="translate(4 5)"/><rect width="150" height="72" rx="4" fill="#FFA8A8"/><rect x="14" y="16" width="100" height="7" rx="3" fill="#2B2B2B" opacity=".32"/><rect x="14" y="31" width="50" height="7" rx="3" fill="#2B2B2B" opacity=".18"/><circle cx="75" cy="-1" r="5" fill="#C92A2A"/></g></g><g class="kn-idle" style="animation-delay:-1.7s"><g transform="translate(990 250) rotate(-1)"><rect width="150" height="72" rx="4" fill="#000" opacity=".08" transform="translate(4 5)"/><rect width="150" height="72" rx="4" fill="#FFD43B"/><rect x="14" y="16" width="80" height="7" rx="3" fill="#2B2B2B" opacity=".32"/><rect x="14" y="31" width="90" height="7" rx="3" fill="#2B2B2B" opacity=".18"/><circle cx="75" cy="-1" r="5" fill="#C92A2A"/></g></g><g class="kn-idle" style="animation-delay:-0.8s"><g transform="translate(1216 230) rotate(-2)"><rect width="150" height="72" rx="4" fill="#000" opacity=".08" transform="translate(4 5)"/><rect width="150" height="72" rx="4" fill="#B197FC"/><rect x="14" y="16" width="100" height="7" rx="3" fill="#2B2B2B" opacity=".32"/><rect x="14" y="31" width="60" height="7" rx="3" fill="#2B2B2B" opacity=".18"/><path d="M118 50 l7 7 l13 -15" stroke="#2B8A3E" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="75" cy="-1" r="5" fill="#C92A2A"/></g></g><g class="kn-move"><g class="" style="animation-delay:0s"><g transform="translate(776 56) rotate(-3)"><rect width="150" height="72" rx="4" fill="#000" opacity=".08" transform="translate(4 5)"/><rect width="150" height="72" rx="4" fill="#FFD43B"/><rect x="14" y="16" width="104" height="7" rx="3" fill="#2B2B2B" opacity=".32"/><rect x="14" y="31" width="66" height="7" rx="3" fill="#2B2B2B" opacity=".18"/><circle cx="75" cy="-1" r="5" fill="#C92A2A"/></g></g></g><g class="kn-stamp"><circle cx="1365" cy="105" r="17" fill="#2B8A3E"/><path d="M1357 105 l6 6 l10 -12" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g><g class="kn-conf"><rect x="1290" y="150" width="7" height="12" rx="2" fill="#FF6B6B" style="--dx:90px;--dy:-30px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#4DABF7" style="--dx:83px;--dy:-3px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#51CF66" style="--dx:64px;--dy:19px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#FCC419" style="--dx:34px;--dy:35px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#CC5DE8" style="--dx:0px;--dy:40px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#FF922B" style="--dx:-34px;--dy:35px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#20C997" style="--dx:-64px;--dy:19px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#748FFC" style="--dx:-83px;--dy:-3px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#F06595" style="--dx:-90px;--dy:-30px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#94D82D" style="--dx:-83px;--dy:-57px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#FF6B6B" style="--dx:-64px;--dy:-79px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#4DABF7" style="--dx:-34px;--dy:-95px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#51CF66" style="--dx:0px;--dy:-100px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#FCC419" style="--dx:34px;--dy:-95px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#CC5DE8" style="--dx:64px;--dy:-79px"/><rect x="1290" y="150" width="7" height="12" rx="2" fill="#FF922B" style="--dx:83px;--dy:-57px"/></g><g class="kn-badge"><rect x="1222" y="318" width="96" height="26" rx="13" fill="#2B8A3E"/><text x="1270" y="336" text-anchor="middle" fill="#fff" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="800">DONE +1</text></g></svg>`,
   uwr: `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
     <g class="rays" fill="#FFFFFF"><polygon points="840,0 900,0 1060,360 900,360" opacity=".05"/><polygon points="1180,0 1220,0 1340,360 1250,360" opacity=".06"/></g>
     <path class="trend" d="M760 150 C 820 70 880 70 920 150 C 960 230 1020 230 1060 150 C 1100 70 1160 70 1200 150 C 1240 230 1300 230 1340 150 C 1370 96 1410 90 1440 110" stroke="#FFFFFF" stroke-width="2.2" opacity=".85"/>
@@ -149,35 +150,26 @@ const PJ_SCENES = {
   </svg>`
 };
 
-// PMO Tasks: the department itself. Head of PMO in the middle, every person of the team around him
-// (their initials), lines between them, and small tasks travelling along the lines. "You" get a coral ring.
-function pmoScene() {
-  const d = (typeof S !== 'undefined' && S && S.data) || {};
-  const me = String((d.me && d.me.email) || '').toLowerCase();
-  const ini = (n) => String(n || '').replace(/[^A-Za-z\s-]/g, ' ').trim().split(/[\s-]+/).filter(Boolean).filter((w, i, all) => i === 0 || i === all.length - 1).map((w) => w[0].toUpperCase()).join('') || '•'; // first + last name
-  const team = (d.users || []).filter((u) => !/\.demo@/.test(u.email || '') && (u.roles || []).some((r) => /head|pm|coordinator/.test(r)));
-  const head = team.find((u) => (u.roles || []).includes('head'));
-  const rest = (team.length ? team.filter((u) => u !== head) : 'AE ME YK MF EE AK AH MH ZA MS ZE'.split(' ').map((x) => ({ name: x.split('').join(' ') }))).slice(0, 12);
-  const C = [1120, 182];
-  const spots = [[905, 96], [1000, 262], [1012, 70], [1240, 74], [1332, 160], [1278, 286], [1150, 318], [960, 176], [1385, 76], [858, 262], [1196, 112], [1060, 128]];
-  const pal = ['#2EC4B6', '#FFB627', '#F2EFE6', '#FF6B4A'];
-  const nodes = rest.map((u, i) => ({ x: spots[i][0], y: spots[i][1], t: ini(u.name), mine: String(u.email || '').toLowerCase() === me, c: pal[i % 3] }));
-  const edges = nodes.map((n) => [C[0], C[1], n.x, n.y]).concat(nodes.slice(1).filter((_, i) => i % 2 === 0).map((n, i) => { const m = nodes[i * 2]; return [m.x, m.y, n.x, n.y]; }));
-  const line = (e) => `M${e[0]} ${e[1]} L${e[2]} ${e[3]}`;
-  const moving = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const packets = moving ? edges.slice(0, 9).map((e, i) => `<circle r="3.2" fill="${pal[i % 3]}"><animateMotion dur="${(2.6 + (i % 4) * 0.7).toFixed(1)}s" begin="${(-i * 0.9).toFixed(1)}s" repeatCount="indefinite" ${i % 2 ? 'keyPoints="1;0" keyTimes="0;1"' : ''} path="${line(e)}"/></circle>`).join('') : '';
-  const node = (n, i) => `<g class="tm" style="animation-delay:${(-i * 0.45).toFixed(2)}s"><circle cx="${n.x}" cy="${n.y}" r="17" fill="#101935" stroke="${n.mine ? '#FF6B4A' : n.c}" stroke-width="${n.mine ? 3 : 1.6}"/><text x="${n.x}" y="${n.y + 4.5}" text-anchor="middle" fill="${n.mine ? '#FF6B4A' : '#F2EFE6'}" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700" letter-spacing=".5">${n.t}</text>${n.mine ? `<text x="${n.x}" y="${n.y + 34}" text-anchor="middle" fill="#FF6B4A" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="9" letter-spacing="2">YOU</text>` : ''}</g>`;
-  const hi = head ? ini(head.name) : 'PMO';
-  return `<svg viewBox="0 0 1440 360" preserveAspectRatio="xMaxYMid slice" fill="none">
-    <g class="links" stroke="#F2EFE6" stroke-width="1.1" opacity=".22">${edges.map((e) => `<path d="${line(e)}"/>`).join('')}</g>
-    <g class="packets">${packets}</g>
-    <g class="hub"><circle class="ring" cx="${C[0]}" cy="${C[1]}" r="44" stroke="#FFB627" stroke-width="1.2" opacity=".5"/><circle cx="${C[0]}" cy="${C[1]}" r="30" fill="#FFB627"/><text x="${C[0]}" y="${C[1] + 5}" text-anchor="middle" fill="#101935" font-family="Inter,system-ui,sans-serif" font-size="15" font-weight="800">${hi}</text><text x="${C[0]}" y="${C[1] + 62}" text-anchor="middle" fill="#FFB627" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="9" letter-spacing="2.5">HEAD OF PMO</text></g>
-    <g class="team">${nodes.map(node).join('')}</g>
-  </svg>`;
+// PMO Tasks: light-hearted lines from the team floating over the Kanban wall, one after another (Ahmed, 22 Dec: "جمل هزار").
+const PMO_WORDS = ['يا جدعان نفسي أنام 😴', 'تعبت والله 😮‍💨', 'تاسك كمان وأروّح… وعد', 'مين اللي فتح تاسكات تاني؟! 😂', 'القهوة التالتة النهارده ☕', 'الديدلاين بكرة… إحنا بخير 🙂', 'هو إحنا مش كنا قفلناها؟ 🤔', 'محدش يكلمني غير لما أخلّص 🎧', 'Check out إمتى يا رب؟ 🙏', 'إحنا التيم اللي بيخلّص 💪'];
+let PMO_WORDS_T = null;
+function pmoWords(sc) {
+  clearInterval(PMO_WORDS_T);
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'pmo-words'; sc.appendChild(box);
+  const spots = [[30, 40], [36, 54], [27, 47]]; // right %, top % — kept left of the buttons and clear of the nav
+  let i = Math.floor(Math.random() * PMO_WORDS.length);
+  const tick = () => {
+    if (!document.body.classList.contains('pj-pmo') || !box.isConnected) { clearInterval(PMO_WORDS_T); return; }
+    const w = document.createElement('span'); const sp = spots[i % spots.length];
+    w.textContent = PMO_WORDS[i % PMO_WORDS.length]; w.style.right = sp[0] + '%'; w.style.top = sp[1] + '%';
+    box.appendChild(w); setTimeout(() => w.remove(), 4200); i++; // one line on screen at a time
+  };
+  tick(); PMO_WORDS_T = setInterval(tick, 4500);
 }
 
 // one brand colour per competition, used as a small dot next to the project name across the app
-const PJ_DOT = { sea: '#11B5D6', fanni: '#EE495E', mine: '#12909C', metal: '#C62121', iot: '#2B4BDB', safeai: '#0A65A9', deep: '#8400FF', hack: '#1B1D1B', fin: '#009E5F', nasa: '#0050D8', uaeiot: '#0EAFC8', uwr: '#3533A4', pmo: '#FF6B4A' };
+const PJ_DOT = { sea: '#11B5D6', fanni: '#EE495E', mine: '#12909C', metal: '#C62121', iot: '#2B4BDB', safeai: '#0A65A9', deep: '#8400FF', hack: '#1B1D1B', fin: '#009E5F', nasa: '#0050D8', uaeiot: '#0EAFC8', uwr: '#3533A4', pmo: '#E8590C' };
 function pjDot(projectId) {
   const pr = typeof projectBy === 'function' ? projectBy(projectId) : null; const k = pjKeyOf(pr);
   return k ? `<i class="pjdot" style="background:${PJ_DOT[k]}" aria-hidden="true"></i>` : '';
@@ -201,7 +193,8 @@ function applyProjectTheme(pr) {
     b.classList.add('pj', 'pj-' + key); b.classList.toggle('pj-light', !!PJ_META[key].light);
     let sc = band.querySelector('.pjscene');
     if (!sc) { sc = document.createElement('div'); sc.className = 'pjscene'; sc.setAttribute('aria-hidden', 'true'); band.insertBefore(sc, band.firstChild); }
-    sc.innerHTML = key === 'pmo' ? pmoScene() : PJ_SCENES[key];
+    sc.innerHTML = PJ_SCENES[key];
+    if (key === 'pmo') pmoWords(sc);
     // a short entrance so the switch is felt
     b.classList.remove('pj-enter'); void b.offsetWidth; b.classList.add('pj-enter');
     clearTimeout(applyProjectTheme.t); applyProjectTheme.t = setTimeout(() => b.classList.remove('pj-enter'), 900);
