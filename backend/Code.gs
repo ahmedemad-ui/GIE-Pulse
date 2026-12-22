@@ -670,6 +670,22 @@ const ACTIONS = {
 
   // Super admin opens or closes a project for a project manager (its tracks follow).
   // Being in `managers` gives every PM right on that project: assign, edit, delete, its numbers.
+  // Super admin: every project, open or closed (closed ones are hidden from everyone else).
+  allProjects(user) {
+    if (!user.is('superadmin')) throw new Error('not_allowed');
+    return rows_('Projects').map((x) => ({ id: String(x.id), name: x.name, type: x.type, parent: x.parent ? String(x.parent) : '', managers: x.managers,
+      active: x.active !== false && String(x.active).toUpperCase() !== 'FALSE' }));
+  },
+  // Super admin: open or close a project (its tracks follow). Closing only hides it; tasks and history stay, and reopening brings it all back.
+  setProjectActive(user, p) {
+    if (!user.is('superadmin')) throw new Error('not_allowed');
+    const all = rows_('Projects');
+    const pr = all.find((x) => String(x.id) === String(p.projectId));
+    if (!pr) throw new Error('no_project');
+    const on = !!p.on;
+    all.filter((x) => String(x.id) === String(pr.id) || String(x.parent) === String(pr.id)).forEach((x) => update_('Projects', x._row, { active: on }));
+    return true;
+  },
   setProjectManager(user, p) {
     if (!user.is('superadmin')) throw new Error('not_allowed');
     const email = String(p.email || '').trim().toLowerCase();

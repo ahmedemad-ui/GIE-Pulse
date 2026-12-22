@@ -603,22 +603,39 @@ function isRealSuperAdmin() { return !S.viewAs && ((S.realMe || S.data.me).roles
 function openProjectAccess() {
   const mgrOf = (p) => String(p.managers || '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
   const pms = (S.data.users || []).filter((u) => (u.roles || []).includes('pm')).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  const top = () => (S.data.projects || []).filter((p) => !p.parent).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  // every project, open and closed (closed ones are not in S.data.projects), from the backend; until it answers, the open ones
+  let list = null; let changed = false;
+  const top = () => (list || (S.data.projects || []).map((p) => Object.assign({ active: true }, p))).filter((p) => !p.parent).sort((a, b) => (b.active - a.active) || String(a.name).localeCompare(String(b.name)));
+  const dot = (p) => { const k = typeof pjKeyOf === 'function' ? pjKeyOf(p) : ''; return k ? `<i class="pjdot" style="background:${PJ_DOT[k]}" aria-hidden="true"></i>` : ''; };
+  const kin = (id) => (list || S.data.projects || []).filter((x) => String(x.id) === String(id) || String(x.parent) === String(id));
   const draw = (dlg) => {
-    dlg.querySelector('#paBody').innerHTML = top().map((p) => `<div class="stack" style="gap:6px;padding:10px 0;border-top:1px solid var(--line)">
-      <b>${typeof pjDot === 'function' ? pjDot(p.id) : ''}${esc(p.name)}</b>
-      <div class="chips">${pms.map((u) => `<button type="button" class="chip${mgrOf(p).includes(String(u.email).toLowerCase()) ? ' on' : ''}" data-pa="${esc(p.id)}" data-em="${esc(String(u.email).toLowerCase())}">${esc(cleanName(u.name))}</button>`).join('')}</div></div>`).join('');
+    dlg.querySelector('#paBody').innerHTML = top().map((p) => `<div class="stack paproj${p.active ? '' : ' closed'}" style="gap:6px;padding:10px 0;border-top:1px solid var(--line)">
+      <div class="row" style="gap:10px;justify-content:space-between;align-items:center"><b>${dot(p)}${esc(p.name)}</b>
+        <button type="button" class="pasw${p.active ? ' on' : ''}" role="switch" aria-checked="${p.active}" data-act="${esc(p.id)}" ${list ? '' : 'disabled'} title="${p.active ? 'Close the project · اقفل المشروع' : 'Open the project · افتح المشروع'}"><span class="knob" aria-hidden="true"></span><span class="t">${p.active ? 'Open' : 'Closed'}</span></button></div>
+      ${p.active ? `<div class="chips">${pms.map((u) => `<button type="button" class="chip${mgrOf(p).includes(String(u.email).toLowerCase()) ? ' on' : ''}" data-pa="${esc(p.id)}" data-em="${esc(String(u.email).toLowerCase())}">${esc(cleanName(u.name))}</button>`).join('')}</div>`
+        : '<span class="muted" style="font-size:12.5px" dir="rtl">مقفول: مستخبي من عند الكل، والتاسكات والتاريخ زي ما هما. افتحه يرجع كله.</span>'}</div>`).join('');
     dlg.querySelectorAll('[data-pa]').forEach((b) => (b.onclick = async () => {
       const id = b.dataset.pa; const em = b.dataset.em; const on = !b.classList.contains('on');
-      const rows = (S.data.projects || []).filter((x) => String(x.id) === String(id) || String(x.parent) === String(id));
+      const rows = kin(id).concat((S.data.projects || []).filter((x) => list && (String(x.id) === String(id) || String(x.parent) === String(id))));
       const keep = rows.map((x) => x.managers);
       rows.forEach((x) => { const m = mgrOf(x).filter((v) => v !== em); if (on) m.push(em); x.managers = m.join(', '); });
       draw(dlg);
       try { await api('setProjectManager', { projectId: id, email: em, on }); S.dashStale = true; toast(on ? 'Opened · اتفتحله' : 'Closed · اتقفل عليه'); }
       catch (e) { rows.forEach((x, i) => { x.managers = keep[i]; }); draw(dlg); toast('Could not save: ' + String((e && e.message) || e)); }
     }));
+    dlg.querySelectorAll('[data-act]').forEach((b) => (b.onclick = async () => {
+      const id = b.dataset.act; const p = list.find((x) => String(x.id) === String(id)); const on = !p.active;
+      if (!on && !confirm(`Close ${p.name}? It is hidden from everyone until you open it again. Nothing is deleted.\nتقفل ${p.name}؟ هيستخبى من عند الكل لحد ما تفتحه تاني، ومفيش حاجة هتتمسح.`)) return;
+      kin(id).forEach((x) => { x.active = on; }); draw(dlg);
+      try { await api('setProjectActive', { projectId: id, on }); changed = true; S.dashStale = true; toast(on ? `${p.name} is open · اتفتح` : `${p.name} is closed · اتقفل`); }
+      catch (e) { kin(id).forEach((x) => { x.active = !on; }); draw(dlg); toast('Could not save: ' + String((e && e.message) || e)); }
+    }));
   };
   modal(`<h2>Project access</h2>
-    <p class="muted" dir="rtl" style="margin:4px 0 8px">دوس على اسم مدير المشروع عشان تفتحله المشروع بكل صلاحياته، ودوسة تانية تقفله عليه.</p>
-    <div id="paBody"></div>`, (dlg) => draw(dlg));
+    <p class="muted" dir="rtl" style="margin:4px 0 8px">دوس على اسم مدير المشروع عشان تفتحله المشروع بكل صلاحياته، ودوسة تانية تقفله عليه. والسويتش اللي جنب كل مشروع بيفتح أو يقفل المشروع نفسه للكل.</p>
+    <div id="paBody"></div>`, (dlg, close) => {
+    draw(dlg);
+    api('allProjects', {}).then((all) => { list = all; draw(dlg); }).catch((e) => toast('Could not load projects: ' + String((e && e.message) || e)));
+    modal.onClose = () => { if (changed && typeof refresh === 'function') refresh(); }; // closed/opened projects show everywhere after the window closes
+  });
 }
