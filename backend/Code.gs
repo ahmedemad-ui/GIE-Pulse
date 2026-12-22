@@ -251,7 +251,8 @@ function recordWrite_(user, q, projects) {
     development: { type: 'ARRAY', items: { type: 'OBJECT', required: ['goal', 'impact'], properties: { goal: { type: S }, impact: { type: S, enum: RECORD_IMPACT } } } }
   } };
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseSchema: schema } };
-  const models = textModels_(key).filter((m) => !/lite/i.test(m)).concat(['models/gemini-flash-latest', 'models/gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 3);
+  // best models first; when they are busy (503), the latest flash, then the light one
+  const models = textModels_(key).filter((m) => !/lite/i.test(m)).slice(0, 3).concat(['models/gemini-flash-latest', 'models/gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 5);
   let ans = null; let err = '';
   for (let i = 0; i < models.length && !ans; i++) {
     const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body) });
