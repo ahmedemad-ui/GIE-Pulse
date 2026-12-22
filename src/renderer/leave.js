@@ -376,7 +376,7 @@ function bell() {
   };
   box.querySelectorAll('[data-nk]').forEach((b) => (b.onclick = () => {
     S.bellOpen = false; bell(); const k = b.dataset.nk;
-    if ((k === 'leave' || k === 'extra') && has('head')) { S.reqTab = k === 'extra' ? 'extra' : 'off'; return go('requests'); }
+    if ((k === 'leave' || k === 'extra') && has('head') && !isMgmt()) { S.reqTab = k === 'extra' ? 'extra' : 'off'; return go('requests'); }
     S.leaveTab = k === 'extraDecision' || k === 'extra' ? 'extra' : 'off'; go('leave');
   }));
 }
@@ -385,7 +385,7 @@ document.addEventListener('click', (e) => { if (S.bellOpen && !e.target.closest(
 // popups on open: the head sees waiting requests (time off and extra hours look different); a person sees a fresh decision
 function leavePopups() {
   const d = S.data;
-  if (has('head') && d.pendingLeaves > 0 && sessionStorage.getItem('gp_req_popup') !== String(d.pendingLeaves)) {
+  if (has('head') && !isMgmt() && d.pendingLeaves > 0 && sessionStorage.getItem('gp_req_popup') !== String(d.pendingLeaves)) {
     sessionStorage.setItem('gp_req_popup', String(d.pendingLeaves));
     modal.onClose = () => setTimeout(extraPopup, 300);
     return modal(`<div class="row" style="gap:12px"><span style="font-size:28px" aria-hidden="true">🌴</span><div><h2 style="margin:0">${d.pendingLeaves} leave request${d.pendingLeaves > 1 ? 's' : ''} waiting</h2><p class="muted" style="margin:4px 0 0">Approve or decline from <b>Requests → Time off</b>.</p></div></div>
@@ -403,7 +403,7 @@ function leavePopups() {
 // Extra hours waiting: its own look (indigo + gold), so it never feels like a leave request
 function extraPopup() {
   const d = S.data;
-  if (!has('head') || !(d.pendingExtra > 0) || sessionStorage.getItem('gp_x_popup') === String(d.pendingExtra) || $('#modalRoot').innerHTML) return false;
+  if (!has('head') || isMgmt() || !(d.pendingExtra > 0) || sessionStorage.getItem('gp_x_popup') === String(d.pendingExtra) || $('#modalRoot').innerHTML) return false;
   sessionStorage.setItem('gp_x_popup', String(d.pendingExtra));
   const xs = ((d.requests && d.requests.extra) || []).filter((x) => x.status === 'pending');
   modal(`<div class="xpop"><div class="row" style="gap:14px"><span class="xpopico" aria-hidden="true">⏱</span><div><span class="xlabel">EXTRA HOURS</span><h2 style="margin:2px 0 0">${d.pendingExtra} ${d.pendingExtra > 1 ? 'entries' : 'entry'} to approve</h2></div></div>

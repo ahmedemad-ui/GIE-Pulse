@@ -24,7 +24,7 @@ function renderReports() {
       <p class="muted" style="margin:0;font-size:12px">Suggestions come from your Gmail contacts as you type. The email goes from your own Gmail: a short written summary, with the PDF attached.</p>
     </section>
     <div class="stack" style="gap:18px">
-    ${has('head') ? `<section class="card float stack" style="gap:10px"><div class="between"><span class="label">Weekly summary · to the head of PMO</span><span class="pill">Every Wednesday · 8 PM</span></div>
+    ${has('head') && !isMgmt() ? `<section class="card float stack" style="gap:10px"><div class="between"><span class="label">Weekly summary · to the head of PMO</span><span class="pill">Every Wednesday · 8 PM</span></div>
       <p style="margin:0;line-height:1.55;color:var(--ink-2)">One clear PDF: the whole team on one table, then each person — load (hours of hours available), projects and tasks, % done and a short summary. Every person also gets an email with their own week. It goes automatically; send it now if you need it earlier or want to try it.</p>
       <div class="row" style="gap:8px"><button class="btn dark" type="button" id="wsNow">Send now to ${esc(((S.data.users || []).filter((u) => (u.roles || []).includes('head')).map((u) => /katatny/i.test(u.name) ? 'El Katatny' : cleanName(u.name)).join(' & ')) || 'El Katatny')}</button></div></section>` : ''}
     <section class="card float stack previewcard"><div class="between"><span class="label">Live preview</span><span class="row" style="gap:8px"><button class="btn small" type="button" id="rPreview">Refresh</button></span></div>

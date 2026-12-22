@@ -459,7 +459,7 @@ function ciSpotlight() {
   }, 1200);
 }
 function ciButton() {
-  if (role() === 'head' && !has('pm') && !has('coordinator')) return '';
+  if ((role() === 'head' || role() === 'mgmt') && !has('pm') && !has('coordinator')) return '';
   // two buttons: Check in works when you're not checked in, Check out when you are
   const st = ciRaw(); const open = !!(st.inAt && !st.outAt);
   const hm = (iso) => esc(new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));

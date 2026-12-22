@@ -914,8 +914,8 @@ ${projects}`;
 
 /* ---------- tools ---------- */
 const vMgr = () => has('pm') || has('head');
-const vDoer = () => role() !== 'head';
-const vHeadish = () => has('head');
+const vDoer = () => role() !== 'head' && role() !== 'mgmt';
+const vHeadish = () => has('head') && !isMgmt();
 const vIsLeaf = (p) => !(S.data.projects || []).some((c) => String(c.parent) === String(p.id));
 const vYmd = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '');
 const vWord = (pc) => (pc > 100 ? 'over capacity' : pc >= 90 ? 'full' : pc >= 70 ? 'busy' : 'has room');

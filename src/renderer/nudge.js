@@ -76,7 +76,7 @@ async function nCheck() {
   } });
   // requests waiting for the head
   const reqs = (S.data.pendingLeaves || 0) + (S.data.pendingExtra || 0);
-  if (has('head') && reqs > 0) nPush({ key: 'req' + reqs, icon: '📨', title: reqs === 1 ? 'فيه طلب مستنيك' : `فيه ${reqs} طلبات مستنياك`, sub: 'إجازات وساعات إضافية · توافق أو ترفض بصوتك',
+  if (has('head') && !isMgmt() && reqs > 0) nPush({ key: 'req' + reqs, icon: '📨', title: reqs === 1 ? 'فيه طلب مستنيك' : `فيه ${reqs} طلبات مستنياك`, sub: 'إجازات وساعات إضافية · توافق أو ترفض بصوتك',
     intent: '[The user tapped the waiting-requests nudge. Call pending_requests, say them briefly one by one, and offer to approve or decline each by voice (decide_request, with confirmation).]' });
   // someone over a full week (managers)
   if ((has('pm') || has('head')) && S.dash && S.dash.people) {

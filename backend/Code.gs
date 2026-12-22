@@ -486,7 +486,7 @@ const ACTIONS = {
     return {
       me: { email: user.email, name: user.name, roles: user.roleList, title: titleOf_(user), photo: user.photo, bdShare: Number(user.bdShare) || 0, hashtagsOff: user.hashtagsOff === true || String(user.hashtagsOff).toUpperCase() === 'TRUE' },
       settings: s, week, projects, managedProjectIds: mine,
-      users: ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE').map((u) => ({ email: u.email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo })),
+      users: ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^management$/.test(String(u.roles).trim())).map((u) => ({ email: u.email, name: u.name, roles: String(u.roles).split(',').map((x) => x.trim()), title: titleOf_(u), photo: u.photo })),
       myTasks, managedTasks: managed.filter((t) => t.status !== 'canceled_forever' && t.status !== 'dropped' && (t.status !== 'done' || t.week === week)), pendingRequests: reqs, myRequests: myReqs,
       mySummary: summary_(user.email, week, ctx),
       myHistory: lastWeeks_(4, s).map((w) => summary_(user.email, w, ctx).pct),
@@ -734,13 +734,13 @@ const ACTIONS = {
   },
 
   getDashboard(user, p) {
-    if (!(user.is('pm') || user.is('head'))) throw new Error('not_allowed');
+    if (!(user.is('pm') || user.is('head') || user.is('management'))) throw new Error('not_allowed');
     const ctx = context_(); const s = ctx.settings;
     const weeks = lastWeeks_(Number(p.weeks) || 4, s);
     const projects = rows_('Projects');
     const mine = myProjects_(user).map((x) => x.id);
-    const full = user.is('head') || user.is('superadmin');
-    const people = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim())).map((u) => {
+    const full = user.is('head') || user.is('superadmin') || user.is('management'); // management: read-only view of the whole department
+    const people = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^(head|management)$/.test(String(u.roles).trim())).map((u) => {
       const email = String(u.email).toLowerCase();
       const hist = weeks.map((w) => summary_(email, w, ctx));
       const now = hist[hist.length - 1];
@@ -766,7 +766,7 @@ const ACTIONS = {
   },
 
   reportData(user, p) {
-    if (!(user.is('pm') || user.is('head'))) throw new Error('not_allowed');
+    if (!(user.is('pm') || user.is('head') || user.is('management'))) throw new Error('not_allowed');
     const dash = ACTIONS.getDashboard(user, { weeks: p.weeks || 2 });
     const ctx = context_();
     const weeks = dash.weeks;
@@ -1490,7 +1490,7 @@ function weeklySummary_(to, sentBy, includeDemo) {
   const e_ = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
   const fmt = (d) => Utilities.formatDate(new Date(d + 'T12:00:00'), 'Africa/Cairo', 'd MMM');
-  const people = ctx.users.filter((u) => active_(u) && !/^head$/.test(String(u.roles).trim()) && (includeDemo || !/\.demo@/.test(String(u.email))))
+  const people = ctx.users.filter((u) => active_(u) && !/^(head|management)$/.test(String(u.roles).trim()) && (includeDemo || !/\.demo@/.test(String(u.email))))
     .map((u) => weeklyPerson_(u, week, prevWeek, ctx, pname))
     .sort((a, b) => (a.pm === b.pm ? a.name.localeCompare(b.name) : a.pm ? -1 : 1));
   const avg = people.length ? Math.round(people.reduce((a, p) => a + p.weekPct, 0) / people.length) : 0;
@@ -1673,7 +1673,7 @@ function narrative_(p, you) {
 function weeklyDigest() {
   const ctx = context_(); const s = ctx.settings;
   const w = lastWeeks_(2, s)[0]; // the week that just ended
-  const rows = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^head$/.test(String(u.roles).trim()))
+  const rows = ctx.users.filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && !/^(head|management)$/.test(String(u.roles).trim()))
     .filter((u) => !/\.demo@/.test(String(u.email))).map((u) => ({ u, name: u.name, roles: String(u.roles), sum: summary_(String(u.email).toLowerCase(), w, ctx) }))
     .filter((x) => x.sum.pct >= 100).sort((a, b) => b.sum.pct - a.sum.pct);
   if (!rows.length) return;

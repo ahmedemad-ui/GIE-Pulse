@@ -25,8 +25,15 @@ function ecgPath(mid, amp, periods, w) {
 const tone = (p) => (p > 100 ? 'over' : p >= 70 ? 'work' : 'calm');
 const toneLabel = (p) => (p > 100 ? 'over capacity' : p >= 70 ? 'at full capacity' : 'comfortable');
 const toneColor = { calm: '#2F9E6E', work: '#E3A21A', over: '#E0533D' };
+// Management (e.g. Tarek Salah): sees the department, numbers and reports like the head of PMO, read-only.
+// They are not part of the team: no tasks, no time off, no requests to approve, and they never show up in team lists.
+function isMgmt() {
+  const r = (S.data && S.data.me.roles) || [];
+  return r.includes('management') && !r.some((x) => ['superadmin', 'head', 'pm', 'coordinator'].includes(x));
+}
 function has(role) {
   const r = (S.data && S.data.me.roles) || [];
+  if (role === 'head' && isMgmt()) return true;
   return r.includes(role) || (role !== 'superadmin' && r.includes('superadmin'));
 }
 // Polite tags: only when there is something worth saying. "back" only after a heavy week.
@@ -296,8 +303,8 @@ async function afterVisible() {
   setTimeout(leavePopups, 900);
   if (typeof mtRestore === 'function') setTimeout(mtRestore, 1400);
   // everything else warms up in the background so clicks later are instant
-  if (role() !== 'head') { syncCalendar(true); setInterval(() => syncCalendar(false), 30 * 60 * 1000); }
-  if (has('pm') || has('head')) loadDash().then(() => { managerAlerts(); if (S.view === 'department' || S.view === 'project') render(); });
+  if (role() !== 'head' && role() !== 'mgmt') { syncCalendar(true); setInterval(() => syncCalendar(false), 30 * 60 * 1000); }
+  if (has('pm') || has('head')) loadDash().then(() => { if (!isMgmt()) managerAlerts(); if (S.view === 'department' || S.view === 'project') render(); });
   if ((S.realMe || d.me).roles.includes('superadmin')) setTimeout(prefetchAll, 8000);
   // statuses stay fresh: every 90 s while the app is open, and right when you come back to it
   setInterval(() => { if (!document.hidden) quietRefresh(); }, 90000);
@@ -316,6 +323,7 @@ function prefetchAll() { const at = Date.now(); return api('loadAll').then((m) =
 function role() {
   const r = (S.data && S.data.me.roles) || [];
   if (r.includes('superadmin')) return 'admin';
+  if (isMgmt()) return 'mgmt';
   if (r.includes('head') && !r.includes('pm') && !r.includes('coordinator')) return 'head';
   if (r.includes('pm')) return 'pm';
   return 'coordinator';
@@ -324,6 +332,7 @@ function views() {
   const nReq = S.data ? (S.data.pendingLeaves || 0) + (S.data.pendingExtra || 0) : 0;
   const badge = nReq ? ` <span class="navbadge">${nReq}</span>` : '';
   return {
+    mgmt: [['department', 'Department'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports']],
     head: [['department', 'Department'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
     pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off']],
     coordinator: [['tasks', 'My tasks'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['leave', 'Time off']],

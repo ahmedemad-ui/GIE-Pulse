@@ -293,7 +293,7 @@ function openAddTask(pre = {}) {
 function renderDepartment() {
   const head = has('head');
   $('#titlebar').innerHTML = `<div><p>${head ? 'Everyone in the PMO' : 'People on your projects'} · week of ${esc(fmtDate(S.data.week))}</p><h1>${head ? 'PMO department' : 'Team load'}</h1></div>
-    <div class="row" style="gap:8px">${head ? '<button class="btn light" type="button" id="btnAssign">+ Assign task</button>' : ''}<div class="seg">${[['week', 'This week'], ['month', 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${S.dashPeriod === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>`;
+    <div class="row" style="gap:8px">${head && !isMgmt() ? '<button class="btn light" type="button" id="btnAssign">+ Assign task</button>' : ''}<div class="seg">${[['week', 'This week'], ['month', 'Last 4 weeks']].map(([k, l]) => `<button type="button" class="${S.dashPeriod === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>`;
   const ba = $('#btnAssign'); if (ba) ba.onclick = () => openAddTask({ pickProject: true });
   $('#titlebar').querySelectorAll('[data-period]').forEach((b) => (b.onclick = () => { S.dashPeriod = b.dataset.period; render(); }));
   if (!S.dash) {
