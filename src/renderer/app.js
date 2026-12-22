@@ -86,11 +86,14 @@ function api(action, payload = {}) {
 const saveCache = (data) => (S.viewAs ? Promise.resolve() : window.pulse.cache.set(Object.assign({}, data, { _savedAt: Date.now() })));
 // Changes come back WITH the fresh page data in the same request — one round trip instead of two.
 const READ_ONLY = ['load', 'getDashboard', 'reportData', 'leaveRequests', 'loadAll', 'markNotificationsRead', 'markSeen'];
-async function call(action, payload = {}) {
+// queued: a status change from the task list. While more of those are still waiting to save, the page data that
+// comes back is NOT put on screen (it would not have the later ones yet, so tasks just closed would show open again).
+async function call(action, payload = {}, queued = false) {
   try {
     if (READ_ONLY.includes(action)) return await api(action, payload);
     const r = await api(action, Object.assign({}, payload, { _withLoad: true }));
     if (action !== 'syncMeetings') { S.writeAt = Date.now(); if (S.allLoads) S.allLoads = {}; } // a change was made: cached "View as" pages are old now
+    if (r && r.load && queued && S.qn > 1) return r.result;
     if (r && r.load) { S.data = r.load; S._fresh = Date.now(); S.loadedAt = Date.now(); saveCache(S.data); if (S.viewAs && S.allLoads) S.allLoads[S.viewAs] = r.load; return r.result; }
     return r;
   }
@@ -195,6 +198,7 @@ async function refresh() {
 // Quiet refresh: keeps statuses current (e.g. a leave just approved) without anyone pressing anything.
 async function quietRefresh(force) {
   if (!S.data || S.quiet) return;
+  if (S.qn > 0) return; // saves still waiting: a refresh now would show tasks just closed as open again
   if (!force && S.loadedAt && Date.now() - S.loadedAt < 20000) return;
   S.quiet = true;
   const who = S.viewAs;
@@ -635,7 +639,7 @@ async function taskAction(id, act) {
   }
   render();
   S.qn = (S.qn || 0) + 1;
-  S.writeQ = (S.writeQ || Promise.resolve()).then(() => call(payload[0], payload[1]))
+  S.writeQ = (S.writeQ || Promise.resolve()).then(() => call(payload[0], payload[1], true))
     .then(() => { S.qn--; S._fresh = Date.now(); if (!S.qn && !S.panel) render(); })
     .catch(() => { S.qn--; Object.assign(t, before); render(); });
 }
