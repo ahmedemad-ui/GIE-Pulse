@@ -182,6 +182,7 @@
     const bin = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     const body = new Blob(['--' + bd + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify({ name }) + '\r\n--' + bd + '\r\nContent-Type: ' + (mime || 'application/octet-stream') + '\r\n\r\n', bin, '\r\n--' + bd + '--']);
     const f = await dapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bd }, body });
+    if (access === 'private') return { type: 'file', name: f.name, url: f.webViewLink, access: 'private', shared: false }; // only the person who made it (e.g. their evaluation sheet)
     const role = access === 'edit' ? 'writer' : 'reader';
     const share = (perm) => dapi('https://www.googleapis.com/drive/v3/files/' + f.id + '/permissions?sendNotificationEmail=false', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(perm) }).then(() => true).catch(() => false);
     const okD = await share({ type: 'domain', role, domain: T.email.split('@')[1], allowFileDiscovery: false });

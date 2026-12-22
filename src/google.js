@@ -364,6 +364,7 @@ async function driveUpload({ name, mime, base64, access, shareWith }) {
     Buffer.from(base64, 'base64'), Buffer.from(`\r\n--${boundary}--`)
   ]);
   const file = await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body });
+  if (access === 'private') return { type: 'file', name: file.name, url: file.webViewLink, access: 'private', shared: false }; // only the person who made it (e.g. their evaluation sheet)
   const role = access === 'edit' ? 'writer' : 'reader';
   const share = async (perm) => { try { await api(`https://www.googleapis.com/drive/v3/files/${file.id}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(perm) }); return true; } catch (e) { return false; } };
   const domain = String(t.email).split('@')[1];

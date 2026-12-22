@@ -60,7 +60,14 @@ function renderLeave() {
   const d = S.data; const st = d.settings;
   const casualLeft = Math.max((st.casualPerYear || 7) - (d.casualUsed || 0), 0);
   const bal = d.extraBalance || { balance: 0, approved: 0, pending: 0, used: 0 };
-  const tabs = `<div class="lvtabs" role="tablist">${[['off', 'Time off', '🌴'], ['extra', 'My Extra Hours', '⏱']].map(([k, l, i]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-ltab="${k}"><span aria-hidden="true">${i}</span>${l}</button>`).join('')}</div>`;
+  const tabs = `<div class="lvtabs" role="tablist">${[['off', 'Time off', '🌴'], ['extra', 'My Extra Hours', '⏱'], ['work', 'My projects', '📁'], ['eval', 'Evaluation', '📝']].map(([k, l, i]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-ltab="${k}"><span aria-hidden="true">${i}</span>${l}</button>`).join('')}</div>`;
+  if (tab === 'work' || tab === 'eval') {
+    $('#titlebar').innerHTML = tab === 'work'
+      ? `<div><p>Everything you worked on, project by project · <span class="ar" dir="rtl">كل اللي اشتغلت عليه، مشروع مشروع</span></p><h1>My projects</h1>${tabs}</div>`
+      : `<div><p>HR's quarterly sheet, written from your real work · <span class="ar" dir="rtl">شيت التقييم من شغلك الحقيقي</span></p><h1>Evaluation</h1>${tabs}</div>`;
+    $('#titlebar').querySelectorAll('[data-ltab]').forEach((b) => (b.onclick = () => { if (S.leaveTab !== b.dataset.ltab) { pushNav(); S.leaveTab = b.dataset.ltab; render(); } }));
+    return tab === 'work' ? renderWork() : renderEval();
+  }
   $('#titlebar').innerHTML = tab === 'extra'
     ? `<div><p>Every extra hour is on record · <span class="ar" dir="rtl">كل ساعة زيادة محفوظة لك</span></p><h1>My Extra Hours</h1>${tabs}</div>
       <div class="leavebal xb"><span><b>${r1(bal.balance)}</b> h</span><small>your balance · ${r1(bal.balance / (st.hoursPerDay || 8))} working day${r1(bal.balance / (st.hoursPerDay || 8)) === 1 ? '' : 's'}</small></div>`

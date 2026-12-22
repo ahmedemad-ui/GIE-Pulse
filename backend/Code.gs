@@ -28,6 +28,8 @@ const TABS = {
   PushTokens: ['email', 'kind', 'token', 'updatedAt'],
   VoiceSamples: ['email', 'mime', 'audio', 'updatedAt', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
   MeetingsLog: ['id', 'title', 'projectId', 'recordedBy', 'recordedAt', 'attendees', 'guests', 'summary', 'decisions', 'statusUpdates', 'actionItems', 'guestCommitments'],
+  // My projects + Evaluation (HR & Time off): the written story of a person's quarter, one row per person and quarter
+  Records: ['email', 'quarter', 'hash', 'ai', 'edited', 'updatedAt'],
   Settings: ['key', 'value']
 };
 
@@ -167,6 +169,114 @@ const SEED_PROJECTS = [
   ['Safe AI Cup', 'AI', 'mohamed.fahmy@gie.xyz']
 ];
 
+/* ------------------------------------------------------------------ My projects + Evaluation */
+// Calendar quarters, like HR's sheet (Q2 = April to June).
+function quarterOf_(ymd) { const y = String(ymd).slice(0, 4); const m = Number(String(ymd).slice(5, 7)) || 1; return y + '-Q' + Math.ceil(m / 3); }
+function quarterMonths_(q) { const y = q.slice(0, 4); const n = Number(q.slice(-1)); return [0, 1, 2].map((i) => y + '-' + String((n - 1) * 3 + 1 + i).padStart(2, '0')); }
+// The person's own tasks (open, done or still running; never cancelled or only proposed), each with the quarter it belongs to.
+function recordTasks_(email) {
+  const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+  const ymd = (v) => { const x = String(v || ''); return /^\d{4}-\d{2}-\d{2}/.test(x) ? x.slice(0, 10) : ''; };
+  return rows_('Tasks').filter((t) => String(t.assignee).toLowerCase() === email && ['done', 'longer', 'open', 'notdone'].indexOf(String(t.status)) >= 0).map((t) => {
+    const done = t.status === 'done' || t.status === 'longer';
+    const doneDay = done ? (ymd(t.doneAt) || ymd(t.week)) : '';
+    const start = ymd(t.taskDate) || ymd(t.createdAt) || doneDay || today;
+    const end = done ? (doneDay || start) : (ymd(t.due) || start);
+    const day = done ? (doneDay || start) : start;
+    const status = done ? 'Done' : ((t.status === 'notdone' || (ymd(t.due) && ymd(t.due) < today)) ? 'Delayed' : 'In progress');
+    return { id: String(t.id), projectId: String(t.projectId || ''), title: String(t.title || '').slice(0, 200), desc: String(t.desc || '').replace(/\s+/g, ' ').slice(0, 220),
+      hours: Math.round((Number(done ? (t.actualHours || t.hours) : t.hours) || 0) * 10) / 10, start: start < day ? start : day, end: end > day ? end : day, day, status, q: quarterOf_(day) };
+  }).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+}
+function recordProjects_(tasks) {
+  const pr = rows_('Projects'); const by = (id) => pr.find((x) => String(x.id) === String(id)) || null;
+  const name = (id) => { const p = by(id); if (!p) return 'Other'; const par = p.parent ? by(p.parent) : null; return par ? par.name + ' · ' + p.name : String(p.name); };
+  const g = {};
+  tasks.forEach((t) => {
+    const k = t.projectId || '-';
+    const o = g[k] || (g[k] = { id: k, name: name(k), hours: 0, count: 0, done: 0, start: t.start, end: t.end, tasks: [] });
+    o.hours = Math.round((o.hours + t.hours) * 10) / 10; o.count++; if (t.status === 'Done') o.done++;
+    if (t.start < o.start) o.start = t.start; if (t.end > o.end) o.end = t.end;
+    o.tasks.push({ id: t.id, title: t.title, desc: t.desc, hours: t.hours, start: t.start, end: t.end, day: t.day, status: t.status });
+  });
+  return Object.keys(g).map((k) => g[k]).sort((a, b) => b.hours - a.hours || b.count - a.count);
+}
+function recordHash_(tasks) {
+  const raw = tasks.map((t) => [t.id, t.status, t.hours, t.title, t.day].join('|')).join('\n');
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, raw)).slice(0, 16);
+}
+function recordRow_(email, q) {
+  if (!sheet_('Records')) return null;
+  return rows_('Records').find((r) => String(r.email).toLowerCase() === email && String(r.quarter) === q) || null;
+}
+function recordSave_(email, q, hash, ai, edited) {
+  ensureTab_('Records', TABS.Records); delete MEMO.Records;
+  const row = { email, quarter: q, hash, ai: JSON.stringify(ai), edited: !!edited, updatedAt: new Date().toISOString() };
+  const c = recordRow_(email, q);
+  if (c) update_('Records', c._row, row); else append_('Records', row);
+}
+const RECORD_IMPACT = ['Outstanding', 'Exceeds Requirements', 'Meets Requirements', 'Needs Improvement', 'Unsatisfactory'];
+const RECORD_STATUS = ['Done', 'In progress', 'Delayed'];
+// One Gemini call: the Arabic story per project (My projects) + the English text for HR's sheet (Evaluation).
+function recordWrite_(user, q, projects) {
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!key) throw new Error('ai_not_set');
+  const months = quarterMonths_(q);
+  const mname = (m) => ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][Number(m.slice(5)) - 1];
+  let budget = 260; // keep the request small: the biggest projects first, at most 260 tasks
+  const data = projects.map((p) => { const t = p.tasks.slice(0, Math.max(budget, 0)); budget -= t.length;
+    return { projectId: p.id, project: p.name, hours: p.hours, from: p.start, to: p.end, tasks: t.map((x) => ({ id: x.id, title: x.title, desc: x.desc || undefined, hours: x.hours, day: x.day, from: x.start, to: x.end, status: x.status })) }; }).filter((p) => p.tasks.length);
+  const prompt = [
+    'You write a staff member\'s quarterly record from their REAL task list. Person: ' + user.name + ', ' + titleOf_(user) + ', PMO department at GIE (an organisation that runs competitions and programmes: SeaPerch, robotics, AI & IoT, FinTech, hackathons, NASA Space Apps).',
+    'Quarter: ' + q + ' (months: ' + months.map(mname).join(', ') + ').',
+    'Hard rules:',
+    '- Use ONLY facts from the tasks below. Never invent numbers, names, partners, results or dates. If a number is not in the tasks, do not write one.',
+    '- Write achievements, not chores. Group many small tasks into the piece of work they were part of. Bad: "Sent WhatsApp messages", "Sent the registration email". Good: "Led the early registration phase: outreach to every team and the sales follow-up".',
+    '- Plain, direct, specific sentences. No buzzwords, no internet/CV filler ("leveraged", "synergy", "spearheaded", "dynamic", "passionate", "cutting-edge", "seamless", "robust", "fostered", "showcased"). It must read like the person wrote it about their own work.',
+    '- Tone and length example (from a real accepted sheet; copy the style, not the content): "Wrote the Minesweeper 2026 rule book for the Junior and Scout categories as coordinator, and answered the rule questions from teams, schools and training centres. One rule book for the season. No per-team clarification."; Top Achievements: "Coordinator on the Safe AI Cup, 46 teams from registration to the closing ceremony."; Development goal: "Lead a portfolio of large projects in parallel, not one at a time. A coordinator who can hold several large projects at once, which is what a season with several competitions needs."',
+    'Return JSON with:',
+    '1) "story": one entry per project (use its projectId). "points": 2 to 5 points for a big project, 1 to 2 for a small one, in time order. Each point: "title" = one short achievement line in clear Arabic (Egyptian professional tone, e.g. "قدت مرحلة التسجيل الأولى وعملت السيلز وتواصلت مع كل الفرق"), "detail" = 1 to 3 Arabic sentences on what was done in that phase, "taskIds" = the ids of the tasks behind it (every task id should appear in exactly one point).',
+    '2) "months": exactly 3 entries, months ' + months.join(', ') + '. Each has "rows" for HR\'s sheet, in English: "projectId", "project" = "<project name>, <piece of work>" (e.g. "Safe AI Cup 2026, judges and volunteers"), "description" = 1 to 3 sentences like the example, "start"/"end" = yyyy-mm-dd from the tasks, "impact" one of ' + RECORD_IMPACT.join(' / ') + ' (judge honestly from the work: delivered on time and large = Outstanding), "status" one of ' + RECORD_STATUS.join(' / ') + '. A long piece of work may appear in more than one month. A month with no tasks gets an empty rows array. 2 to 5 rows per busy month.',
+    '3) "summary" in English: "top" (Top Achievements), "contributions" (Key Contributions), "challenges" (Challenges Faced, only what the tasks show: e.g. many tasks late, many projects at once), "solutions" (Solutions Provided), "learnings" (Key Learnings). One to three sentences each.',
+    '4) "development": exactly 2 goals in English for the next quarter, grounded in this quarter\'s real work (what they grew into / should grow into next). Each: "goal" (one or two sentences like the example) and "impact" (one of ' + RECORD_IMPACT.join(' / ') + ').',
+    'Tasks by project (JSON):',
+    JSON.stringify(data)
+  ].join('\n');
+  const S = 'STRING';
+  const schema = { type: 'OBJECT', required: ['story', 'months', 'summary', 'development'], properties: {
+    story: { type: 'ARRAY', items: { type: 'OBJECT', required: ['projectId', 'points'], properties: { projectId: { type: S }, points: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title', 'detail', 'taskIds'], properties: { title: { type: S }, detail: { type: S }, taskIds: { type: 'ARRAY', items: { type: S } } } } } } } },
+    months: { type: 'ARRAY', items: { type: 'OBJECT', required: ['month', 'rows'], properties: { month: { type: S }, rows: { type: 'ARRAY', items: { type: 'OBJECT', required: ['project', 'description', 'start', 'end', 'impact', 'status'], properties: { projectId: { type: S }, project: { type: S }, description: { type: S }, start: { type: S }, end: { type: S }, impact: { type: S, enum: RECORD_IMPACT }, status: { type: S, enum: RECORD_STATUS } } } } } } },
+    summary: { type: 'OBJECT', required: ['top', 'contributions', 'challenges', 'solutions', 'learnings'], properties: { top: { type: S }, contributions: { type: S }, challenges: { type: S }, solutions: { type: S }, learnings: { type: S } } },
+    development: { type: 'ARRAY', items: { type: 'OBJECT', required: ['goal', 'impact'], properties: { goal: { type: S }, impact: { type: S, enum: RECORD_IMPACT } } } }
+  } };
+  const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseSchema: schema } };
+  const models = textModels_(key).filter((m) => !/lite/i.test(m)).concat(['models/gemini-flash-latest', 'models/gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i).slice(0, 3);
+  let ans = null; let err = '';
+  for (let i = 0; i < models.length && !ans; i++) {
+    const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body) });
+    if (res.getResponseCode() !== 200) { err += ' | ' + models[i].replace('models/', '') + ' ' + res.getResponseCode(); continue; }
+    try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); } catch (e) { err += ' | parse'; }
+  }
+  if (!ans) throw new Error('ai_busy' + err);
+  // keep only what is valid: known projects and tasks, the quarter's 3 months, allowed values
+  const ids = {}; projects.forEach((p) => { ids[p.id] = p; });
+  const tids = {}; projects.forEach((p) => p.tasks.forEach((t) => { tids[t.id] = p.id; }));
+  const clean = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 600);
+  const day = (v, d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : d);
+  const story = (ans.story || []).filter((x) => ids[x.projectId]).map((x) => ({ projectId: x.projectId, points: (x.points || []).slice(0, 6).map((pt) => ({ title: clean(pt.title, 200), detail: clean(pt.detail, 700), taskIds: (pt.taskIds || []).map(String).filter((t) => tids[t] === x.projectId) })).filter((pt) => pt.title) }));
+  const monthsOut = months.map((m) => { const f = (ans.months || []).find((x) => String(x.month).slice(0, 7) === m) || { rows: [] };
+    return { month: m, rows: (f.rows || []).slice(0, 8).map((r) => ({ projectId: ids[r.projectId] ? r.projectId : '', project: clean(r.project, 160), description: clean(r.description, 700), start: day(r.start, m + '-01'), end: day(r.end, m + '-28'),
+      impact: RECORD_IMPACT.indexOf(r.impact) >= 0 ? r.impact : 'Meets Requirements', status: RECORD_STATUS.indexOf(r.status) >= 0 ? r.status : 'Done' })).filter((r) => r.project) }; });
+  const sm = ans.summary || {};
+  return { story, months: monthsOut, summary: { top: clean(sm.top), contributions: clean(sm.contributions), challenges: clean(sm.challenges), solutions: clean(sm.solutions), learnings: clean(sm.learnings) },
+    development: (ans.development || []).slice(0, 2).map((d) => ({ goal: clean(d.goal, 500), impact: RECORD_IMPACT.indexOf(d.impact) >= 0 ? d.impact : 'Outstanding' })), at: new Date().toISOString() };
+}
+
+// Run from the editor: writes Ahmed's own current quarter (My projects + Evaluation) and logs it, to check the wording.
+function recordSelfTest() {
+  MEMO = {}; const u = getUser_(SUPER_ADMIN, { name: '', picture: '' });
+  const r = ACTIONS.myRecordAi(u, {}); console.log(JSON.stringify(r.ai, null, 1));
+}
 /* ------------------------------------------------------------------ setup */
 
 function setup() {
@@ -949,6 +1059,39 @@ const ACTIONS = {
       parsed.action_items = parsed.action_items.filter((it) => String(it.assignee_email || '').toLowerCase() === user.email);
     }
     return parsed;
+  },
+
+  // ---- My projects + Evaluation (in "HR & Time off") — only ever the signed-in person's own work ----
+  myRecord(user, p) {
+    const all = recordTasks_(user.email);
+    const cur = quarterOf_(Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd'));
+    const quarters = all.map((t) => t.q).concat([cur]).filter((q, i, a) => a.indexOf(q) === i).sort().reverse();
+    const q = /^\d{4}-Q[1-4]$/.test(String(p.q || '')) ? String(p.q) : cur;
+    const tasks = all.filter((t) => t.q === q);
+    const c = recordRow_(user.email, q);
+    let ai = null; try { ai = c && c.ai ? JSON.parse(c.ai) : null; } catch (e) { ai = null; }
+    return { quarters, q, months: quarterMonths_(q), projects: recordProjects_(tasks), hash: recordHash_(tasks), ai, aiHash: c ? String(c.hash || '') : '', edited: !!(c && (c.edited === true || String(c.edited).toUpperCase() === 'TRUE')),
+      me: { name: user.name, title: titleOf_(user) } };
+  },
+  // Writes (or rewrites) the story and the evaluation text from the quarter's real tasks.
+  myRecordAi(user, p) {
+    const q = /^\d{4}-Q[1-4]$/.test(String(p.q || '')) ? String(p.q) : quarterOf_(Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd'));
+    const tasks = recordTasks_(user.email).filter((t) => t.q === q);
+    if (!tasks.length) throw new Error('no_tasks_in_quarter');
+    const projects = recordProjects_(tasks);
+    const ai = recordWrite_(user, q, projects);
+    const hash = recordHash_(tasks);
+    recordSave_(user.email, q, hash, ai, false);
+    return { ai, aiHash: hash, edited: false };
+  },
+  // The person's own edits to the evaluation text (kept, so a later visit shows them).
+  myRecordSave(user, p) {
+    const q = String(p.q || ''); if (!/^\d{4}-Q[1-4]$/.test(q)) throw new Error('bad_quarter');
+    const ai = p.ai || {}; const txt = JSON.stringify(ai);
+    if (txt.length > 45000) throw new Error('too_long');
+    const c = recordRow_(user.email, q);
+    recordSave_(user.email, q, c ? String(c.hash || '') : '', ai, true);
+    return { ok: true };
   },
 
   saveMeeting(user, p) {

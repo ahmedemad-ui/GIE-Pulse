@@ -338,9 +338,9 @@ function views() {
   return {
     mgmt: [['department', 'Department'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports']],
     head: [['department', 'Department'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['requests', 'Requests' + badge], ['reports', 'Reports']],
-    pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off']],
-    coordinator: [['tasks', 'My tasks'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['leave', 'Time off']],
-    admin: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Department'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'Time off'], ['requests', 'Requests' + badge]]
+    pm: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Team load'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'HR & Time off']],
+    coordinator: [['tasks', 'My tasks'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['leave', 'HR & Time off']],
+    admin: [['tasks', 'My tasks'], ['project', 'My project'], ['department', 'Department'], ['meetings', 'Meetings'], ['numbers', 'Dashboard & numbers'], ['reports', 'Reports'], ['leave', 'HR & Time off'], ['requests', 'Requests' + badge]]
   }[role()];
 }
 /* ---------- navigation with Back ---------- */
@@ -373,7 +373,8 @@ function render() {
   nav.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
   const p = S.data.mySummary.pct;
   const extraMode = (S.view === 'leave' && S.leaveTab === 'extra') || (S.view === 'requests' && S.reqTab === 'extra');
-  const leaveMode = (S.view === 'leave' || S.view === 'requests') && !extraMode;
+  const recMode = S.view === 'leave' && (S.leaveTab === 'work' || S.leaveTab === 'eval'); // My projects / Evaluation: the normal look
+  const leaveMode = (S.view === 'leave' || S.view === 'requests') && !extraMode && !recMode;
   document.body.classList.toggle('mode-leave', leaveMode); // calmer "holiday" look for time off
   document.body.classList.toggle('mode-extra', extraMode); // night-sky + gold for extra hours: it should never look like a leave
   const tm = document.querySelector('meta[name="theme-color"]');
