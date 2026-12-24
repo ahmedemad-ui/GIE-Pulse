@@ -724,3 +724,9 @@ Ahmed doesn't want to restrict the team, so nothing counts as extra hours by its
 - Backend: `allProjects` (every project with `active`, super admin only) and `setProjectActive` (project + its tracks). `load` already hid inactive projects.
 - Ahmed asked for **web only** (no new desktop/Android/iPhone build): committed with `[skip ci]` and only the "Deploy Web App & iPhone PWA" workflow was run by hand. Installed apps (0.9.41) keep their screens until the next version; the switch shows on the web now.
 - Tests: backend harness 27 PASS (super admin only, tracks follow, nothing deleted, reopen); screen checked on desktop and phone.
+
+## My projects + Evaluation: short, by phase, light (24 Dec 2026) · backend Version 38 · web only
+- Ahmed: My projects must not list tasks (no "sent a PDF"); per project only its phases: a polished Arabic heading + two or three lines. HR's sheet was too wordy.
+- Screen (`record.js`): each project card = its phases (heading + 2–3 lines), no task lists, no "Other tasks". `myRecord` now sends the screen counts and hours only (`tasks: []`), so a full year stays light; 0.9.41 apps keep working with it.
+- Writer (`recordWrite_`): only task titles go to the model (no descriptions), the 60 biggest per project and 400 in all; story = 1–4 phases per project (heading ≤ 10 words, 2–3 lines), no task ids; sheet = 1–3 rows a month, one sentence ≤ 20 words; summary and goals one sentence ≤ 25 words; text is trimmed at a sentence end.
+- Web only, like 23 Dec: `[skip ci]` + the web workflow by hand. Tests: harnesses 21/24/28 PASS; screen on desktop and phone.
