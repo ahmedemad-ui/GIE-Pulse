@@ -9,6 +9,7 @@ Last full update: **12 Dec 2026 · app 0.9.37** (see §0).
 
 ## 0. READ FIRST — where we stopped (Dec 12, 2026, ~23:30 Cairo)
 
+- **25 Dec 00:06 Cairo: backend Version 39** (rollback = Version 38): sign-in matches another GIE domain only on one clear match (name alone never opens a head/PM/admin account); cancelled event days and overlapping leave counted once in load; weekly summary counts canceled tasks of this week only and "still planned" = this week's share; 4 AM writer sets its follow-up first, 3-minute guard, at most 6 runs a night. Voice code, prompts and the actions voice calls (createTasks, marsadDetails, submitLeave, voiceSession) were NOT changed.
 **Ahmed's rule (his words, Dec 12):** «تعليمات عدم تغير اي شي تاني ابدا او المساس بشيء واحنا بنغير التعديلات دي» — change **only** what he asked for; never remove, alter or touch anything else (code, text, settings, sheet data, versions) while applying a change. On «قولي قبل ما تنفذ» explain only.
 
 **Live now**
