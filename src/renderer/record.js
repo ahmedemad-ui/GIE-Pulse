@@ -89,7 +89,7 @@ function renderWork() {
   // each project: its phases, a polished heading with two or three lines under it (no task list)
   const cards = d.projects.map((p) => {
     const st = story(p.id); const pts = (st && st.points) || [];
-    const ptHtml = pts.map((pt) => `<div class="recphase"><b class="ar" dir="rtl">${esc(pt.title)}</b>${pt.detail ? `<p class="ar" dir="rtl">${esc(pt.detail)}</p>` : ''}</div>`).join('');
+    const ptHtml = pts.map((pt) => `<div class="recphase"><b>${esc(pt.title)}</b>${pt.detail ? `<p>${esc(pt.detail)}</p>` : ''}</div>`).join('');
     return `<div class="card recproj"><div class="rechead">${typeof pjDot === 'function' ? pjDot(p.id) : ''}<h3>${esc(p.name)}</h3>
       <span class="recmeta">${r1(p.hours)} h · ${p.count} task${p.count === 1 ? '' : 's'} · ${esc(fmtDate(p.start))} – ${esc(fmtDate(p.end))}</span></div>
       ${pts.length ? ptHtml : (R.aiBusy ? '<div class="recghost"></div><div class="recghost short"></div>' : `<p class="muted" style="margin:4px 0 0;font-size:13px">${ai ? 'Not in the summary yet. Press Update.' : ''}</p>`)}</div>`;

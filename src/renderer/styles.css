@@ -1166,6 +1166,6 @@ body:has(#modalRoot > *) .cheer,body:has(.cispot) .cheer{display:none}
 .pasw.on .knob{background:#9BE38A}
 .pasw:disabled{opacity:.5;cursor:wait}
 .paproj.closed b{opacity:.55}
-.recphase{border-top:1px solid var(--line);padding:12px 2px 10px;text-align:right}
+.recphase{border-top:1px solid var(--line);padding:12px 2px 10px;text-align:start}
 .recphase b{display:block;font-size:15px;line-height:1.6}
-.recphase p{margin:4px 0 0;color:var(--ink-2);font-size:14px;line-height:1.85}
+.recphase p{margin:4px 0 0;color:var(--ink-2);font-size:14px;line-height:1.65}
