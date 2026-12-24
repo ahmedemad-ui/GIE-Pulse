@@ -471,16 +471,19 @@ function getUser_(email, who) {
     const parts = String(email || '').toLowerCase().split('@');
     if (parts.length === 2 && ALLOWED_DOMAINS.indexOf(parts[1]) >= 0) {
       const whoName = String((who && who.name) || '').toLowerCase().replace(/\s+/g, ' ').trim();
-      const matches = list.filter((r) => {
+      // Same person on another company domain (same part before the @). Only one clear match counts.
+      // A match by display name alone never opens a head / PM / admin account, and two matches mean "not sure": a new account.
+      const byLocal = list.filter((r) => {
         const rp = String(r.email || '').toLowerCase().split('@');
-        if (rp.length !== 2 || ALLOWED_DOMAINS.indexOf(rp[1]) < 0) return false;
-        if (rp[0] === parts[0]) return true;
-        const rn = String(r.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
-        return whoName && rn && rn === whoName;
+        return rp.length === 2 && ALLOWED_DOMAINS.indexOf(rp[1]) >= 0 && rp[0] === parts[0];
       });
-      if (matches.length) {
-        u = matches.find((r) => /superadmin|head|pm/.test(String(r.roles))) || matches.find((r) => /@gie\.xyz$/.test(String(r.email).toLowerCase())) || matches[0];
-      }
+      const byName = whoName ? list.filter((r) => {
+        const rp = String(r.email || '').toLowerCase().split('@');
+        const rn = String(r.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        return rp.length === 2 && ALLOWED_DOMAINS.indexOf(rp[1]) >= 0 && rn && rn === whoName;
+      }) : [];
+      if (byLocal.length === 1) u = byLocal[0];
+      else if (!byLocal.length && byName.length === 1 && !/superadmin|head|pm/.test(String(byName[0].roles))) u = byName[0];
     }
   }
   if (!u) { // first sign-in: coordinator by default
@@ -523,6 +526,11 @@ function workDaysIn_(start, end, week) {
   for (let i = 0; i < 7; i++) { const d = new Date(w0); d.setDate(w0.getDate() + i); if (d >= a && d <= b && d.getDay() <= 4) out.push(d); }
   return out.length;
 }
+function workDayKeysIn_(start, end, week) {
+  const out = []; const w0 = new Date(week + 'T00:00:00'); const a = new Date(start + 'T00:00:00'); const b = new Date((end || start) + 'T00:00:00');
+  for (let i = 0; i < 7; i++) { const d = new Date(w0); d.setDate(w0.getDate() + i); if (d >= a && d <= b && d.getDay() <= 4) out.push(d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate()); }
+  return out;
+}
 function countWorkDays_(start, end) {
   let n = 0; const a = new Date(start + 'T00:00:00'); const b = new Date((end || start) + 'T00:00:00');
   for (let d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) if (d.getDay() <= 4) n++;
@@ -531,12 +539,14 @@ function countWorkDays_(start, end) {
 function summary_(email, week, ctx) {
   const s = ctx.settings;
   // approved time off lowers this week's capacity; event final days add long days
-  let leaveDays = 0; let eventDays = 0;
+  // each day counts once, even if two requests cover it; cancelled event days don't count
+  const offDays = {}; const evDays = {};
   (ctx.leaves || []).forEach((l) => {
     if (String(l.email).toLowerCase() !== email) return;
-    if (l.type === 'event') eventDays += workDaysIn_(l.start, l.end, week);
-    else if (l.status === 'approved' || l.status === 'confirmed') leaveDays += workDaysIn_(l.start, l.end, week);
+    if (l.type === 'event') { if (l.status !== 'cancelled') workDayKeysIn_(l.start, l.end, week).forEach((k) => { evDays[k] = 1; }); }
+    else if (l.status === 'approved' || l.status === 'confirmed') workDayKeysIn_(l.start, l.end, week).forEach((k) => { offDays[k] = 1; });
   });
+  const leaveDays = Object.keys(offDays).length; const eventDays = Object.keys(evDays).length;
   const cap = Math.max(s.hoursPerDay * (s.workDays - leaveDays), 0);
   const event = eventDays * (Number(s.eventHoursPerDay) || 10);
   const byProject = {};
@@ -1678,11 +1688,16 @@ function recordNightly() {
   const t0 = Date.now(); MEMO = {};
   // one-off follow-up runs (when one night is not enough) remove themselves
   ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'recordNightlyMore') ScriptApp.deleteTrigger(t); });
+  // at most 6 runs a night; the follow-up is set first, so it still runs if Google stops this one at 6 minutes
+  const props = PropertiesService.getScriptProperties(); const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+  const runsWas = String(props.getProperty('recordNightlyRuns') || '').split('|'); const runs = (runsWas[0] === day ? Number(runsWas[1]) || 0 : 0) + 1;
+  props.setProperty('recordNightlyRuns', day + '|' + runs);
+  const more = runs < 6 ? ScriptApp.newTrigger('recordNightlyMore').timeBased().after(7 * 60 * 1000).create() : null;
   const q = quarterOf_(Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd'));
   const people = rows_('Users').filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && /(^|,)\s*(pm|coordinator)\s*(,|$)/i.test(String(u.roles || '')));
   let left = 0;
   for (let i = 0; i < people.length; i++) {
-    if (Date.now() - t0 > 4 * 60 * 1000) { left = people.length - i; break; } // Apps Script stops at 6 minutes: finish in a follow-up run
+    if (Date.now() - t0 > 3 * 60 * 1000) { left = people.length - i; break; } // Apps Script stops at 6 minutes and one AI answer can take over a minute: finish in a follow-up run
     const email = String(people[i].email).toLowerCase();
     try {
       const tasks = recordTasks_(email).filter((t) => t.q === q); if (!tasks.length) continue;
@@ -1693,7 +1708,7 @@ function recordNightly() {
       console.log('record written for ' + email);
     } catch (e) { console.log('record skipped for ' + email + ': ' + (e.message || e)); }
   }
-  if (left) ScriptApp.newTrigger('recordNightlyMore').timeBased().after(60 * 1000).create();
+  if (!left && more) ScriptApp.deleteTrigger(more);
 }
 function recordNightlyMore() { recordNightly(); }
 function installPendingDigest() {
@@ -1777,8 +1792,9 @@ function weeklyPerson_(u, week, prevWeek, ctx, pname) {
   const mine = ctx.tasks.filter((t) => String(t.assignee).toLowerCase() === email);
   const done = mine.filter((t) => (t.status === 'done' || t.status === 'longer') && t.week === week);
   const open = mine.filter((t) => t.status === 'open');
-  const stuck = mine.filter((t) => t.status === 'notdone');
-  const plannedLeft = r1(open.concat(stuck).reduce((a, t) => a + (Number(t.hours) || 0), 0));
+  // canceled tasks count only in the week they were canceled, not forever
+  const stuck = mine.filter((t) => t.status === 'notdone' && t.doneAt && weekStart_(new Date(t.doneAt), ctx.settings) === week);
+  const plannedLeft = r1(sum.planned); // this week's share of open tasks, the same hours the load % counts
   const weekHours = r1(sum.total); // open tasks are already counted in the week they are due
   const weekPct = sum.capacity ? Math.round(weekHours / sum.capacity * 100) : 0;
   const assigned = done.length + open.length + stuck.length;
@@ -1878,7 +1894,7 @@ function narrative_(p, you) {
   const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
   const S = you ? 'You' : e_(p.first); const has = you ? 'have' : 'has'; const is = you ? 'are' : 'is'; const her = you ? 'your' : e_(p.first) + '\'s';
   const out = [];
-  out.push(S + ' ' + has + ' worked <b>' + r1(p.sum.total) + ' h</b> of ' + r1(p.sum.capacity) + ' h available so far' + (p.plannedLeft ? ', with ' + r1(p.plannedLeft) + ' h of tasks still planned' : '') + ' — <b>' + p.weekPct + '% of a full week</b>'
+  out.push(S + ' ' + has + ' worked <b>' + r1(p.sum.total - p.plannedLeft) + ' h</b> of ' + r1(p.sum.capacity) + ' h available so far' + (p.plannedLeft ? ', with ' + r1(p.plannedLeft) + ' h of tasks still planned this week' : '') + ' — <b>' + p.weekPct + '% of a full week</b>'
     + (p.prevPct ? (p.weekPct > p.prevPct + 10 ? ', up from ' + p.prevPct + '% last week' : p.weekPct < p.prevPct - 10 ? ', down from ' + p.prevPct + '% last week' : ', about the same as last week') : '') + '.');
   if (p.assigned) {
     let d = S + ' closed <b>' + p.done.length + ' of ' + p.assigned + ' tasks (' + p.donePct + '%)</b>';
