@@ -266,9 +266,10 @@ function recordWrite_(user, q, projects, think) {
   for (let i = 0; i < models.length && !ans; i++) {
     const call = (cfg) => { const b = JSON.parse(JSON.stringify(body)); if (cfg) b.generationConfig.thinkingConfig = cfg;
       return UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: JSON.stringify(b) }); };
-    const cfg = thinkCfg(models[i]);
+    const cfg = thinkCfg(models[i]); const t0 = Date.now();
     let res = call(cfg);
     if (cfg && res.getResponseCode() === 400) res = call(null);
+    console.log('record writer ' + models[i].replace('models/', '') + ' ' + res.getResponseCode() + ' in ' + Math.round((Date.now() - t0) / 1000) + ' s');
     if (res.getResponseCode() !== 200) { err += ' | ' + models[i].replace('models/', '') + ' ' + res.getResponseCode(); continue; }
     try { const j = JSON.parse(res.getContentText()); ans = JSON.parse(j.candidates[0].content.parts.map((x) => x.text || '').join('')); } catch (e) { err += ' | parse'; }
   }
