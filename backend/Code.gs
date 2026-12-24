@@ -1625,6 +1625,7 @@ function ensureSummaryTrigger_() {
   } catch (e) { /* run dueTomorrowRing setup from the editor */ }
   try { if (PropertiesService.getScriptProperties().getProperty('closeDayTrigger') !== 'v1') installCloseWorkDay(); } catch (e) { /* run installCloseWorkDay() from the editor */ }
   try { if (PropertiesService.getScriptProperties().getProperty('pendingDigestTrigger') !== 'v1') installPendingDigest(); } catch (e) { /* run installPendingDigest() from the editor */ }
+  try { if (PropertiesService.getScriptProperties().getProperty('recordNightlyTrigger') !== 'v1') installRecordNightly(); } catch (e) { /* run installRecordNightly() from the editor */ }
   ensureSummaryTrigger0_();
 }
 function ensureSummaryTrigger0_() {
@@ -1666,6 +1667,35 @@ function pendingDigest_(to, test) {
   to.forEach((h) => MailApp.sendEmail({ to: h, subject: (test ? '[Test] ' : '') + 'Waiting for your approval · ' + all.length + (all.length === 1 ? ' request' : ' requests'), htmlBody: html(h), name: 'GIE Pulse' }));
 }
 // Run once from the editor (or it is added the first time the super admin opens the app).
+// 4 AM Cairo, every night: writes My projects + Evaluation for everyone whose tasks changed, while Gemini is quiet,
+// so in the morning the page opens ready (no waiting on Rewrite). A text the person edited by hand is never overwritten.
+function installRecordNightly() {
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'recordNightly') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('recordNightly').timeBased().everyDays(1).atHour(4).nearMinute(0).inTimezone('Africa/Cairo').create();
+  PropertiesService.getScriptProperties().setProperty('recordNightlyTrigger', 'v1');
+}
+function recordNightly() {
+  const t0 = Date.now(); MEMO = {};
+  // one-off follow-up runs (when one night is not enough) remove themselves
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'recordNightlyMore') ScriptApp.deleteTrigger(t); });
+  const q = quarterOf_(Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd'));
+  const people = rows_('Users').filter((u) => u.active !== false && String(u.active).toUpperCase() !== 'FALSE' && /(^|,)\s*(pm|coordinator)\s*(,|$)/i.test(String(u.roles || '')));
+  let left = 0;
+  for (let i = 0; i < people.length; i++) {
+    if (Date.now() - t0 > 4 * 60 * 1000) { left = people.length - i; break; } // Apps Script stops at 6 minutes: finish in a follow-up run
+    const email = String(people[i].email).toLowerCase();
+    try {
+      const tasks = recordTasks_(email).filter((t) => t.q === q); if (!tasks.length) continue;
+      const hash = recordHash_(tasks); const c = recordRow_(email, q);
+      if (c && (String(c.hash) === hash || c.edited === true || String(c.edited).toUpperCase() === 'TRUE')) continue; // up to date, or edited by hand
+      const u = getUser_(email, { name: '', picture: '' });
+      recordSave_(email, q, hash, recordWrite_(u, q, recordProjects_(tasks)), false);
+      console.log('record written for ' + email);
+    } catch (e) { console.log('record skipped for ' + email + ': ' + (e.message || e)); }
+  }
+  if (left) ScriptApp.newTrigger('recordNightlyMore').timeBased().after(60 * 1000).create();
+}
+function recordNightlyMore() { recordNightly(); }
 function installPendingDigest() {
   ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'pendingDigest') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('pendingDigest').timeBased().everyDays(1).atHour(10).nearMinute(0).inTimezone('Africa/Cairo').create();
