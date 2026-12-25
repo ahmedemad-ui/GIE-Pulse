@@ -453,6 +453,14 @@ function update_(name, row, obj) {
   const sh = sheet_(name);
   TABS[name].forEach((h, j) => { if (obj[h] === undefined) return; const v = obj[h]; sh.getRange(row, j + 1).setValue((typeof v === 'string' && (ID_KEYS.indexOf(h) >= 0 || DAY_KEYS.indexOf(h) >= 0) && v) ? "'" + v : v); });
 }
+// The permission rule of createTask, checked for every task of a batch before anything is written (Dec 25).
+function taskAllowed_(user) {
+  const pmo = {}; rows_('Projects').forEach((x) => { if (String(x.type).trim().toUpperCase() === 'PMO') pmo[String(x.id)] = true; });
+  return (t) => {
+    const self = String((t && t.assignee) || '').toLowerCase() === user.email;
+    if (!self && !pmo[String(t && t.projectId)] && !canManageProject_(user, t && t.projectId)) throw new Error('not_your_project');
+  };
+}
 function uid_() { return 'x' + Utilities.getUuid().replace(/-/g, '').slice(0, 9); } // always has a letter
 function settings_() {
   const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
@@ -750,6 +758,7 @@ const ACTIONS = {
   createTasks(user, p) {
     const list = Array.isArray(p.list) ? p.list.slice(0, 20) : [];
     if (!list.length) throw new Error('nothing_to_add');
+    list.forEach(taskAllowed_(user)); // all or nothing (Dec 25): a task that would be refused stops the save before any task is written
     return list.map((t) => ACTIONS.createTask(user, t));
   },
 
@@ -791,10 +800,17 @@ const ACTIONS = {
     if (!own && !canManageProject_(user, t.projectId)) throw new Error('not_allowed');
     const s = settings_(); const now = new Date();
     const workDay = /^\d{4}-\d{2}-\d{2}$/.test(String(t.taskDate || '')) ? String(t.taskDate) : (t.doneAt ? Utilities.formatDate(new Date(t.doneAt), 'Africa/Cairo', 'yyyy-MM-dd') : Utilities.formatDate(now, 'Africa/Cairo', 'yyyy-MM-dd'));
+    // The day the hours count on when a task is closed (Dec 25): the day it was finished, so a task planned on Thursday and
+    // finished on Sunday counts in Sunday's week and stays in My tasks. A task added after its date (logged for a past day) keeps its date.
+    const todayC = Utilities.formatDate(now, 'Africa/Cairo', 'yyyy-MM-dd');
+    const madeDay = t.createdAt ? Utilities.formatDate(new Date(t.createdAt), 'Africa/Cairo', 'yyyy-MM-dd') : '';
+    const tDay = /^\d{4}-\d{2}-\d{2}$/.test(String(t.taskDate || '')) ? String(t.taskDate) : (t.taskDate && !isNaN(new Date(t.taskDate)) ? Utilities.formatDate(new Date(t.taskDate), 'Africa/Cairo', 'yyyy-MM-dd') : '');
+    const backDated = !!(tDay && madeDay && madeDay > tDay);
+    const finishDay = backDated ? tDay : todayC;
     if (p.status === 'done') {
       const ah = Number(p.actualHours) > 0 ? Math.round(Number(p.actualHours) * 4) / 4 : Number(t.hours);
-      update_('Tasks', t._row, { status: 'done', actualHours: ah, note: p.note !== undefined ? String(p.note || '').slice(0, 400) : t.note, doneAt: now.toISOString(), week: weekStart_(new Date(workDay + 'T12:00:00'), s) });
-      try { syncDailyOvertime_(String(t.assignee).toLowerCase(), workDay); } catch (e) {}
+      update_('Tasks', t._row, { status: 'done', actualHours: ah, note: p.note !== undefined ? String(p.note || '').slice(0, 400) : t.note, doneAt: now.toISOString(), week: weekStart_(new Date(finishDay + 'T12:00:00'), s) });
+      try { syncDailyOvertime_(String(t.assignee).toLowerCase(), finishDay); } catch (e) {}
     } else if (p.status === 'longer') {
       const to = Number(t.hours) + Number(p.extraHours || 0);
       update_('Tasks', t._row, { status: 'longer', actualHours: t.hours, reason: p.reason, note: p.note || '', doneAt: now.toISOString(), week: weekStart_(now, s) });
@@ -963,15 +979,16 @@ const ACTIONS = {
     const url = PropertiesService.getScriptProperties().getProperty('MARSAD_API_URL');
     if (!url) return { configured: false, projects: [] };
     const cache = CacheService.getScriptCache();
-    if (!(p && p.fresh)) { const hit = cache.get('marsad:sum'); if (hit) return JSON.parse(hit); }
+    const skey = 'marsad:sum:' + String(user.email || '').toLowerCase(); // one saved copy per person: MARSAD answers each person with what they may see (Dec 25)
+    if (!(p && p.fresh)) { const hit = cache.get(skey); if (hit) return JSON.parse(hit); }
     const res = marsadPost_(url, user._idToken, { action: 'summary', fresh: !!(p && p.fresh) });
     const raw = res.projects || {};
     const list = Object.keys(raw).map((id) => {
       const d = raw[id] || {};
-      return { id, name: marsadName_(id), error: d.error || '', teams: d.teams || 0, pending: d.pending || 0, people: d.people || 0, girlsPct: d.girlsPct, weekNew: d.weekNew || 0, prevWeekNew: d.prevWeekNew || 0, byTrack: d.byTrack || null, byLevel: d.byLevel || null };
+      return { id, name: marsadName_(id), error: d.error || '', status: d.status || '', opens: d.opens || '', teams: d.teams || 0, pending: d.pending || 0, people: d.people || 0, girlsPct: d.girlsPct, weekNew: d.weekNew || 0, prevWeekNew: d.prevWeekNew || 0, byTrack: d.byTrack || null, byLevel: d.byLevel || null };
     });
     const out = { configured: true, projects: list, updated: new Date().toISOString() };
-    cache.put('marsad:sum', JSON.stringify(out), 300);
+    cache.put(skey, JSON.stringify(out), 300);
     return out;
   },
 
@@ -980,7 +997,7 @@ const ACTIONS = {
     if (!url) return { configured: false, projects: [] };
     const cache = CacheService.getScriptCache();
     const want = String((p && p.project) || '').trim().toLowerCase();
-    const ckey = 'marsad:det:' + (want || 'all');
+    const ckey = 'marsad:det:' + String(user.email || '').toLowerCase() + ':' + (want || 'all'); // per person (Dec 25)
     if (!(p && p.fresh)) { const hit = cache.get(ckey); if (hit) return JSON.parse(hit); }
     const sum = marsadPost_(url, user._idToken, { action: 'summary', fresh: !!(p && p.fresh) });
     const ids = Object.keys(sum.projects || {}).filter((id) => !want || id.toLowerCase() === want || marsadName_(id).toLowerCase().indexOf(want) >= 0);
@@ -1154,8 +1171,12 @@ const ACTIONS = {
 
   saveMeeting(user, p) {
     ensureTab_('MeetingsLog', TABS.MeetingsLog);
+    // The same meeting sent twice (Save pressed again after an error or a slow answer) is saved once (Dec 25).
+    const once = p.reqId ? 'mtg:' + user.email + ':' + String(p.reqId).slice(0, 40) : '';
+    if (once) { const hit = CacheService.getScriptCache().get(once); if (hit) return JSON.parse(hit); }
     const id = uid_();
     const list = Array.isArray(p.tasks) ? p.tasks.slice(0, 20) : [];
+    list.forEach(taskAllowed_(user)); // all or nothing: checked before any task or the meeting is written
     const created = list.map((t) => ACTIONS.createTask(user, Object.assign({}, t, { proposed: String(t.assignee || '').toLowerCase() !== user.email })));
     const rec = append_('MeetingsLog', {
       id,
@@ -1171,7 +1192,9 @@ const ACTIONS = {
       actionItems: JSON.stringify(list.map((t) => ({ title: t.title, assignee: t.assignee, projectId: t.projectId, size: t.size, priority: t.priority }))),
       guestCommitments: JSON.stringify(p.guest_commitments || [])
     });
-    return { meeting: rec, created: created.length };
+    const out = { meeting: rec, created: created.length };
+    if (once) { try { CacheService.getScriptCache().put(once, JSON.stringify(out), 1800); } catch (e) {} }
+    return out;
   },
 
   respondMeetingTask(user, p) {
@@ -1211,6 +1234,10 @@ const ACTIONS = {
     const end = p.end || p.start; if (end < p.start) throw new Error('bad_dates');
     const days = countWorkDays_(p.start, end);
     if (!days) throw new Error('no_work_days');
+    if (p.noOverlap) { // from the leave screen only (Dec 25): a leave that overlaps one still pending or approved is refused
+      const clash = rows_('Leaves').find((x) => String(x.email).toLowerCase() === user.email && ['pending', 'approved', 'confirmed'].indexOf(x.status) >= 0 && x.type !== 'event' && String(x.start).slice(0, 10) <= end && String(x.end || x.start).slice(0, 10) >= p.start);
+      if (clash) throw new Error('leave_overlap|' + clash.start + '|' + (clash.end || clash.start));
+    }
     // overtime leave can be paid with the person's own approved extra hours (several entries, each used once)
     const picked = p.type === 'ot' ? xhPick_(user.email, p.extraIds) : [];
     if (picked.length) {

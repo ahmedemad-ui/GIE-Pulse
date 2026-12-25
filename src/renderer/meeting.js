@@ -590,9 +590,10 @@ function showMeetingDraft(draft) {
       const chosen = items.filter((x) => x.on && String(x.title || '').trim() && x.assignee_email && x.project_id);
       dlg.querySelector('#mtApprove').disabled = true;
       dlg.querySelector('#mtApprove').textContent = 'Saving…';
+      draft._req = draft._req || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)); // pressing Save again saves the meeting once
       try {
         await call('saveMeeting', {
-          title: meta.title || 'Team meeting', projectId: meta.projectId || '', attendees: meta.attendees || [], guests: meta.guests || [],
+          reqId: draft._req, title: meta.title || 'Team meeting', projectId: meta.projectId || '', attendees: meta.attendees || [], guests: meta.guests || [],
           summary: draft.summary || '', decisions: draft.decisions || [], status_updates: updates, guest_commitments: guests,
           tasks: chosen.map((x) => ({ projectId: x.project_id, title: String(x.title).trim(), size: x.size || 'medium', hours: S.data.settings.sizes[x.size] || 3, assignee: x.assignee_email, due: x.due || '', desc: String(x.desc || '').trim(), attachments: [], priority: x.priority || 'plan' }))
         });

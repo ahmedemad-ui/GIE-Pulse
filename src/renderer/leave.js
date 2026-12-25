@@ -155,8 +155,13 @@ async function submitLeave(L) {
   if (!workDays(L.start, L.end || L.start)) return toast('Those dates have no working days (Sun–Thu)');
   const b = $('#lvSubmit'); if (b) { b.disabled = true; b.textContent = 'Sending…'; }
   let res;
-  try { res = await call('submitLeave', { type: L.type, start: L.start, end: L.end || L.start, reason: String(L.reason).trim(), otDate: L.otDate, otApprover: L.type === 'ot' && !ids.length ? L.otApprover : '', projectId: L.projectId, extraIds: ids }); }
-  catch (e) { if (b) { b.disabled = false; b.textContent = 'Send request'; } return; }
+  try { res = await call('submitLeave', { type: L.type, start: L.start, end: L.end || L.start, reason: String(L.reason).trim(), otDate: L.otDate, otApprover: L.type === 'ot' && !ids.length ? L.otApprover : '', projectId: L.projectId, extraIds: ids, noOverlap: true }); }
+  catch (e) {
+    if (b) { b.disabled = false; b.textContent = 'Send request'; }
+    const ov = String((e && e.message) || e).match(/^leave_overlap\|([\d-]+)\|([\d-]+)/); // a leave already sent covers some of these days
+    if (ov) toast('You already sent a leave for ' + fmtDate(ov[1]) + (ov[2] !== ov[1] ? ' – ' + fmtDate(ov[2]) : '') + '. Pick other days · عندك طلب إجازة في الأيام دي');
+    return;
+  }
   const lv = res.leave;
   S.lv = null; S.lvTried = false;
   toast(res.late ? 'Sent — counted as casual leave (short notice)' : 'Request sent to the head of PMO');
@@ -414,7 +419,7 @@ function extraPopup() {
   sessionStorage.setItem('gp_x_popup', String(d.pendingExtra));
   const xs = ((d.requests && d.requests.extra) || []).filter((x) => x.status === 'pending');
   modal(`<div class="xpop"><div class="row" style="gap:14px"><span class="xpopico" aria-hidden="true">⏱</span><div><span class="xlabel">EXTRA HOURS</span><h2 style="margin:2px 0 0">${d.pendingExtra} ${d.pendingExtra > 1 ? 'entries' : 'entry'} to approve</h2></div></div>
-      ${xs.slice(0, 4).map((x) => `<div class="xpoprow"><b>${esc(cleanName(x.name))}</b><span>${esc(r1(x.hours))} h · ${esc(fmtDate(x.workDate))}</span></div>`).join('')}</div>
+      ${xs.slice(0, 4).map((x) => `<div class="xpoprow"><b>${esc(cleanName(x.name))}</b><span>${esc(r1(x.hours))} h · ${esc(fmtDate(x.workDate))}</span></div>`).join('')}${Math.max(d.pendingExtra, xs.length) > Math.min(4, xs.length) ? `<div class="xpoprow muted">+${Math.max(d.pendingExtra, xs.length) - Math.min(4, xs.length)} more in Requests</div>` : ''}</div>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn link" type="button" data-close>Later</button><button class="btn xbtn" type="button" id="goX">Review extra hours</button></div>`, (dlg, close) => { dlg.querySelector('#goX').onclick = () => { S.reqTab = 'extra'; close(); go('requests'); }; });
   return true;
 }

@@ -97,7 +97,12 @@ async function call(action, payload = {}, queued = false) {
     if (r && r.load) { S.data = r.load; S._fresh = Date.now(); S.loadedAt = Date.now(); saveCache(S.data); if (S.viewAs && S.allLoads) S.allLoads[S.viewAs] = r.load; return r.result; }
     return r;
   }
-  catch (e) { toast('Something went wrong: ' + (e.message || e)); throw e; }
+  catch (e) {
+    const m = String((e && e.message) || e);
+    if (S.offline || /failed to fetch|networkerror|ERR_INTERNET_DISCONNECTED|ENOTFOUND/i.test(m)) toast('No internet · this change was not saved. Try again when the internet is back · مفيش نت، التعديل متحفظش');
+    else if (!/^leave_overlap\|/.test(m)) toast('Something went wrong: ' + m);
+    throw e;
+  } // the leave screen explains an overlap itself
 }
 function weekRange() {
   const start = new Date(S.data.week + 'T00:00:00');
@@ -140,6 +145,13 @@ async function signIn() {
   } finally { b.disabled = false; }
 }
 
+function staleBar(on) {
+  document.body.classList.toggle('is-stale', !!on);
+  let b = $('#staleBar');
+  if (!on) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'staleBar'; b.className = 'offbar stale'; b.setAttribute('role', 'status'); document.body.prepend(b); }
+  b.innerHTML = '<span>↻ Updating your tasks…</span><span dir="rtl">بنحدّث، اللي ظاهر دلوقتي نسخة قديمة</span>';
+}
 /* ---------- no internet: show the last saved copy, say so, and catch up when it comes back ---------- */
 function offlineBar() {
   let b = $('#offBar');
@@ -149,7 +161,7 @@ function offlineBar() {
   const at = S.data && S.data._savedAt ? new Date(S.data._savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
   const why = S.offWhy || 'nonet';
   const T = {
-    nonet: ['📴 No internet · showing your last saved copy' + (at ? ' (' + at + ')' : ''), 'مفيش نت — الواي فاي أو الداتا متوصلين بس مفيش إنترنت فعلاً. التعديلات هتشتغل أول ما النت يرجع.', 'Try again'],
+    nonet: ['📴 No internet · showing your last saved copy' + (at ? ' (' + at + ')' : ''), 'مفيش نت — الواي فاي أو الداتا متوصلين بس مفيش إنترنت فعلاً. أي تعديل دلوقتي مش هيتحفظ، فاستنى لحد ما النت يرجع.', 'Try again'],
     server: ['🌐 Internet works, but GIE Pulse can\'t reach its server' + (at ? ' · last copy ' + at : ''), 'النت شغال، بس سيرفر Pulse مش بيرد أو محجوب على الشبكة دي. جرّب تاني أو جرّب شبكة تانية.', 'Try again'],
     auth: ['🔑 Your sign-in needs a refresh' + (at ? ' · last copy ' + at : ''), 'النت شغال — بس تسجيل الدخول محتاج يتجدد. دوس "Sign in again".', 'Sign in again']
   }[why] || [];
@@ -176,9 +188,12 @@ window.addEventListener('online', () => { S.offline = false; offlineBar(); if (S
 
 async function startApp() {
   const cached = await window.pulse.cache.get();
-  if (cached && cached.me) { S.data = cached; showApp(); }
-  try { S.data = await api('load'); S.loadedAt = Date.now(); S.offline = false; await saveCache(S.data); }
+  // An old saved copy (more than 10 minutes, Dec 25) is shown faded under "Updating…", so nobody takes old tasks for today's.
+  const old = !!(cached && cached.me && (!cached._savedAt || Date.now() - cached._savedAt > 600000));
+  if (cached && cached.me) { S.data = cached; showApp(); if (old) staleBar(true); }
+  try { S.data = await api('load'); S.loadedAt = Date.now(); S.offline = false; await saveCache(S.data); staleBar(false); }
   catch (e) {
+    staleBar(false);
     if (S.data) { S.offline = true; await offlineWhy(e); offlineBar(); }
     if (!S.data) { const w = await offlineWhy(e); $('#signin').hidden = false; $('#signinError').textContent = { nonet: 'No internet — مفيش نت. Check Wi-Fi / data.', server: 'Internet works, but the GIE Pulse server did not answer: ', auth: 'Please sign in again — سجّل دخول تاني. ' }[w] + (w === 'nonet' ? '' : e.message); $('#signinError').hidden = false; return; }
   }
@@ -584,7 +599,7 @@ function taskCard(t) {
   return `<article class="card lift task ${t.status === 'done' || t.status === 'longer' ? 'done' : ''}">
     <div class="stripe" style="background:${sizeColor[t.size] || '#B9B6AD'}"></div>
     <div class="body">
-      <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${typeof pjDot === 'function' ? pjDot(t.projectId) : ''}${esc(pr.name)}</span>${prioChip(t)}<span class="sens-badge" style="color:${sens.c};background:${sens.bg}">${esc(sens.label)}</span></span><span class="row" style="gap:8px">${voiceAtt ? `<a class="voice-badge" href="${esc(voiceAtt.url)}" target="_blank" rel="noopener" title="Listen to the voice note">🎙️ Voice note</a>` : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span>${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" aria-label="Edit task" title="Edit">✏️</button>` : ''}</span></div>
+      <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${typeof pjDot === 'function' ? pjDot(t.projectId) : ''}${esc(pr.name)}</span>${prioChip(t)}<span class="sens-badge" style="color:${sens.c};background:${sens.bg}">${esc(sens.label)}</span></span><span class="row" style="gap:8px">${voiceAtt ? `<a class="voice-badge" href="${esc(voiceAtt.url)}" target="_blank" rel="noopener" title="Listen to the voice note">🎙️ Voice note</a>` : ''}${isNew ? '<span class="new-badge">NEW</span>' : ''}${t.due && t.status === 'open' && String(t.due).slice(0, 10) < todayYmd() ? `<span style="font-size:12px;font-weight:600;color:var(--work-t)" title="The due date has passed">Due date passed · ${esc(fmtDate(t.due))}</span>` : `<span class="muted" style="font-size:12px">${t.due ? 'Due ' + esc(fmtDate(t.due)) : ''}</span>`}${canEdit(t) && t.status === 'open' ? `<button type="button" class="btn link editbtn" data-edit="${esc(t.id)}" aria-label="Edit task" title="Edit">✏️</button>` : ''}</span></div>
       <h4>${esc(t.title)}</h4>
       ${t.desc ? `<p class="desc" dir="auto" tabindex="0" title="Click to read all">${esc(t.desc)}</p>` : ''}
       ${attachChips(t.attachments)}

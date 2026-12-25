@@ -78,7 +78,7 @@ function renderProject() {
   const marsadStrip = mp ? `
     <div class="card float proj-marsad" style="padding:16px 20px">
       <div class="proj-marsad-stats">
-        ${[[marsadPaidBased(mp) ? 'Paid teams' : 'Teams', mp.teams], ['People', mp.people || '—'], ['Girls', mp.girlsPct != null ? mp.girlsPct + '%' : '—'], [marsadPaidBased(mp) ? 'Not paid yet' : 'Pending', mp.pending || 0]].map(([l, v]) => `<div class="proj-stat"><div class="mono" style="font-size:24px;font-weight:700">${esc(v)}</div><div style="font-size:12.5px;color:var(--ink-2)">${l}</div></div>`).join('')}
+        ${[[marsadPaidBased(mp) ? 'Paid teams' : 'Registered teams', mp.teams], ['Members in teams', mp.people || '—'], ['Girls among members', mp.girlsPct != null ? mp.girlsPct + '%' : '—']].concat(marsadPaidBased(mp) ? [['Teams registered, not paid yet', mp.pending || 0]] : []).map(([l, v]) => `<div class="proj-stat"><div class="mono" style="font-size:24px;font-weight:700">${esc(v)}</div><div style="font-size:12.5px;color:var(--ink-2)">${l}</div></div>`).join('')}
       </div>
       <div class="proj-marsad-cta">
         <div><b>Kits, filtration &amp; full details</b><span class="muted" style="display:block;font-size:12px">Open or download MARSAD</span></div>
@@ -437,13 +437,16 @@ function renderNumbers() {
   $('#view').innerHTML = `
     <div class="num-grid">${list.map((p) => {
       if (p.error) return `<article class="card lift num-card"><div class="between"><b>${esc(p.name)}</b><span class="pill">Paused</span></div><p class="muted" style="margin:8px 0 0;font-size:12.5px">Data unavailable right now.</p></article>`;
+      // status as MARSAD shows it (Dec 25); an older MARSAD without a status shows none rather than a guess
+      const st = numStatus(p);
+      const paidB = marsadPaidBased(p);
       return `<article class="card lift num-card">
-        <div class="between"><b style="font-size:16px">${esc(p.name)}</b><span class="pill" style="background:var(--calm-bg);color:var(--calm-t)">Open</span></div>
-        <div class="row" style="align-items:baseline;gap:10px;margin:12px 0 8px"><span class="mono" style="font-size:32px;font-weight:800">${p.teams}</span><span class="muted" style="font-size:13px">${marsadPaidBased(p) ? 'paid teams' : 'registered'}${p.weekNew ? ` · <b style="color:var(--calm-t)">+${p.weekNew}</b> this week` : ''}</span></div>
+        <div class="between"><b style="font-size:16px">${esc(p.name)}</b>${st ? `<span class="pill"${st.live ? ' style="background:var(--calm-bg);color:var(--calm-t)"' : ''}>${esc(st.label)}</span>` : ''}</div>
+        <div class="row" style="align-items:baseline;gap:10px;margin:12px 0 8px"><span class="mono" style="font-size:32px;font-weight:800">${p.teams}</span><span class="muted" style="font-size:13px">${paidB ? 'paid teams' : 'registered teams'}${p.weekNew && (!st || st.live) ? ` · ${p.weekNew} new team${p.weekNew === 1 ? '' : 's'} this week` : ''}</span></div>
         <div class="num-stats">
-          <div><span>Girls</span><b>${p.girlsPct == null ? '—' : p.girlsPct + '%'}</b></div>
-          <div><span>People</span><b>${p.people || '—'}</b></div>
-          <div><span>${marsadPaidBased(p) ? 'Not paid yet' : 'Pending'}</span><b>${p.pending || 0}</b></div>
+          <div><span>Girls among members</span><b>${p.girlsPct == null ? '—' : p.girlsPct + '%'}</b></div>
+          <div><span>Members in teams</span><b>${p.people || '—'}</b></div>
+          ${paidB ? `<div><span>Teams registered, not paid yet</span><b>${p.pending || 0}</b></div>` : ''}
         </div>
       </article>`;
     }).join('')}</div>
@@ -452,6 +455,13 @@ function renderNumbers() {
       <button class="btn dark" type="button" id="numMore2">Open more numbers ↗</button>
     </div>`;
   const m2 = $('#numMore2'); if (m2) m2.onclick = openMarsadApp;
+}
+function numStatus(p) {
+  const k = String(p.status || '');
+  if (k === 'live') return { label: 'Open', live: true };
+  if (k === 'soon') { const d = p.opens ? new Date(String(p.opens).slice(0, 10) + 'T00:00:00') : null; return { label: d && !isNaN(d) ? 'Opens ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'Opens soon' }; }
+  if (k === 'closed' || k === 'done') return { label: p.teams ? 'Last edition' : 'Closed' };
+  return null;
 }
 async function loadMarsad(fresh) {
   if (!fresh && !S.marsad) {
